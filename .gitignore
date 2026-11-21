@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Local state: databases, secrets
+*.db
+*.db-*
+.env
+.env.*
+
+# Models and vendor binaries are fetched, never committed
+models/
+vendor/*.wasm
+vendor/*.task
+
+# Media: benchmark clips are third-party, home footage is private. Never commit video or frames.
+benchmark/videos/
+benchmark/frames/
+benchmark/real/
+*.mp4
+*.webm
+*.mov
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
