@@ -1,0 +1,31 @@
+{
+  "_format": {
+    "people": "[min, max] acceptable person count (a range where the photo is ambiguous)",
+    "pets": "exact set of pet kinds expected; null = not scored (e.g. toy animals could pass for pets)",
+    "rooms": "acceptable room labels; null = not scored",
+    "objects": "keyword groups the objects/food should mention; any synonym in a group counts",
+    "activity": "keywords; at least one should appear in a person or pet activity; null = not scored",
+    "variants": "synthetic degradations also scored with the same labels: dim, night (infrared-like grayscale)"
+  },
+  "images/sofa_reading.jpg":       {"people": [1, 1], "pets": [], "rooms": null, "objects": [["newspaper", "paper"]], "activity": ["read"]},
+  "images/kitchen_window.jpg":     {"people": [1, 1], "pets": [], "rooms": ["kitchen"], "objects": [["bowl"], ["fruit", "banana", "apple", "grape"]], "activity": ["cook", "prepar", "pour", "food", "stir", "hold"], "variants": ["dim"]},
+  "images/kitchen_stirring.jpg":   {"people": [1, 1], "pets": [], "rooms": ["kitchen"], "objects": [["pot", "pan", "dutch oven"], ["spoon", "utensil"]], "activity": ["cook", "stir", "tast"], "variants": ["night"]},
+  "images/laptop_studio.jpg":      {"people": [1, 1], "pets": [], "rooms": ["office", "other", "living room"], "objects": [["laptop", "computer"]], "activity": ["laptop", "typ", "work", "computer"], "variants": ["dim", "night"]},
+  "images/family_six.jpg":         {"people": [6, 6], "pets": [], "rooms": ["living room"], "objects": [], "activity": null},
+  "images/family_after_supper.jpg":{"people": [6, 10], "pets": null, "rooms": ["living room"], "objects": [], "activity": null},
+  "images/child_asleep_couch.jpg": {"people": [1, 1], "pets": null, "rooms": ["living room", "bedroom"], "objects": [], "activity": ["sleep", "lying", "rest", "nap"]},
+  "images/dog_nap.jpg":            {"people": [0, 0], "pets": ["dog"], "rooms": null, "objects": [], "activity": ["sleep", "rest", "nap", "lying"], "variants": ["night"]},
+  "images/puppy_sofa.jpg":         {"people": [0, 0], "pets": ["dog"], "rooms": null, "objects": [], "activity": ["sleep", "rest", "nap", "lying"], "variants": ["dim"]},
+  "images/cat_couch.png":          {"people": [0, 0], "pets": ["cat"], "rooms": null, "objects": [], "activity": ["sleep", "rest", "nap", "curl", "lying"]},
+  "images/cat_quilt.jpg":          {"people": [0, 0], "pets": ["cat"], "rooms": ["bedroom"], "objects": [], "activity": ["lying", "rest", "sit", "lounging", "relax"], "variants": ["night"]},
+  "images/cat_bed.jpg":            {"people": [0, 0], "pets": ["cat"], "rooms": null, "objects": [], "activity": ["sleep", "rest", "nap", "curl", "lying"]},
+  "images/open_office.jpg":        {"people": [1, 1], "pets": [], "rooms": ["office"], "objects": [["laptop", "computer"]], "activity": ["laptop", "typ", "work", "computer"]},
+  "images/rough_draft.jpg":        {"people": [1, 1], "pets": [], "rooms": null, "objects": [["laptop", "computer"], ["camera"], ["notebook", "notepad", "paper", "book"], ["pen", "pencil", "marker"]], "activity": ["writ", "draw", "sketch", "work"]},
+  "images/living_room_lr1.jpg":    {"people": [0, 0], "pets": [], "rooms": ["living room", "kitchen"], "objects": [], "activity": null, "variants": ["dim", "night"]},
+  "images/guest_room.jpg":         {"people": [0, 0], "pets": [], "rooms": ["living room", "bedroom"], "objects": [["tv", "television"]], "activity": null},
+  "images/parcel_doorstep.jpg":    {"people": [0, 0], "pets": [], "rooms": ["porch", "yard", "hallway", "other"], "objects": [["package", "parcel", "box"]], "activity": null, "variants": ["night"]},
+  "samples/plate_1.jpg":           {"people": [0, 0], "pets": [], "rooms": null, "objects": [["trout", "fish", "salmon"], ["potato", "mash"], ["bean"], ["bok choy", "cabbage", "greens", "leafy"]], "activity": null},
+  "samples/plate_2.jpg":           {"people": [0, 0], "pets": [], "rooms": null, "objects": [["pork", "meat"], ["pancake", "latke", "hash brown"], ["pepper"], ["celery"], ["carrot"]], "activity": null},
+  "samples/room_keys.jpg":         {"people": [0, 0], "pets": [], "rooms": null, "objects": [["key"], ["bulb"]], "activity": null},
+  "samples/desk_items.jpg":        {"people": [0, 0], "pets": [], "rooms": ["office", "other"], "objects": [["book", "notebook"], ["pencil", "pen"], ["laptop", "computer", "macbook"], ["phone"]], "activity": null}
+}
