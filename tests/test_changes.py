@@ -1,0 +1,108 @@
+from homebase.changes import Tracker, canon_activity, canon_location, canon_name, facts
+from homebase.scene import normalize
+
+
+def S(people=0, acts=(), pets=(), objects=(), food=()):
+    return normalize({
+        "people": {"count": people, "activities": list(acts)},
+        "pets": [{"kind": k, "activity": a} for k, a in pets],
+        "objects": [{"name": n, "location": l} for n, l in objects],
+        "food": [{"name": f} for f in food],
+    })
+
+
+def kinds(changes):
+    return [c.kind for c in changes]
+
+
+def test_canonicalizers():
+    assert canon_name("The Keys") == "keys"
+    assert canon_name("mugs") == "mug" and canon_name("glasses") == "glasses" and canon_name("batteries") == "battery"
+    assert canon_location("on the kitchen counter next to the sink") == "kitchen counter"
+    assert canon_location("On the sofa") == "sofa"
+    assert canon_location("coffee table in front of the sofa") == "coffee table"
+    assert canon_location("on top of the fridge") == "fridge"
+    assert canon_activity("sitting on the sofa reading a book") == "reading"
+    assert canon_activity("stirring a pot") == "cooking"
+    assert canon_activity("typing on a laptop") == "working"
+
+
+def test_arrival_needs_confirmation_and_single_frame_flicker_is_ignored():
+    t = Tracker(confirm_in=2, confirm_out=3)
+    assert t.update(S(0)) == []
+    assert t.update(S(1, ["sitting"])) == []          # one frame: not yet
+    assert t.update(S(0)) == []                        # flicker gone, streak broken
+    assert t.update(S(1, ["sitting"])) == []
+    ch = t.update(S(1, ["sitting"]))                   # second consecutive frame: confirmed
+    assert kinds(ch) == ["arrived", "activity_started"]
+    assert ch[0].after == "1" and ch[1].subject == "sitting"
+
+
+def test_departure_and_count_changes():
+    t = Tracker(confirm_in=2, confirm_out=3)
+    for _ in range(2):
+        t.update(S(1, ["cooking"]))
+    t.update(S(2, ["cooking", "talking"]))
+    ch = t.update(S(2, ["cooking", "talking"]))
+    assert kinds(ch) == ["people_count", "activity_started"]
+    assert (ch[0].before, ch[0].after) == ("1", "2")
+    t.update(S(0)); ch = t.update(S(0))
+    assert kinds(ch) == ["left"]
+    assert t.confirmed == {("people", "0")}  # activities ended with the people
+
+
+def test_object_disappearance_needs_three_misses_and_rephrasing_is_not_a_move():
+    t = Tracker(confirm_in=2, confirm_out=3)
+    t.update(S(objects=[("keys", "on the kitchen counter")]))
+    ch = t.update(S(objects=[("keys", "kitchen counter")]))
+    assert kinds(ch) == ["object_appeared"] and ch[0].detail == "kitchen counter"
+    # Rephrased location: same place, no event.
+    assert t.update(S(objects=[("keys", "on the counter")])) == []
+    assert t.update(S(objects=[("keys", "counter by the fruit bowl")])) == []
+    # Missing for 2 frames (model flicker): still there.
+    assert t.update(S()) == [] and t.update(S()) == []
+    assert t.update(S(objects=[("keys", "kitchen counter")])) == []
+    # Really moved: confirmed on the sofa after 2 frames -> one clean move event.
+    assert t.update(S(objects=[("keys", "sofa")])) == []
+    ch = t.update(S(objects=[("keys", "sofa")]))
+    assert kinds(ch) == ["object_moved"] and (ch[0].before, ch[0].after) == ("kitchen counter", "sofa")
+    assert t.update(S(objects=[("keys", "sofa")])) == []
+
+
+def test_compound_location_rewording_and_slow_move():
+    t = Tracker(confirm_in=2, confirm_out=3)
+    t.update(S(objects=[("package", "doorstep")])); t.update(S(objects=[("package", "doorstep")]))
+    assert t.update(S(objects=[("package", "at the front door step")])) == []
+    assert t.update(S(objects=[("package", "front door step")])) == []
+    # Keys: old spot already missed twice (model dropouts) when they show up elsewhere.
+    t2 = Tracker(confirm_in=2, confirm_out=3)
+    t2.update(S(objects=[("keys", "coffee table")])); t2.update(S(objects=[("keys", "coffee table")]))
+    t2.update(S()); t2.update(S())
+    assert t2.update(S(objects=[("keys", "bookshelf")])) == []  # 3rd miss, but a move is pending
+    ch = t2.update(S(objects=[("keys", "bookshelf")]))
+    assert [(c.kind, c.before, c.after) for c in ch] == [("object_moved", "coffee table", "bookshelf")]
+
+
+def test_pets_appear_change_activity_and_leave():
+    t = Tracker(confirm_in=2, confirm_out=2)
+    t.update(S(pets=[("dog", "sleeping on the rug")]))
+    ch = t.update(S(pets=[("dog", "asleep")]))
+    assert kinds(ch) == ["pet_appeared"] and ch[0].detail == "sleeping"
+    t.update(S(pets=[("dog", "eating from the bowl")]))
+    ch = t.update(S(pets=[("dog", "eating")]))
+    assert kinds(ch) == ["pet_activity"] and (ch[0].before, ch[0].after) == ("sleeping", "eating")
+    t.update(S()); ch = t.update(S())
+    assert "pet_left" in kinds(ch)
+
+
+def test_static_scene_produces_no_changes():
+    t = Tracker()
+    frame = S(1, ["reading"], objects=[("book", "sofa")])
+    changes = [c for _ in range(20) for c in t.update(frame)]
+    assert kinds(changes) == ["arrived", "activity_started", "object_appeared"]
+
+
+def test_facts_shape():
+    f = facts(S(1, ["Cooking pasta"], pets=[("cat", "")], objects=[("Phone", "on the desk")], food=["Pasta"]))
+    assert ("people", "1") in f and ("activity", "cooking") in f
+    assert ("pet", "cat", "") in f and ("object", "phone", "desk") in f and ("food", "pasta") in f

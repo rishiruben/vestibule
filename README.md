@@ -8,7 +8,7 @@ your workout went. Your other AI agents (Hermes, Muse, or any MCP client, even c
 then ask about your world in real time, but they only ever receive the **text you allow**. Pixels
 never leave the house.
 
-> **Status:** Phase 1 (2026-11-20). Perception core with a privacy guard; on a 21-photo public eval, a 2B local model gets people, presence and pets 100% right at ~4 s/frame on an M2 ([eval/RESULTS.md](eval/RESULTS.md)).
+> **Status:** Phase 2 (2026-11-21). Local perception → change-tracked memory → grounded ask & recap with citations. On a 21-photo public eval a 2B local model gets people, presence and pets right at ~4 s/frame; on a scripted day a 4B local model answers 12/12 memory questions at ~2.6 s ([eval/RESULTS.md](eval/RESULTS.md)).
 > This is an independent second implementation of the Homebase product
 > ([rishiruben/homebase](https://github.com/rishiruben/homebase)), and the two will be compared.
 

@@ -1,0 +1,215 @@
+"""The home's memory: a local SQLite timeline of changes, never pixels.
+
+- `observations`: the scene at each moment something changed (text only).
+- `events`: the individual changes (arrived, keys moved, dog started eating...), each tied to the
+  observation it came from. Deleting an observation deletes its events.
+- `state`: each camera's current confirmed facts, so "is anyone home right now?" is one lookup and
+  change tracking survives a restart.
+
+Every query here is deterministic. Language models only phrase answers on top of these results
+(see `ask.py`), so counts, times and places are never made up.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Set
+
+from .changes import Change, Fact, canon_name
+from .scene import Scene
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS cameras (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, room TEXT NOT NULL DEFAULT 'unknown'
+);
+CREATE TABLE IF NOT EXISTS observations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL, camera_id TEXT NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
+  summary TEXT NOT NULL, scene TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS obs_ts ON observations(ts);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL, camera_id TEXT NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
+  observation_id INTEGER NOT NULL REFERENCES observations(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT, before TEXT, after TEXT, text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ev_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS ev_subject ON events(subject);
+CREATE TABLE IF NOT EXISTS state (
+  camera_id TEXT PRIMARY KEY REFERENCES cameras(id) ON DELETE CASCADE,
+  facts TEXT NOT NULL, updated TEXT NOT NULL
+);
+"""
+
+
+def utc_iso(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+@dataclass
+class Camera:
+    id: str
+    name: str
+    room: str
+
+
+class Memory:
+    def __init__(self, path: str | Path = ":memory:"):
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    # ---------------------------------------------------------------- cameras
+
+    def add_camera(self, id: str, name: str, room: str = "unknown") -> Camera:
+        self.db.execute("INSERT INTO cameras(id, name, room) VALUES (?,?,?) "
+                        "ON CONFLICT(id) DO UPDATE SET name=excluded.name, room=excluded.room",
+                        (id, name, room))
+        self.db.commit()
+        return Camera(id, name, room)
+
+    def cameras(self) -> List[Camera]:
+        return [Camera(r["id"], r["name"], r["room"]) for r in self.db.execute("SELECT * FROM cameras ORDER BY id")]
+
+    def camera(self, id: str) -> Optional[Camera]:
+        r = self.db.execute("SELECT * FROM cameras WHERE id=?", (id,)).fetchone()
+        return Camera(r["id"], r["name"], r["room"]) if r else None
+
+    # ---------------------------------------------------------------- writing
+
+    def record(self, camera_id: str, ts: datetime, scene: Scene, changes: List[Change],
+               confirmed: Set[Fact]) -> Optional[int]:
+        """Store the camera's new confirmed state; if anything changed, store the scene and events."""
+        t = utc_iso(ts)
+        self.db.execute("INSERT INTO state(camera_id, facts, updated) VALUES (?,?,?) "
+                        "ON CONFLICT(camera_id) DO UPDATE SET facts=excluded.facts, updated=excluded.updated",
+                        (camera_id, json.dumps(sorted(map(list, confirmed))), t))
+        obs_id = None
+        if changes:
+            cur = self.db.execute("INSERT INTO observations(ts, camera_id, summary, scene) VALUES (?,?,?,?)",
+                                  (t, camera_id, scene.summary or "; ".join(c.text() for c in changes),
+                                   scene.model_dump_json()))
+            obs_id = cur.lastrowid
+            self.db.executemany(
+                "INSERT INTO events(ts, camera_id, observation_id, kind, subject, detail, before, after, text) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                [(t, camera_id, obs_id, c.kind, c.subject, c.detail, c.before, c.after, c.text()) for c in changes])
+        self.db.commit()
+        return obs_id
+
+    def load_state(self, camera_id: str) -> Optional[Set[Fact]]:
+        r = self.db.execute("SELECT facts FROM state WHERE camera_id=?", (camera_id,)).fetchone()
+        return {tuple(f) for f in json.loads(r["facts"])} if r else None
+
+    def forget(self, *, before: Optional[datetime] = None, observation_id: Optional[int] = None) -> int:
+        """Delete memories (and their events). Returns how many observations were removed."""
+        if observation_id is not None:
+            cur = self.db.execute("DELETE FROM observations WHERE id=?", (observation_id,))
+        elif before is not None:
+            cur = self.db.execute("DELETE FROM observations WHERE ts < ?", (utc_iso(before),))
+        else:
+            raise ValueError("forget() needs before= or observation_id=")
+        self.db.commit()
+        return cur.rowcount
+
+    # ---------------------------------------------------------------- reading
+
+    def now(self, camera_ids: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+        """Current confirmed state per camera: people, activities, pets, objects."""
+        cams = {c.id: c for c in self.cameras()}
+        ids = list(camera_ids) if camera_ids is not None else list(cams)
+        out = []
+        for cid in ids:
+            r = self.db.execute("SELECT facts, updated FROM state WHERE camera_id=?", (cid,)).fetchone()
+            facts = [tuple(f) for f in json.loads(r["facts"])] if r else []
+            cam = cams.get(cid)
+            out.append({
+                "camera_id": cid, "camera": cam.name if cam else cid, "room": cam.room if cam else "unknown",
+                "updated": r["updated"] if r else None,
+                "people": next((int(f[1]) for f in facts if f[0] == "people"), 0),
+                "activities": sorted(f[1] for f in facts if f[0] == "activity"),
+                "pets": sorted({(f[1], f[2]) for f in facts if f[0] == "pet"}),
+                "objects": sorted({(f[1], f[2]) for f in facts if f[0] == "object"}),
+            })
+        return out
+
+    def events(self, start: Optional[datetime] = None, end: Optional[datetime] = None, *,
+               camera_ids: Optional[Iterable[str]] = None, kinds: Optional[Iterable[str]] = None,
+               subject: Optional[str] = None, limit: int = 500, newest_first: bool = False) -> List[Dict[str, Any]]:
+        q = ("SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id = e.camera_id "
+             "WHERE 1=1")
+        args: List[Any] = []
+        if start:
+            q += " AND e.ts >= ?"; args.append(utc_iso(start))
+        if end:
+            q += " AND e.ts < ?"; args.append(utc_iso(end))
+        if camera_ids is not None:
+            ids = list(camera_ids)
+            q += f" AND e.camera_id IN ({','.join('?' * len(ids))})"; args += ids
+        if kinds is not None:
+            ks = list(kinds)
+            q += f" AND e.kind IN ({','.join('?' * len(ks))})"; args += ks
+        if subject:
+            q += " AND e.subject = ?"; args.append(subject)
+        q += f" ORDER BY e.ts {'DESC' if newest_first else 'ASC'}, e.id {'DESC' if newest_first else 'ASC'} LIMIT ?"
+        args.append(limit)
+        return [dict(r) for r in self.db.execute(q, args)]
+
+    def where_is(self, name: str) -> List[Dict[str, Any]]:
+        """Where an object is now (if a camera currently sees it), else where it was last seen."""
+        want = canon_name(name)
+        if not want:
+            return []
+
+        def match(subject: str) -> bool:
+            return subject == want or want in subject.split() or subject in want.split() \
+                or (len(want) > 3 and want in subject)
+
+        hits = []
+        for st in self.now():
+            for obj, loc in st["objects"]:
+                if match(obj):
+                    hits.append({"object": obj, "location": loc, "camera": st["camera"], "room": st["room"],
+                                 "since": None, "seen_now": True, "updated": st["updated"]})
+        if hits:
+            # Attach when it arrived there (latest appear/move event for that object).
+            for h in hits:
+                ev = self.db.execute(
+                    "SELECT ts, id FROM events WHERE subject=? AND kind IN ('object_appeared','object_moved') "
+                    "ORDER BY ts DESC, id DESC LIMIT 1", (h["object"],)).fetchone()
+                h["since"] = ev["ts"] if ev else None
+                h["event_id"] = ev["id"] if ev else None
+            return hits
+        rows = self.db.execute(
+            "SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id=e.camera_id "
+            "WHERE e.kind IN ('object_appeared','object_moved','object_gone') ORDER BY e.ts DESC, e.id DESC").fetchall()
+        for r in rows:
+            if match(r["subject"]):
+                loc = r["before"] if r["kind"] == "object_gone" else (r["after"] or r["detail"])
+                return [{"object": r["subject"], "location": loc or "", "camera": r["camera"], "room": r["room"],
+                         "since": r["ts"], "seen_now": False, "last_event": r["kind"], "event_id": r["id"]}]
+        return []
+
+    def stats(self, start: datetime, end: datetime, camera_ids: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+        evs = self.events(start, end, camera_ids=camera_ids, limit=100000)
+        count = lambda k: sum(1 for e in evs if e["kind"] == k)  # noqa: E731
+        return {
+            "events": len(evs),
+            "arrivals": count("arrived"),
+            "departures": count("left"),
+            "activities": sorted({e["subject"] for e in evs if e["kind"] == "activity_started"}),
+            "pets_seen": sorted({e["subject"] for e in evs if e["kind"] == "pet_appeared"}),
+            "objects_moved": sorted({e["subject"] for e in evs if e["kind"] == "object_moved"}),
+            "rooms": sorted({e["room"] for e in evs}),
+        }

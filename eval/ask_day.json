@@ -1,0 +1,421 @@
+{
+  "_about": "A scripted home day for testing memory + ask end to end. Each segment repeats a scene on one camera every 10 s for `frames` frames, with seeded noise (objects dropped for a frame, locations and activities reworded) like a small VLM produces. Times are local (America/New_York). Questions list keyword groups the answer must contain (any synonym per group) and words it must not contain.",
+  "tz": "America/New_York",
+  "date": "2026-11-20",
+  "now": "21:00",
+  "cameras": [
+    {
+      "id": "kitchen",
+      "name": "Kitchen cam",
+      "room": "kitchen"
+    },
+    {
+      "id": "living",
+      "name": "Living room cam",
+      "room": "living room"
+    },
+    {
+      "id": "porch",
+      "name": "Porch cam",
+      "room": "porch"
+    }
+  ],
+  "segments": [
+    {
+      "at": "07:10",
+      "camera": "kitchen",
+      "frames": 12,
+      "scene": {
+        "people": 1,
+        "activities": [
+          "making coffee"
+        ],
+        "objects": [
+          [
+            "keys",
+            "kitchen counter"
+          ],
+          [
+            "mug",
+            "kitchen counter"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "07:40",
+      "camera": "kitchen",
+      "frames": 12,
+      "scene": {
+        "people": 1,
+        "activities": [
+          "eating breakfast"
+        ],
+        "objects": [
+          [
+            "keys",
+            "kitchen counter"
+          ]
+        ],
+        "food": [
+          "oatmeal",
+          "coffee"
+        ]
+      }
+    },
+    {
+      "at": "08:15",
+      "camera": "kitchen",
+      "frames": 6,
+      "scene": {
+        "people": 0,
+        "objects": [
+          [
+            "keys",
+            "kitchen counter"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "08:20",
+      "camera": "kitchen",
+      "frames": 6,
+      "scene": {
+        "people": 0
+      }
+    },
+    {
+      "at": "09:00",
+      "camera": "living",
+      "frames": 12,
+      "scene": {
+        "pets": [
+          [
+            "dog",
+            "sleeping on the sofa"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "11:30",
+      "camera": "porch",
+      "frames": 12,
+      "scene": {
+        "objects": [
+          [
+            "package",
+            "doorstep"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "12:30",
+      "camera": "living",
+      "frames": 8,
+      "scene": {
+        "pets": [
+          [
+            "dog",
+            "waiting by the door"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "13:00",
+      "camera": "living",
+      "frames": 8,
+      "scene": {
+        "pets": [
+          [
+            "dog",
+            "eating from its bowl"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "13:10",
+      "camera": "living",
+      "frames": 8,
+      "scene": {
+        "people": 0
+      }
+    },
+    {
+      "at": "17:45",
+      "camera": "porch",
+      "frames": 8,
+      "scene": {
+        "people": 1,
+        "activities": [
+          "standing at the door"
+        ],
+        "objects": [
+          [
+            "package",
+            "doorstep"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "17:47",
+      "camera": "porch",
+      "frames": 8,
+      "scene": {
+        "people": 0
+      }
+    },
+    {
+      "at": "17:50",
+      "camera": "living",
+      "frames": 12,
+      "scene": {
+        "people": 1,
+        "activities": [
+          "working on a laptop"
+        ],
+        "objects": [
+          [
+            "keys",
+            "coffee table"
+          ],
+          [
+            "laptop",
+            "sofa"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "18:30",
+      "camera": "kitchen",
+      "frames": 12,
+      "scene": {
+        "people": 2,
+        "activities": [
+          "cooking",
+          "chopping vegetables"
+        ],
+        "food": [
+          "pasta"
+        ]
+      }
+    },
+    {
+      "at": "19:10",
+      "camera": "kitchen",
+      "frames": 6,
+      "scene": {
+        "people": 0
+      }
+    },
+    {
+      "at": "19:15",
+      "camera": "living",
+      "frames": 12,
+      "scene": {
+        "people": 2,
+        "activities": [
+          "watching tv",
+          "watching tv"
+        ],
+        "pets": [
+          [
+            "dog",
+            "lying on the rug"
+          ]
+        ],
+        "objects": [
+          [
+            "keys",
+            "coffee table"
+          ]
+        ]
+      }
+    },
+    {
+      "at": "20:40",
+      "camera": "living",
+      "frames": 12,
+      "scene": {
+        "people": 2,
+        "activities": [
+          "watching tv",
+          "watching tv"
+        ],
+        "pets": [
+          [
+            "dog",
+            "lying on the rug"
+          ]
+        ],
+        "objects": [
+          [
+            "keys",
+            "bookshelf"
+          ]
+        ]
+      }
+    }
+  ],
+  "questions": [
+    {
+      "q": "Where are my keys?",
+      "expect": [
+        [
+          "bookshelf"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "Is anyone home right now?",
+      "expect": [
+        [
+          "2",
+          "two"
+        ],
+        [
+          "living room"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "Did a package come today?",
+      "expect": [
+        [
+          "package"
+        ],
+        [
+          "11:3"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "When was the package picked up from the porch?",
+      "expect": [
+        [
+          "5:4"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "What did the dog do today?",
+      "expect": [
+        [
+          "sleep",
+          "slept",
+          "napp"
+        ],
+        [
+          "eat",
+          "re:\\bate\\b"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "When did the dog eat?",
+      "expect": [
+        [
+          "1:0"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "What did we eat today?",
+      "expect": [
+        [
+          "oatmeal"
+        ],
+        [
+          "pasta"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "What happened in the kitchen this morning?",
+      "expect": [
+        [
+          "coffee",
+          "breakfast",
+          "oatmeal",
+          "eat"
+        ]
+      ],
+      "forbid": [
+        "pasta",
+        "tv",
+        "dog"
+      ]
+    },
+    {
+      "q": "Who was cooking this evening and when?",
+      "expect": [
+        [
+          "2",
+          "two"
+        ],
+        [
+          "6:3"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "Was anyone on the porch today?",
+      "expect": [
+        [
+          "5:4"
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "Where is my umbrella?",
+      "expect": [
+        [
+          "haven't",
+          "not",
+          "no "
+        ]
+      ],
+      "forbid": []
+    },
+    {
+      "q": "What happened last night?",
+      "expect": [
+        [
+          "nothing",
+          "no "
+        ]
+      ],
+      "forbid": []
+    }
+  ],
+  "recap_expect": [
+    [
+      "package"
+    ],
+    [
+      "dog"
+    ],
+    [
+      "pasta",
+      "cook"
+    ],
+    [
+      "keys"
+    ]
+  ]
+}

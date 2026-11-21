@@ -89,3 +89,59 @@ well as the originals on people and pets.
 - **Synthetic night frames:** they approximate infrared but aren't real IR footage.
 - **Not yet compared:** cloud models larger than 8B (waiting on a free endpoint), and real home
   frames (local only, via the owner's trial bench).
+
+## Phase 2 memory + ask — 2026-11-20
+
+**Setup:**
+- A scripted day ([`ask_day.json`](ask_day.json)) on 3 cameras (kitchen, living room, porch).
+- 154 frames of scene text with seeded model-style noise: objects dropped for a frame (15%),
+  locations reworded, activities shortened.
+- The text goes through the real change tracker and SQLite memory, then
+  [`scripts/eval_ask.py`](../scripts/eval_ask.py) asks 12 questions and requests a daily recap.
+- Answers are graded on required and forbidden keywords, with citation tags stripped first.
+- Synthetic text only, no images. Raw answers are in [`results/ask_2026-11-20.json`](results/ask_2026-11-20.json).
+
+**Memory:** 154 frames became **21 stored moments and 37 events**, a clean timeline. Examples: one
+"keys moved from coffee table to bookshelf" event, and no phantom moves from rewording
+("doorstep" ~ "front door step").
+
+| Answerer | Questions right | Recap covers the day | Grounding issues (answers / recap) | s per answer |
+|---|---|---|---|---|
+| No model (deterministic fallback) | 12/12 | yes | n/a | 0 |
+| LFM3-VL-2B | 10/12 | yes | 0 / 1 | 1.0 |
+| Qwen3-VL-4B-Instruct | 12/12 | yes | 5 / 9 (mostly uncited sentences) | 2.6 |
+| Qwen3-VL-8B-Instruct | 12/12 | yes | 4 / 1 | 6.7 |
+
+**What it shows**
+- **Getting the facts right is the code's job, not the model's.** Retrieval is deterministic:
+  intent, time window ("this morning", "last night"), room, named subjects plus nearby context.
+  So even with no model, all 12 answers contain the right facts. The model's job is turning a list
+  of facts into an answer a person would say.
+- **The 4B model gives the best answers** (12/12, about 2.6 s). The 2B model is fastest but drops
+  details. In one run it answered "when was the package picked up?" with only a citation, and it
+  left out "two people" for who was cooking. Answers vary from run to run (temperature 0.2).
+- **Recaps from small models get some times wrong.** The 8B model moved the dog's first appearance
+  to 8:20 (the keys' time; it was 9:00). The 4B model put the dog's waiting at 11:30 (the
+  package's time) and omitted the package arriving. Keyword grading missed both, so I added a
+  sentence-level grounding check (`grounding_issues` in [`ask.py`](../homebase/ask.py)): a time
+  must match the facts its own sentence cites. It catches the 8B and 2B slips. Every model answer
+  now carries those findings as `warnings`, so the app can show the cited timeline next to the
+  narrative or fall back.
+- **Exact totals are computed, never generated.** Given the day's totals in its prompt, the 2B
+  model re-attributed them ("2 arrivals in the living room at 8:20 am"). The recap now gives the
+  model events only, and returns the totals separately in `stats`.
+
+**Bugs in my own harness, found and fixed this round**
+- **Citation tags:** they satisfied keyword checks, so "[E28]" counted as the "2" in "two people".
+  The 2B model's earlier 12/12 included that false pass.
+- **Rules too strict:** "slept"/"ate" weren't accepted for "sleep"/"eat", and "kitchen" was
+  forbidden in a correct "nobody in the kitchen" answer.
+- **Fallback too short:** the no-model fallback listed only the last 8 events, so it missed a
+  delivery from the morning.
+
+**Caveats**
+- It's one scripted day, written by me, and the questions were refined while looking at answers.
+  Real camera days will be messier (missed people, wrong rooms), and each widget needs its own
+  held-out questions.
+- There's no real VLM in this loop: Phase 1 covers frame → scene, and this covers scene → memory → answer.
+  The end-to-end real-camera test belongs on the owner's trial bench.
