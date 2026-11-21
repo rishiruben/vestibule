@@ -8,7 +8,9 @@ your workout went. Your other AI agents (Hermes, Muse, or any MCP client, even c
 then ask about your world in real time, but they only ever receive the **text you allow**. Pixels
 never leave the house.
 
-> **Status:** setting up (2026-11-20). Nothing runs yet. See [PLAN.md](PLAN.md).
+> **Status:** Phase 0 (2026-11-20). Lemonade serves two small vision models on an M2 laptop, and both
+> turn a frame into structured scene JSON in about 4–18 s ([eval/RESULTS.md](eval/RESULTS.md)).
+> No app yet. See [PLAN.md](PLAN.md).
 > This is an independent second implementation of the Homebase product
 > ([rishiruben/homebase](https://github.com/rishiruben/homebase)), and the two will be compared.
 

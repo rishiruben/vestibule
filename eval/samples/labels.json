@@ -1,0 +1,19 @@
+{
+  "_note": "Ground truth taken from each CC0 image's Wikimedia Commons title (see ATTRIBUTION.md). 'expect' lists object keywords a correct scene description should mention; any synonym in a group counts.",
+  "plate_1.jpg": {
+    "people": 0,
+    "expect": [["trout", "fish"], ["mashed potato", "potato", "mash"], ["green bean", "bean"], ["bok choy", "cabbage", "greens", "leafy"]]
+  },
+  "plate_2.jpg": {
+    "people": 0,
+    "expect": [["pulled pork", "pork", "meat"], ["potato pancake", "pancake", "latke", "hash brown"], ["bell pepper", "pepper"], ["celery"], ["carrot"]]
+  },
+  "room_keys.jpg": {
+    "people": 0,
+    "expect": [["key"], ["light bulb", "bulb", "lightbulb"], ["table", "desk", "surface"]]
+  },
+  "desk_items.jpg": {
+    "people": 0,
+    "expect": [["book", "notebook"], ["pencil", "pen"], ["laptop", "computer", "macbook"], ["iphone", "phone", "smartphone"]]
+  }
+}

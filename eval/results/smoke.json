@@ -1,0 +1,412 @@
+[
+  {
+    "model": "LFM3-VL-2B-GGUF",
+    "warmup_seconds": 7.69
+  },
+  {
+    "model": "LFM3-VL-2B-GGUF",
+    "image": "plate_1.jpg",
+    "seconds": 7.57,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "3/4",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 148,
+      "prompt_tokens": 1785,
+      "prompt_tokens_details": {
+        "cached_tokens": 1
+      },
+      "total_tokens": 1933
+    },
+    "answer": {
+      "summary": "A plate of food containing mashed potatoes, green beans, and fish",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "plate",
+          "location": "on blue surface"
+        },
+        {
+          "name": "mashed potatoes",
+          "location": "center of plate"
+        },
+        {
+          "name": "green beans",
+          "location": "left side of plate"
+        },
+        {
+          "name": "fish",
+          "location": "bottom center of plate"
+        }
+      ],
+      "food": [
+        {
+          "name": "mashed potatoes",
+          "kcal": null
+        },
+        {
+          "name": "green beans",
+          "kcal": null
+        },
+        {
+          "name": "fish",
+          "kcal": 300
+        }
+      ]
+    }
+  },
+  {
+    "model": "LFM3-VL-2B-GGUF",
+    "image": "plate_2.jpg",
+    "seconds": 7.77,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "1/5",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 161,
+      "prompt_tokens": 1785,
+      "prompt_tokens_details": {
+        "cached_tokens": 1
+      },
+      "total_tokens": 1946
+    },
+    "answer": {
+      "summary": "A plate of shredded meat, saut\u00e9ed vegetables, and a side of pickled vegetables",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "plate",
+          "location": "on dark surface"
+        },
+        {
+          "name": "shredded meat",
+          "location": "center of plate"
+        },
+        {
+          "name": "saut\u00e9ed vegetables",
+          "location": "right side of plate"
+        },
+        {
+          "name": "pickled vegetables",
+          "location": "top of plate"
+        }
+      ],
+      "food": [
+        {
+          "name": "shredded meat",
+          "kcal": null
+        },
+        {
+          "name": "saut\u00e9ed vegetables",
+          "kcal": null
+        },
+        {
+          "name": "pickled vegetables",
+          "kcal": null
+        }
+      ]
+    }
+  },
+  {
+    "model": "LFM3-VL-2B-GGUF",
+    "image": "room_keys.jpg",
+    "seconds": 3.51,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "3/3",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 84,
+      "prompt_tokens": 857,
+      "prompt_tokens_details": {
+        "cached_tokens": 1
+      },
+      "total_tokens": 941
+    },
+    "answer": {
+      "summary": "A glowing light bulb sits on a wooden surface next to a pile of keys.",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "light bulb",
+          "location": "wooden surface"
+        },
+        {
+          "name": "keys",
+          "location": "on wooden surface"
+        }
+      ],
+      "food": [],
+      "room": "unknown"
+    }
+  },
+  {
+    "model": "LFM3-VL-2B-GGUF",
+    "image": "desk_items.jpg",
+    "seconds": 5.05,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "4/4",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 179,
+      "prompt_tokens": 857,
+      "prompt_tokens_details": {
+        "cached_tokens": 1
+      },
+      "total_tokens": 1036
+    },
+    "answer": {
+      "summary": "A top-down view of a wooden desk with a laptop, books, notebooks, and a smartphone on an open book.",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "iPod mini brochure",
+          "location": "on laptop"
+        },
+        {
+          "name": "laptop",
+          "location": "top left"
+        },
+        {
+          "name": "notebook",
+          "location": "center left"
+        },
+        {
+          "name": "pencils",
+          "location": "on notebook"
+        },
+        {
+          "name": "smartphone",
+          "location": "on open book"
+        },
+        {
+          "name": "book",
+          "location": "center"
+        },
+        {
+          "name": "eraser",
+          "location": "on notebook"
+        },
+        {
+          "name": "coaster",
+          "location": "left edge"
+        }
+      ],
+      "food": [],
+      "room": "unknown"
+    }
+  },
+  {
+    "model": "Qwen3-VL-4B-Instruct-GGUF",
+    "warmup_seconds": 26.11
+  },
+  {
+    "model": "Qwen3-VL-4B-Instruct-GGUF",
+    "image": "plate_1.jpg",
+    "seconds": 5.46,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "3/4",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 128,
+      "prompt_tokens": 1779,
+      "prompt_tokens_details": {
+        "cached_tokens": 1778
+      },
+      "total_tokens": 1907
+    },
+    "answer": {
+      "summary": "A plate of food with salmon, green beans, mashed potatoes, and chopped greens on a blue textured surface.",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "plate",
+          "location": "on blue textured surface"
+        }
+      ],
+      "food": [
+        {
+          "name": "mashed potatoes",
+          "kcal": null
+        },
+        {
+          "name": "green beans",
+          "kcal": null
+        },
+        {
+          "name": "salmon",
+          "kcal": null
+        },
+        {
+          "name": "chopped greens",
+          "kcal": null
+        }
+      ],
+      "room": "kitchen"
+    }
+  },
+  {
+    "model": "Qwen3-VL-4B-Instruct-GGUF",
+    "image": "plate_2.jpg",
+    "seconds": 17.92,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "2/5",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 115,
+      "prompt_tokens": 1779,
+      "prompt_tokens_details": {
+        "cached_tokens": 173
+      },
+      "total_tokens": 1894
+    },
+    "answer": {
+      "summary": "A plate of food with shredded meat, hash browns, and chopped vegetables on a dark blue surface.",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "plate",
+          "location": "dark blue surface"
+        }
+      ],
+      "food": [
+        {
+          "name": "shredded meat",
+          "kcal": null
+        },
+        {
+          "name": "hash browns",
+          "kcal": null
+        },
+        {
+          "name": "chopped vegetables",
+          "kcal": null
+        }
+      ],
+      "room": "kitchen"
+    }
+  },
+  {
+    "model": "Qwen3-VL-4B-Instruct-GGUF",
+    "image": "room_keys.jpg",
+    "seconds": 7.8,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "3/3",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 80,
+      "prompt_tokens": 851,
+      "prompt_tokens_details": {
+        "cached_tokens": 173
+      },
+      "total_tokens": 931
+    },
+    "answer": {
+      "summary": "A glowing light bulb and a pile of keys on a wooden surface.",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "light bulb",
+          "location": "wooden surface"
+        },
+        {
+          "name": "keys",
+          "location": "wooden surface"
+        }
+      ],
+      "food": [],
+      "room": "unknown"
+    }
+  },
+  {
+    "model": "Qwen3-VL-4B-Instruct-GGUF",
+    "image": "desk_items.jpg",
+    "seconds": 10.37,
+    "valid_json": true,
+    "schema_ok": true,
+    "recall": "4/4",
+    "people_ok": true,
+    "usage": {
+      "completion_tokens": 148,
+      "prompt_tokens": 851,
+      "prompt_tokens_details": {
+        "cached_tokens": 173
+      },
+      "total_tokens": 999
+    },
+    "answer": {
+      "summary": "Top-down view of a wooden desk with a laptop, open book, smartphone, pencils, and other items.",
+      "people": {
+        "count": 0,
+        "activities": []
+      },
+      "pets": [],
+      "objects": [
+        {
+          "name": "laptop",
+          "location": "desk"
+        },
+        {
+          "name": "book",
+          "location": "desk"
+        },
+        {
+          "name": "smartphone",
+          "location": "book"
+        },
+        {
+          "name": "pencil",
+          "location": "desk"
+        },
+        {
+          "name": "eraser",
+          "location": "desk"
+        },
+        {
+          "name": "brochure",
+          "location": "desk"
+        },
+        {
+          "name": "cup",
+          "location": "desk"
+        }
+      ],
+      "food": [],
+      "room": "unknown"
+    }
+  }
+]
