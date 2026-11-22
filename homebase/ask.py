@@ -153,7 +153,8 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
     if obj and not any(w in obj for w in PET_WORDS):
         hits = mem.where_is(obj)
         if not hits:
-            return "where", label, [], f"I haven't seen {obj} on any camera."
+            scope = " shared with you" if hasattr(mem, "grant") else ""
+            return "where", label, [], f"I haven't seen {obj} on any camera{scope}."
         facts, lines = [], []
         for i, h in enumerate(hits, 1):
             when = local_when(h["since"], tz, now) if h.get("since") else "earlier"
@@ -211,7 +212,8 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
     facts = [_event_fact(e, tz, now) for e in evs[-40:]]
     if not facts:
         where = " there" if cams else ""
-        return intent, label, [], f"Nothing{where} was recorded {label}."
+        shared = " shared with you" if hasattr(mem, "grant") else ""
+        return intent, label, [], f"Nothing{shared}{where} was recorded {label}."
     det = f"{label.capitalize()}: " + "; ".join(f.text for f in facts[-8:]) + "."
     return intent, label, facts, det
 
@@ -289,7 +291,7 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None,
 
 
 async def recap(mem: Memory, day: Optional[datetime] = None, *, llm: Optional[LLMConfig] = None,
-                now: Optional[datetime] = None, tz: Optional[tzinfo] = None) -> Answer:
+                now: Optional[datetime] = None, tz: Optional[tzinfo] = None, phrase: bool = True) -> Answer:
     """A short narrative of one home day, grounded in that day's events."""
     now = now or datetime.now(timezone.utc)
     tz = tz or home_tz()
@@ -308,6 +310,8 @@ async def recap(mem: Memory, day: Optional[datetime] = None, *, llm: Optional[LL
     hi = [e for e in evs if e["kind"] in notable][:30]
     det = f"{label.capitalize()} at home: " + "; ".join(
         f"{local_time(e['ts'], tz)} {e['room']}: {e['text']}" for e in hi) + "."
+    if not phrase:
+        return Answer(det, "fallback", "recap", label, facts, stats=st)
     # The model gets events only. Totals are returned separately in `stats`: small models given
     # totals tend to re-attribute them to the wrong rooms and times.
     prompt = (f"Write a warm, factual recap of {label} at home in 4-6 sentences, in time order. "

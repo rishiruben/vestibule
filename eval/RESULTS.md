@@ -145,3 +145,34 @@ well as the originals on people and pets.
   held-out questions.
 - There's no real VLM in this loop: Phase 1 covers frame → scene, and this covers scene → memory → answer.
   The end-to-end real-camera test belongs on the owner's trial bench.
+
+## Phase 3 sharing rules + MCP — 2026-11-22
+
+**What's verified**
+- **69 unit and end-to-end tests:**
+  - Grant validation; hashed tokens; revoke and expiry.
+  - Camera, kind, history and detail filtering.
+  - Unshared rooms indistinguishable from rooms with no camera.
+  - The local model's prompt containing only in-grant facts.
+  - Summary detail never calling a model; every call audited.
+  - Real MCP over Streamable HTTP (official client, bearer tokens, 401 at the door, revocation
+    mid-session) and over stdio via the real command line.
+- **Two-agent demo over real MCP** ([`scripts/demo_agents.py`](../scripts/demo_agents.py),
+  transcript in [`results/agents_demo.md`](results/agents_demo.md)), on the scripted day with
+  Qwen3-VL-4B on Lemonade phrasing the full-detail answers:
+
+| Agent | Access | What happened |
+|---|---|---|
+| Hermes | living room + porch; presence, activities, pets, objects; full; 24 h | Got who's home, keys on the bookshelf, and "a package appeared at 11:30 am … no longer there by 5:47 pm" (model-phrased, cited). Its recap mentions nothing from the kitchen (no breakfast, no pasta, no morning keys). "Is anyone in the kitchen?" got *"No shared camera covers 'kitchen'"*, the same reply as for a room with no camera. |
+| Cloud assistant | presence only, aggregate | Got `anyone_home: true, as_of: 8pm`, and `what_can_i_see` shows "whole home", not the room list. `where_is` and `ask_home` were denied, with a reason and an audit entry. |
+
+**Notes**
+- **SDK:** MCP Python SDK 1.30.0 (the 1.x line; 2.x needs a newer pydantic and a different HTTP
+  client). Bearer tokens use the SDK's token-verifier hook, re-checked on every tool call.
+- **Harmless log noise:** the SDK logs an error when a client ends a session while its idle
+  background stream is open. All calls had already completed, and the demo silences that logger.
+- **Not done yet:**
+  - TLS for LAN exposure; serving beyond localhost prints a warning.
+  - Event subscriptions (push rather than polling).
+  - Connecting the real Hermes. It runs on the home server, which this build doesn't touch, so
+    the owner points it at this server with the config in [`docs/AGENTS.md`](../docs/AGENTS.md).

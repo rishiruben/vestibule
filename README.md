@@ -8,7 +8,7 @@ your workout went. Your other AI agents (Hermes, Muse, or any MCP client, even c
 then ask about your world in real time, but they only ever receive the **text you allow**. Pixels
 never leave the house.
 
-> **Status:** Phase 2 (2026-11-21). Local perception → change-tracked memory → grounded ask & recap with citations. On a 21-photo public eval a 2B local model gets people, presence and pets right at ~4 s/frame; on a scripted day a 4B local model answers 12/12 memory questions at ~2.6 s ([eval/RESULTS.md](eval/RESULTS.md)).
+> **Status:** Phase 3 (2026-11-22). Local perception → change-tracked memory → grounded ask & recap → per-agent sharing rules over MCP with an audit log. Two agents with different access were demoed over real MCP ([eval/RESULTS.md](eval/RESULTS.md)). Connect your own agent: [docs/AGENTS.md](docs/AGENTS.md).
 > This is an independent second implementation of the Homebase product
 > ([rishiruben/homebase](https://github.com/rishiruben/homebase)), and the two will be compared.
 
