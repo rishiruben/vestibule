@@ -1,0 +1,167 @@
+import asyncio
+import io
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from PIL import Image, ImageDraw
+
+from homebase.bridge import Bridge, frame_diff, redact, thumbnail
+from homebase.ingest import FrameOutcome, Pipeline
+from homebase.memory import Memory
+from homebase.privacy import PrivacyError
+from homebase.scene import normalize
+
+T0 = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
+
+
+def jpeg(person=False, shade=120, w=320, h=240) -> bytes:
+    im = Image.new("RGB", (w, h), (shade, shade, shade))
+    if person:
+        ImageDraw.Draw(im).rectangle([120, 60, 200, 230], fill=(20, 20, 200))
+    buf = io.BytesIO(); im.save(buf, format="JPEG"); return buf.getvalue()
+
+
+def fake_analyzer(pipe, calls, delay=0.0):
+    """Stands in for the VLM: a blue box in the frame = one person reading."""
+    async def analyze(cid, data, ts):
+        calls.append((cid, ts))
+        if delay:
+            await asyncio.sleep(delay)
+        with Image.open(io.BytesIO(data)) as im:
+            r, g, b = im.convert("RGB").getpixel((160, 150))
+        person = b > 150 and r < 80
+        scene = normalize({"summary": "someone reading" if person else "empty room",
+                           "people": {"count": int(person), "activities": ["reading"] if person else []}})
+        return pipe.process_scene(cid, scene, ts)
+    return analyze
+
+
+@pytest.fixture
+def setup():
+    m = Memory()
+    m.add_camera("living", "Living room cam", "living room")
+    m.add_camera("phone", "Phone", "gym")
+    pipe = Pipeline(m)
+    calls = []
+    b = Bridge(pipe, analyze=fake_analyzer(pipe, calls))
+    return m, pipe, b, calls
+
+
+def test_thumbnail_and_diff():
+    a, b = thumbnail(jpeg()), thumbnail(jpeg(shade=122))
+    assert len(a) == 64 * 48 and frame_diff(a, b) < 3
+    assert frame_diff(a, thumbnail(jpeg(person=True))) > 6
+    assert frame_diff(None, a) == 255
+
+
+def test_unchanged_frames_reuse_the_scene_without_model_calls(setup):
+    m, _, b, calls = setup
+    t = T0
+    assert b.submit("living", jpeg(person=True), t)["queued"]
+    asyncio.run(b.process_next())
+    for i in range(1, 6):
+        r = b.submit("living", jpeg(person=True), t + timedelta(seconds=30 * i))
+        assert r["unchanged"] and not r["queued"]
+    assert len(calls) == 1
+    st = b.stat("living")
+    assert (st.polled, st.sent, st.unchanged) == (6, 1, 5)
+    # The person arrived and was confirmed from reused scenes alone.
+    assert [e["kind"] for e in m.events()] == ["arrived", "activity_started"]
+    # They leave: one model call, then static empty frames confirm the departure.
+    b.submit("living", jpeg(), t + timedelta(minutes=5)); asyncio.run(b.process_next())
+    for i in range(1, 4):
+        b.submit("living", jpeg(), t + timedelta(minutes=5, seconds=30 * i))
+    assert len(calls) == 2 and [e["kind"] for e in m.events()][-1] == "left"
+
+
+def test_latest_frame_wins_and_round_robin(setup):
+    _, _, b, calls = setup
+    b.submit("living", jpeg(), T0)
+    b.submit("living", jpeg(person=True), T0 + timedelta(seconds=1))   # replaces the first
+    b.submit("phone", jpeg(), T0 + timedelta(seconds=2))
+    assert b.stat("living").dropped == 1
+    asyncio.run(b.process_next()); asyncio.run(b.process_next())
+    assert [c for c, _ in calls] == ["living", "phone"]
+    assert calls[0][1] == T0 + timedelta(seconds=1)  # the newer frame was the one described
+    assert asyncio.run(b.process_next()) is None
+
+
+def test_slow_model_never_builds_a_backlog():
+    m = Memory(); m.add_camera("cam", "Cam", "porch")
+    pipe = Pipeline(m); calls = []
+    b = Bridge(pipe, analyze=fake_analyzer(pipe, calls, delay=0.2))
+
+    async def go():
+        b.start()
+        for i in range(20):  # 20 changing frames in ~1 s while each model call takes 0.2 s
+            b.submit("cam", jpeg(person=i % 2 == 0, shade=60 + i * 8), T0 + timedelta(seconds=i))
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.5)
+        await b.stop()
+
+    asyncio.run(go())
+    st = b.stat("cam")
+    assert st.sent + st.dropped + st.unchanged == 20 and st.sent <= 7 and st.dropped >= 10
+    assert not b._slot  # nothing left queued
+
+
+def test_pause_and_disabled_camera(setup):
+    m, _, b, calls = setup
+    b.paused = True
+    assert b.submit("living", jpeg(), T0)["paused"]
+    b.paused = False
+    m.set_enabled("living", False)
+    assert b.submit("living", jpeg(), T0)["paused"] and calls == []
+
+
+def test_privacy_error_stops_the_bridge(setup):
+    _, _, b, _ = setup
+
+    async def leaky(cid, data, ts):
+        raise PrivacyError("Refused: home frames may only go to a local model")
+
+    b.analyze = leaky
+    b.submit("living", jpeg(), T0)
+    with pytest.raises(PrivacyError):
+        asyncio.run(b.process_next())
+    assert b.paused and "local model" in b.stat("living").last_error
+
+
+def test_snapshot_polling_local_only_and_secrets_redacted(setup, monkeypatch):
+    m, _, b, _ = setup
+    seen = {}
+
+    def handler(req):
+        seen["url"] = str(req.url)
+        if "fail" in str(req.url):
+            return httpx.Response(500)
+        return httpx.Response(200, content=jpeg(), headers={"content-type": "image/jpeg"})
+
+    b.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setenv("HOMEBASE_CAM_LIVING_USER", "homebase")
+    monkeypatch.setenv("HOMEBASE_CAM_LIVING_PASSWORD", "s3cret-pw")
+    src = m.set_source("living", "reolink", url="http://192.168.1.50", secret_env="HOMEBASE_CAM_LIVING", poll_s=30)
+    r = asyncio.run(b.poll_once(src))
+    assert r["queued"] and "cmd=Snap" in seen["url"] and "password=s3cret-pw" in seen["url"]
+    src = m.set_source("living", "reolink", url="http://192.168.1.50/fail", secret_env="HOMEBASE_CAM_LIVING")
+    asyncio.run(b.poll_once(src))
+    err = b.stat("living").last_error
+    assert "500" in err and "s3cret-pw" not in err and "password=***" in err and "user=***" in err
+    assert "s3cret-pw" not in str(b.status())
+    src = m.set_source("living", "snapshot", url="http://cams.example.com/shot.jpg")
+    assert "loopback/LAN" in asyncio.run(b.poll_once(src))["error"]
+    assert redact("x?user=a&password=hunter2&rs=1", []) == "x?user=a&password=***&rs=1"
+
+
+def test_camera_source_validation_and_ingest_tokens(setup):
+    m, *_ = setup
+    with pytest.raises(ValueError):
+        m.set_source("living", "rtsp", url="rtsp://x")
+    with pytest.raises(ValueError):
+        m.set_source("living", "snapshot")  # needs a url
+    with pytest.raises(ValueError):
+        m.set_source("living", "snapshot", url="http://10.0.0.5/shot.jpg", secret_env="lower-case")
+    tok = m.issue_ingest_token("phone")
+    assert m.check_ingest_token("phone", tok) and not m.check_ingest_token("living", tok)
+    assert not m.check_ingest_token("phone", "cam_wrong") and tok not in str(m.db.execute("SELECT * FROM cameras").fetchall())

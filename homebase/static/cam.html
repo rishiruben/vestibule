@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homebase Camera</title>
+<style>
+  :root { --bg:#f6f5f2; --fg:#1d1d1b; --muted:#6b6a65; --card:#fff; --line:#e4e2dc; --accent:#2f6f4f; --warn:#a4501d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151514; --fg:#ecebe6; --muted:#9a9890; --card:#1f1f1d; --line:#30302d; --accent:#6fbf93; --warn:#e39a63; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.45 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } .sub { color: var(--muted); margin: 0 0 16px; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  video, canvas#view { width: 100%; border-radius: 10px; background: #000; aspect-ratio: 4/3; object-fit: cover; display:block; }
+  .row { display:flex; gap: 10px; flex-wrap: wrap; align-items:center; }
+  button { font: inherit; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--fg); }
+  label { font-size: 14px; color: var(--muted); } select { font: inherit; padding: 6px 8px; border-radius: 8px; }
+  dl { display:grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+  dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
+  .warn { color: var(--warn); } .ok { color: var(--accent); } .hidden { display:none; }
+  .privacy { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Homebase Camera</h1>
+  <p class="sub" id="who">Not paired yet.</p>
+
+  <div class="card" id="pairCard">
+    <p>Open the pairing link from <code>python -m homebase camera pair &lt;camera&gt;</code> on this device.
+       The link carries this camera's token; it's stored only in this browser.</p>
+  </div>
+
+  <div class="card">
+    <video id="video" playsinline muted class="hidden"></video>
+    <canvas id="view" class="hidden"></canvas>
+    <div class="row" style="margin-top:12px">
+      <button id="start">Start camera</button>
+      <button id="stop" class="secondary hidden">Stop</button>
+      <label>Every <select id="every"><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option></select></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <dl>
+      <dt>Status</dt><dd id="status">Idle</dd>
+      <dt>Frames sent</dt><dd id="sent">0</dd>
+      <dt>Unchanged (no upload)</dt><dd id="skipped">0</dd>
+      <dt>Described by the model</dt><dd id="described">0</dd>
+      <dt>Last description</dt><dd id="summary">–</dd>
+    </dl>
+  </div>
+  <p class="privacy">Frames go only to your Homebase server on your home network, where a local model turns
+    them into text. Frames are never stored. When nothing changes, no image is uploaded at all.</p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const synthetic = params.has("synthetic");     // test mode: a drawn scene, never the real camera
+  // Pairing: #cam=<id>&token=<token> → remembered in this browser, then removed from the URL.
+  const h = new URLSearchParams(location.hash.slice(1));
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                  set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  if (h.get("cam") && h.get("token")) {
+    store.set("hb_cam", h.get("cam")); store.set("hb_token", h.get("token"));
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  const cam = store.get("hb_cam") || h.get("cam"), token = store.get("hb_token") || h.get("token");
+  if (cam && token) { $("who").textContent = `Paired as camera “${cam}”.`; $("pairCard").classList.add("hidden"); }
+
+  const W = 768, TW = 64, TH = 48, THRESH = 6, HEARTBEAT_MS = 60000;
+  const canvas = document.createElement("canvas"), tcanvas = document.createElement("canvas");
+  tcanvas.width = TW; tcanvas.height = TH;
+  let stream = null, timer = null, lastThumb = null, lastSent = 0, t0 = performance.now();
+  const counts = { sent: 0, skipped: 0 };
+
+  function drawSynthetic(ctx, w, h) {                 // a room with a figure that comes and goes
+    const t = (performance.now() - t0) / 1000;
+    ctx.fillStyle = "#c9c2b5"; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#8a6f52"; ctx.fillRect(0, h * 0.75, w, h * 0.25);
+    ctx.fillStyle = "#5b7f95"; ctx.fillRect(w * 0.55, h * 0.45, w * 0.35, h * 0.3);
+    if (Math.floor(t / 20) % 2 === 0) { ctx.fillStyle = "#2b3a8c"; ctx.fillRect(w * 0.2, h * 0.3, w * 0.12, h * 0.45); }
+  }
+
+  function grab() {
+    let w, h;
+    if (synthetic) { w = W; h = Math.round(W * 0.75); canvas.width = w; canvas.height = h; drawSynthetic(canvas.getContext("2d"), w, h); }
+    else {
+      const v = $("video"); if (!v.videoWidth) return null;
+      const s = Math.min(1, W / Math.max(v.videoWidth, v.videoHeight));
+      w = Math.round(v.videoWidth * s); h = Math.round(v.videoHeight * s);
+      canvas.width = w; canvas.height = h; canvas.getContext("2d").drawImage(v, 0, 0, w, h);
+    }
+    if (synthetic) { const view = $("view"); view.width = w; view.height = h; view.getContext("2d").drawImage(canvas, 0, 0); }
+    const tctx = tcanvas.getContext("2d"); tctx.drawImage(canvas, 0, 0, TW, TH);
+    const px = tctx.getImageData(0, 0, TW, TH).data, g = new Uint8Array(TW * TH);
+    for (let i = 0; i < g.length; i++) g[i] = (px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114) | 0;
+    return g;
+  }
+
+  function diff(a, b) { if (!a) return 255; let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; }
+
+  async function post(path, body) {
+    const r = await fetch(`/api/cameras/${encodeURIComponent(cam)}/${path}`, {
+      method: "POST", headers: { "X-Camera-Token": token, ...(body ? { "Content-Type": "image/jpeg" } : {}) }, body });
+    if (!r.ok) throw new Error(r.status === 401 ? "camera token rejected (pair again)" : `server said ${r.status}`);
+    return r.json();
+  }
+
+  async function tick() {
+    try {
+      const g = grab(); if (!g) return;
+      const now = performance.now();
+      if (diff(lastThumb, g) < THRESH && now - lastSent < HEARTBEAT_MS) {
+        counts.skipped++; $("skipped").textContent = counts.skipped;
+        await post("same"); setStatus("Watching · no change", "ok"); return;
+      }
+      const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.8));
+      const r = await post("frame", blob);
+      lastThumb = g; lastSent = now; counts.sent++;
+      $("sent").textContent = counts.sent; $("described").textContent = r.sent;
+      if (r.last_summary) $("summary").textContent = r.last_summary;
+      setStatus(r.paused ? "Paused by the resident" : r.last_error ? `Model: ${r.last_error}` : "Watching", r.last_error ? "warn" : "ok");
+    } catch (e) { setStatus(String(e.message || e), "warn"); }
+  }
+
+  function setStatus(text, cls) { const s = $("status"); s.textContent = text; s.className = cls || ""; }
+
+  $("start").onclick = async () => {
+    if (!cam || !token) { setStatus("Pair this device first (open the pairing link).", "warn"); return; }
+    try {
+      if (synthetic) { $("view").classList.remove("hidden"); }
+      else {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+        const v = $("video"); v.srcObject = stream; v.classList.remove("hidden"); await v.play();
+      }
+      try { await navigator.wakeLock?.request("screen"); } catch {}
+      $("start").classList.add("hidden"); $("stop").classList.remove("hidden");
+      setStatus("Starting…"); tick();
+      timer = setInterval(tick, Number($("every").value) * 1000);
+    } catch (e) { setStatus(`Camera unavailable: ${e.message || e}. The camera needs HTTPS or localhost.`, "warn"); }
+  };
+  $("stop").onclick = () => {
+    clearInterval(timer); timer = null; stream?.getTracks().forEach((t) => t.stop()); stream = null;
+    $("video").classList.add("hidden"); $("start").classList.remove("hidden"); $("stop").classList.add("hidden"); setStatus("Stopped");
+  };
+  $("every").onchange = () => { if (timer) { clearInterval(timer); timer = setInterval(tick, Number($("every").value) * 1000); } };
+})();
+</script>
+</body>
+</html>

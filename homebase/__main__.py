@@ -1,6 +1,9 @@
 """Resident command line.
 
   python -m homebase camera add kitchen "Kitchen cam" kitchen
+  python -m homebase camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --secret-env HOMEBASE_CAM_LIVING --poll 30
+  python -m homebase camera pair phone --base-url https://192.168.1.20:8080
+  python -m homebase run [--host 0.0.0.0 --port 8080 --tls-cert cert.pem --tls-key key.pem]
   python -m homebase grant add Hermes --cameras kitchen,living --kinds presence,pets,objects --detail summary --history 24
   python -m homebase grant list
   python -m homebase grant revoke hermes
@@ -36,7 +39,15 @@ def main(argv=None) -> int:
 
     cam = sub.add_parser("camera").add_subparsers(dest="action", required=True)
     ca = cam.add_parser("add"); ca.add_argument("id"); ca.add_argument("name"); ca.add_argument("room")
+    ca.add_argument("--source", default="browser", choices=("browser", "snapshot", "reolink"))
+    ca.add_argument("--url", default="", help="snapshot URL (snapshot) or camera base URL (reolink); LAN only")
+    ca.add_argument("--secret-env", default="", help="env var prefix holding <NAME>_USER / <NAME>_PASSWORD")
+    ca.add_argument("--poll", type=float, default=30.0, help="seconds between snapshots")
     cam.add_parser("list")
+    cp = cam.add_parser("pair", help="issue a token for a phone/browser camera and print its pairing link")
+    cp.add_argument("id"); cp.add_argument("--base-url", default="http://localhost:8080")
+    for verb in ("enable", "disable"):
+        cam.add_parser(verb).add_argument("id")
 
     gr = sub.add_parser("grant").add_subparsers(dest="action", required=True)
     ga = gr.add_parser("add")
@@ -59,16 +70,39 @@ def main(argv=None) -> int:
 
     ak = sub.add_parser("ask"); ak.add_argument("question")
 
+    rn = sub.add_parser("run", help="run the camera bridge + ingest app (phones push frames here)")
+    rn.add_argument("--host", default="127.0.0.1"); rn.add_argument("--port", type=int, default=8080)
+    rn.add_argument("--tls-cert"); rn.add_argument("--tls-key")
+    rn.add_argument("--vlm-model", default=None, help="Lemonade model name (default: VLM_MODEL env)")
+
     a = ap.parse_args(argv)
     mem = _db()
     pol = Policy(mem)
 
     if a.cmd == "camera":
         if a.action == "add":
-            mem.add_camera(a.id, a.name, a.room); print(f"camera {a.id} added")
+            mem.add_camera(a.id, a.name, a.room)
+            try:
+                mem.set_source(a.id, a.source, url=a.url, secret_env=a.secret_env, poll_s=a.poll)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            print(f"camera {a.id} added ({a.source})")
+        elif a.action == "pair":
+            try:
+                token = mem.issue_ingest_token(a.id)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            print("Open this link on the phone (it replaces any earlier pairing for this camera):")
+            print(f"{a.base_url.rstrip('/')}/cam#cam={a.id}&token={token}")
+        elif a.action in ("enable", "disable"):
+            mem.set_enabled(a.id, a.action == "enable"); print(f"camera {a.id} {a.action}d")
         else:
-            for c in mem.cameras():
-                print(f"{c.id:12} {c.name:24} {c.room}")
+            for src in mem.sources():
+                c = mem.camera(src.camera_id)
+                print(f"{c.id:12} {c.name:24} {c.room:14} {src.source:9} {'on ' if src.enabled else 'off'} "
+                      f"{src.url}{'  every ' + format(src.poll_s, 'g') + ' s' if src.source != 'browser' else ''}")
     elif a.cmd == "grant":
         if a.action == "add":
             hist = None if a.history == "all" else float(a.history)
@@ -105,6 +139,20 @@ def main(argv=None) -> int:
                 print(f"Note: serving on {a.host} without TLS. Use only on a trusted LAN or behind a TLS proxy.",
                       file=sys.stderr)
             build_server(mem, pol, host=a.host, port=a.port, public_url=a.public_url).run("streamable-http")
+    elif a.cmd == "run":
+        import uvicorn
+        from .bridge import Bridge
+        from .ingest import Pipeline
+        from .web import build_app
+        if a.host not in ("127.0.0.1", "localhost", "::1") and not a.tls_cert:
+            print(f"Note: serving on {a.host} without TLS. Phone browsers only allow the camera over HTTPS "
+                  "(see docs/CAMERAS.md), and frames would cross the LAN unencrypted.", file=sys.stderr)
+        from .vlm import VLMConfig
+        vcfg = VLMConfig.from_env()
+        if a.vlm_model:
+            vcfg.model = a.vlm_model
+        app = build_app(Bridge(Pipeline(mem, vcfg)))
+        uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning")
     elif a.cmd == "ask":
         ans = asyncio.run(ask(a.question, mem, llm=LLMConfig.from_env()))
         print(ans.text)

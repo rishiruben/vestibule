@@ -106,3 +106,25 @@ def test_facts_shape():
     f = facts(S(1, ["Cooking pasta"], pets=[("cat", "")], objects=[("Phone", "on the desk")], food=["Pasta"]))
     assert ("people", "1") in f and ("activity", "cooking") in f
     assert ("pet", "cat", "") in f and ("object", "phone", "desk") in f and ("food", "pasta") in f
+
+
+def test_fixtures_never_become_facts_and_locations_keep_first_clause():
+    from homebase.changes import is_fixture
+    f = facts(S(objects=[("sofa", "living room"), ("dining chair", "table"), ("table lamp", "side table"),
+                         ("keys", "coffee table"), ("TV remote", "sofa"), ("coffee mug", "desk")]))
+    assert {x[1] for x in f if x[0] == "object"} == {"keys", "tv remote", "coffee mug"}
+    assert is_fixture("Refrigerator") and is_fixture("kitchen cabinet") and is_fixture("table lamp")
+    assert not is_fixture("wallet") and not is_fixture("TV remote") and not is_fixture("lamp cord charger")
+    assert canon_location("floor edge, person's hands") == "floor edge"
+    assert canon_location("dining area and") == "dining area"
+    assert canon_location("background kitchen") == "kitchen"
+
+
+def test_duplicate_pet_or_object_entries_in_one_frame_do_not_flap():
+    t = Tracker()
+    frame = normalize({"pets": [{"kind": "dog", "activity": "sleeping"}, {"kind": "dog", "activity": "resting"}],
+                       "objects": [{"name": "newspaper", "location": "in person's hands"},
+                                   {"name": "newspaper", "location": "on floor edge"}]})
+    changes = [c for _ in range(12) for c in t.update(frame)]
+    assert [(c.kind, c.subject) for c in changes] == [("pet_appeared", "dog"), ("object_appeared", "newspaper")]
+    assert changes[1].detail == "person s hands"

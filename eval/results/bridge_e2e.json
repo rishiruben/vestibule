@@ -1,0 +1,135 @@
+{
+  "model": "LFM3-VL-2B-GGUF",
+  "seconds": 90.0,
+  "status": {
+    "paused": false,
+    "pending": [],
+    "cameras": [
+      {
+        "camera": "living",
+        "name": "Living room cam",
+        "room": "living room",
+        "source": "snapshot",
+        "enabled": true,
+        "poll_s": 2.0,
+        "polled": 45,
+        "unchanged": 37,
+        "sent": 6,
+        "dropped": 2,
+        "errors": 0,
+        "events": 14,
+        "last_error": "",
+        "last_frame": "2026-11-23T22:21:15Z",
+        "last_summary": "A living room with a dining area and kitchen in the background",
+        "vlm_p50_s": 4.4,
+        "vlm_p95_s": 4.7
+      },
+      {
+        "camera": "petcam",
+        "name": "Pet cam",
+        "room": "living room",
+        "source": "snapshot",
+        "enabled": true,
+        "poll_s": 2.0,
+        "polled": 44,
+        "unchanged": 36,
+        "sent": 4,
+        "dropped": 4,
+        "errors": 0,
+        "events": 3,
+        "last_error": "",
+        "last_frame": "2026-11-23T22:21:14Z",
+        "last_summary": "A dog is resting on a patterned cushion next to a green pillow.",
+        "vlm_p50_s": 3.2,
+        "vlm_p95_s": 3.2
+      }
+    ]
+  },
+  "events": [
+    {
+      "t": 5.0,
+      "camera": "living",
+      "event": "bowl appeared on/at coffee table"
+    },
+    {
+      "t": 5.0,
+      "camera": "living",
+      "event": "teapot appeared on/at side table"
+    },
+    {
+      "t": 12.0,
+      "camera": "petcam",
+      "event": "cat appeared, sleeping"
+    },
+    {
+      "t": 28.0,
+      "camera": "living",
+      "event": "bowl no longer seen at coffee table"
+    },
+    {
+      "t": 28.0,
+      "camera": "living",
+      "event": "teapot no longer seen at side table"
+    },
+    {
+      "t": 30.0,
+      "camera": "living",
+      "event": "1 person arrived"
+    },
+    {
+      "t": 30.0,
+      "camera": "living",
+      "event": "someone started reading"
+    },
+    {
+      "t": 30.0,
+      "camera": "living",
+      "event": "newspaper appeared on/at person s hands"
+    },
+    {
+      "t": 30.0,
+      "camera": "living",
+      "event": "second newspaper appeared on/at floor edge"
+    },
+    {
+      "t": 43.0,
+      "camera": "petcam",
+      "event": "cat left"
+    },
+    {
+      "t": 45.0,
+      "camera": "petcam",
+      "event": "dog appeared, resting"
+    },
+    {
+      "t": 60.0,
+      "camera": "living",
+      "event": "everyone left"
+    },
+    {
+      "t": 60.0,
+      "camera": "living",
+      "event": "bowl appeared on/at coffee table"
+    },
+    {
+      "t": 60.0,
+      "camera": "living",
+      "event": "teapot appeared on/at side table"
+    },
+    {
+      "t": 62.0,
+      "camera": "living",
+      "event": "newspaper no longer seen at person s hands"
+    },
+    {
+      "t": 62.0,
+      "camera": "living",
+      "event": "second newspaper no longer seen at floor edge"
+    },
+    {
+      "t": 67.0,
+      "camera": "living",
+      "event": "teapot no longer seen at side table"
+    }
+  ]
+}

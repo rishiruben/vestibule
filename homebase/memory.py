@@ -11,7 +11,10 @@ Every query here is deterministic. Language models only phrase answers on top of
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -64,11 +67,85 @@ class Camera:
     room: str
 
 
+SOURCES = ("browser", "snapshot", "reolink")
+
+
+@dataclass
+class CameraSource:
+    """How frames reach Homebase from one camera. Secrets are never stored: `secret_env` names
+    environment variables (<NAME>_USER / <NAME>_PASSWORD) that hold them."""
+    camera_id: str
+    source: str = "browser"      # browser: pushed by a phone/browser page · snapshot: poll a JPEG URL · reolink: Reolink HTTP API
+    url: str = ""
+    secret_env: str = ""
+    poll_s: float = 30.0
+    enabled: bool = True
+
+
+_CAMERA_COLUMNS = {"source": "TEXT NOT NULL DEFAULT 'browser'", "url": "TEXT NOT NULL DEFAULT ''",
+                   "secret_env": "TEXT NOT NULL DEFAULT ''", "poll_s": "REAL NOT NULL DEFAULT 30",
+                   "enabled": "INTEGER NOT NULL DEFAULT 1", "ingest_token_hash": "TEXT"}
+
+
 class Memory:
     def __init__(self, path: str | Path = ":memory:"):
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        if str(path) != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")  # the MCP server and the ingest process share the file
+            self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(cameras)")}
+        for col, decl in _CAMERA_COLUMNS.items():
+            if col not in have:
+                self.db.execute(f"ALTER TABLE cameras ADD COLUMN {col} {decl}")
+        self.db.commit()
+
+    # ---------------------------------------------------------------- camera sources
+
+    def set_source(self, camera_id: str, source: str = "browser", *, url: str = "", secret_env: str = "",
+                   poll_s: float = 30.0, enabled: bool = True) -> CameraSource:
+        if source not in SOURCES:
+            raise ValueError(f"source must be one of {SOURCES}")
+        if source != "browser" and not url:
+            raise ValueError(f"a {source} camera needs a url")
+        if secret_env and not re.fullmatch(r"[A-Z][A-Z0-9_]*", secret_env):
+            raise ValueError("secret_env must be an environment variable name like HOMEBASE_CAM_LIVING")
+        cur = self.db.execute("UPDATE cameras SET source=?, url=?, secret_env=?, poll_s=?, enabled=? WHERE id=?",
+                              (source, url, secret_env, max(2.0, float(poll_s)), int(enabled), camera_id))
+        if cur.rowcount == 0:
+            raise ValueError(f"unknown camera {camera_id}")
+        self.db.commit()
+        return self.source(camera_id)  # type: ignore[return-value]
+
+    def source(self, camera_id: str) -> Optional[CameraSource]:
+        r = self.db.execute("SELECT * FROM cameras WHERE id=?", (camera_id,)).fetchone()
+        if not r:
+            return None
+        return CameraSource(r["id"], r["source"], r["url"], r["secret_env"], r["poll_s"], bool(r["enabled"]))
+
+    def sources(self) -> List[CameraSource]:
+        return [s for c in self.cameras() if (s := self.source(c.id))]
+
+    def set_enabled(self, camera_id: str, enabled: bool) -> None:
+        self.db.execute("UPDATE cameras SET enabled=? WHERE id=?", (int(enabled), camera_id))
+        self.db.commit()
+
+    def issue_ingest_token(self, camera_id: str) -> str:
+        """A token that lets one browser/phone push frames for this camera (and nothing else)."""
+        if not self.camera(camera_id):
+            raise ValueError(f"unknown camera {camera_id}")
+        token = "cam_" + secrets.token_urlsafe(24)
+        self.db.execute("UPDATE cameras SET ingest_token_hash=? WHERE id=?",
+                        (hashlib.sha256(token.encode()).hexdigest(), camera_id))
+        self.db.commit()
+        return token
+
+    def check_ingest_token(self, camera_id: str, token: str) -> bool:
+        r = self.db.execute("SELECT ingest_token_hash FROM cameras WHERE id=?", (camera_id,)).fetchone()
+        if not r or not r["ingest_token_hash"] or not token:
+            return False
+        return secrets.compare_digest(r["ingest_token_hash"], hashlib.sha256(token.encode()).hexdigest())
 
     # ---------------------------------------------------------------- cameras
 

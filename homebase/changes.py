@@ -60,8 +60,31 @@ def canon_name(name: str) -> str:
     return s
 
 
+# Furniture and fixtures: small models list them as "objects" despite instructions, and name them
+# differently frame to frame. They never move in a way residents ask about, so they never become facts.
+FIXTURES = {
+    "sofa", "couch", "loveseat", "armchair", "chair", "stool", "bench", "table", "desk", "bed", "crib",
+    "cabinet", "cupboard", "dresser", "wardrobe", "closet", "nightstand", "drawer", "shelf", "shelves",
+    "bookshelf", "bookcase", "refrigerator", "fridge", "freezer", "oven", "stove", "microwave",
+    "dishwasher", "sink", "counter", "countertop", "lamp", "light", "chandelier", "ceiling", "fan",
+    "window", "door", "doorway", "wall", "floor", "rug", "carpet", "mat", "curtain", "curtains", "blind",
+    "blinds", "radiator", "fireplace", "mirror", "picture", "painting", "frame", "poster", "plant",
+    "pillow", "cushion", "television", "tv", "monitor", "speaker", "outlet", "switch", "stairs",
+    "staircase", "railing", "toilet", "bathtub", "shower", "vase", "decor", "decoration", "clock",
+}
+
+
+def is_fixture(name: str) -> bool:
+    """Judged by the head noun: "table lamp" is a lamp (fixture), "TV remote" is a remote (not)."""
+    words = re.sub(r"[^a-z ]+", " ", name.lower()).split()
+    return bool(words) and words[-1] in FIXTURES
+
+
 def canon_location(loc: str) -> str:
     s = loc.lower()
+    # Keep the first clause: "floor edge, person's hands" -> "floor edge"; "dining area and" -> "dining area".
+    s = re.split(r"[,;(]|\band\b|\bor\b|\bwith\b", s)[0]
+    s = re.sub(r"^(in the )?(background|foreground)( of)?\s*", "", s.strip())
     s = re.sub(r"[^a-z0-9 ]+", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
     s = _PREPS.sub("", s)
@@ -87,11 +110,20 @@ def facts(scene: Scene) -> Set[Fact]:
     for a in scene.people.activities:
         if a:
             out.add(("activity", canon_activity(a)))
+    # One activity per pet kind and one place per object name within a frame. Models sometimes list
+    # the same dog twice ("sleeping", "resting") or one newspaper in two places; keeping both makes the
+    # one-place / one-activity rule below flip between them forever. The first mention wins.
+    # (Trade-off: two dogs, or two identical mugs, collapse to one.)
+    seen_pets: Set[str] = set()
     for p in scene.pets:
-        out.add(("pet", p.kind, canon_activity(p.activity) if p.activity else ""))
+        if p.kind not in seen_pets:
+            seen_pets.add(p.kind)
+            out.add(("pet", p.kind, canon_activity(p.activity) if p.activity else ""))
+    seen_obj: Set[str] = set()
     for o in scene.objects:
         n = canon_name(o.name)
-        if n:
+        if n and not is_fixture(n) and n not in seen_obj:
+            seen_obj.add(n)
             out.add(("object", n, canon_location(o.location)))
     for f in scene.food:
         n = canon_name(f.name)

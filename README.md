@@ -8,7 +8,7 @@ your workout went. Your other AI agents (Hermes, Muse, or any MCP client, even c
 then ask about your world in real time, but they only ever receive the **text you allow**. Pixels
 never leave the house.
 
-> **Status:** Phase 3 (2026-11-22). Local perception → change-tracked memory → grounded ask & recap → per-agent sharing rules over MCP with an audit log. Two agents with different access were demoed over real MCP ([eval/RESULTS.md](eval/RESULTS.md)). Connect your own agent: [docs/AGENTS.md](docs/AGENTS.md).
+> **Status:** Phase 4 (2026-11-23). Cameras (phone browser, snapshot URLs, Reolink) → change-gated bridge → local VLM → change-tracked memory → grounded ask & recap → per-agent sharing over MCP with an audit log ([eval/RESULTS.md](eval/RESULTS.md)). Set up: [docs/CAMERAS.md](docs/CAMERAS.md), [docs/AGENTS.md](docs/AGENTS.md).
 > This is an independent second implementation of the Homebase product
 > ([rishiruben/homebase](https://github.com/rishiruben/homebase)), and the two will be compared.
 

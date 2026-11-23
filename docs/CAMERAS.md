@@ -1,0 +1,80 @@
+# Connecting cameras
+
+Homebase takes frames two ways. Both go through the same bridge:
+1. A **change gate:** when nothing moved, no model call is made.
+2. **Latest frame wins:** there's never a backlog on a slow model.
+3. The **local** vision model, then change tracking, then memory.
+
+Frames are never written to disk.
+
+```bash
+python -m homebase run --port 8080          # the bridge + ingest app; leave it running
+python -m homebase serve --http --port 8765 # (separately) the MCP server for your agents
+```
+
+Both read the same database (`HOMEBASE_DB`, default `./homebase.db`).
+
+## A phone as a camera (browser, no app)
+
+1. Register it and get its pairing link:
+   ```bash
+   python -m homebase camera add phone "Phone" gym
+   python -m homebase camera pair phone --base-url https://192.168.1.20:8080
+   ```
+2. Phone browsers only allow the camera on HTTPS (or `localhost`). Either:
+   - create a certificate with `bash scripts/make_cert.sh 192.168.1.20`, then run
+     `python -m homebase run --host 0.0.0.0 --tls-cert certs/cert.pem --tls-key certs/key.pem`,
+     and accept the certificate warning once on the phone; or
+   - in Chrome on Android, open `chrome://flags`, find "Insecure origins treated as secure", and add
+     `http://192.168.1.20:8080` (for testing only).
+3. Open the pairing link on the phone and tap **Start camera**.
+   - The link stores the camera's token in that browser only, then removes it from the address bar.
+   - The page compares frames on the phone, so an unchanged view uploads nothing (it sends a tiny
+     "unchanged" ping instead).
+   - Choose how often it checks: 2–30 s.
+
+A camera token can push frames for that one camera and nothing else. It can't read memory or
+status. Running `camera pair` again issues a new token and invalidates the old one.
+
+`/cam?synthetic=1` draws a test scene instead of using the camera. Use it to check the setup, or
+whenever a test must not involve real footage.
+
+## A snapshot camera (any URL that returns a JPEG)
+
+This covers IP Webcam on an old Android phone (`http://<phone-ip>:8080/shot.jpg`), go2rtc, Frigate,
+and Home Assistant's camera proxy:
+
+```bash
+python -m homebase camera add porch "Porch" porch --source snapshot --url http://192.168.1.31:8080/shot.jpg --poll 15
+```
+
+If it needs a username and password, add `--secret-env HOMEBASE_CAM_PORCH` and set
+`HOMEBASE_CAM_PORCH_USER` / `HOMEBASE_CAM_PORCH_PASSWORD` in the environment (for example in a
+`chmod 600` `.env`). Secrets are never stored in the database, and they're redacted from errors and
+status.
+
+## Reolink cameras
+
+1. In the Reolink app, add a **view-only (guest)** user on each camera.
+2. Register the camera:
+   ```bash
+   export HOMEBASE_CAM_LIVING_USER=homebase HOMEBASE_CAM_LIVING_PASSWORD='...'
+   python -m homebase camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --secret-env HOMEBASE_CAM_LIVING --poll 30
+   ```
+
+This uses the camera's HTTP snapshot API (`cmd=Snap`), so RTSP can stay off.
+
+**Untested against real Reolink hardware so far.** It's built from the published API and checked
+against a mock. A pan sweep or a lights-on change triggers one model call. The change tracker needs a
+change to persist across frames, so a 10-second sweep doesn't index as a real change.
+
+## Rules
+
+- **LAN only.** Snapshot and Reolink URLs must be loopback or LAN addresses, the same rule as the
+  vision model. A public camera URL is refused.
+- **Model must be local.** If the vision model address isn't local, the first frame stops the whole
+  bridge with a privacy error.
+- **Status.** Per-camera counters (polled, unchanged, described, dropped, errors, model p50/p95):
+  `curl localhost:8080/api/status`. Only this machine can see them.
+- **Pause everything.** `curl -X POST localhost:8080/api/pause` (`/api/resume` to restart), or turn
+  off one camera with `python -m homebase camera disable <id>`.

@@ -176,3 +176,47 @@ well as the originals on people and pets.
   - Event subscriptions (push rather than polling).
   - Connecting the real Hermes. It runs on the home server, which this build doesn't touch, so
     the owner points it at this server with the config in [`docs/AGENTS.md`](../docs/AGENTS.md).
+
+## Phase 4 camera ingest — 2026-11-23
+
+**Real-model end to end** ([`scripts/e2e_bridge.py`](../scripts/e2e_bridge.py), raw output in
+[`results/bridge_e2e.json`](results/bridge_e2e.json)):
+- **Setup:** two fake snapshot cameras on 127.0.0.1 serve public eval photos on a script. The
+  living room goes empty → person reading → empty; the pet cam goes cat → dog. The real bridge polls
+  both every 2 s for 90 s, with LFM3-VL-2B on Lemonade (M2) describing frames.
+
+| Camera | Polled | Reused (no model call) | Described | Dropped (newer frame won) | Errors | Model p50 / p95 |
+|---|---|---|---|---|---|---|
+| living | 45 | 37 | 6 | 2 | 0 | 4.4 s / 4.7 s |
+| petcam | 44 | 36 | 4 | 4 | 0 | 3.2 s / 3.2 s |
+
+- **Model calls:** 89 frames needed only 10 model calls.
+- **Detection delay:** the person was detected 5 s after the scene changed, and the room confirmed
+  empty 5 s after they left; the cat left and the dog arrived within 5 s of the switch.
+- **Timeline size:** 17 events in total.
+
+**Phone path in a real browser:**
+- **Setup:** the built-in browser opened `/cam?synthetic=1` (a drawn test scene, never the real
+  camera), paired via the link, and was checked through page text and DOM only, no screenshots.
+- **Result:** frames uploaded and described by the local model, unchanged frames sent only a ping,
+  the token was removed from the address bar, and there were no console errors.
+
+**Bugs the real model exposed, all fixed in the tracker** (none were visible with scripted scenes):
+1. **Furniture as objects.** The model listed sofas, fridges, chairs and lamps despite the prompt,
+   with names changing between calls ("chair" / "dining chair"). That produced ~20 fake
+   appeared/gone events per scene. Now a head-noun fixture filter applies: "table lamp" is dropped,
+   "TV remote" is kept.
+2. **Duplicate entries in one frame.** The same dog was listed twice ("sleeping" and "resting"), so
+   the dog flipped between the two every 4 s with no model call involved. Now there's one entry per
+   pet kind and per object name in each frame.
+3. **Messy locations.** "dining area and" and "floor edge, person's hands" now keep only the first
+   clause.
+
+**Tests:** 82 passing, adding bridge (gate, reuse, latest-frame-wins under a slow model, pause,
+privacy stop, secret redaction, LAN-only URLs), ingest web app (per-camera tokens, local-only
+status/pause) and tracker regressions for all three bugs.
+
+**Not verified yet:**
+- **Real hardware:** a real phone camera, the Reolink adapter on real Reolinks (mock-tested only),
+  and TLS from a phone. These are the owner's trial-bench steps (`docs/CAMERAS.md`).
+- **Long runs:** nothing has run longer than 90 s.
