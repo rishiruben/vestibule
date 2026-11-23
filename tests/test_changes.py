@@ -128,3 +128,16 @@ def test_duplicate_pet_or_object_entries_in_one_frame_do_not_flap():
     changes = [c for _ in range(12) for c in t.update(frame)]
     assert [(c.kind, c.subject) for c in changes] == [("pet_appeared", "dog"), ("object_appeared", "newspaper")]
     assert changes[1].detail == "person s hands"
+
+
+def test_live_test_fixes_activity_wording_postures_and_object_wait():
+    assert canon_activity("looking at the camera") == "looking"
+    assert canon_activity("scrolling on her phone") == "using a phone"
+    f = facts(S(1, ["standing", "reading a book"]))
+    assert {x[1] for x in f if x[0] == "activity"} == {"reading"}      # posture dropped next to a real activity
+    assert {x[1] for x in facts(S(1, ["standing"])) if x[0] == "activity"} == {"standing"}
+    t = Tracker()                                                       # objects: 6 misses before "gone"
+    for _ in range(2):
+        t.update(S(objects=[("mug", "desk")]))
+    assert all(t.update(S()) == [] for _ in range(5))
+    assert [c.kind for c in t.update(S())] == ["object_gone"]

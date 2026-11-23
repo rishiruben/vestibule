@@ -38,6 +38,7 @@ _ACTIVITIES = [
     ("playing", ("play",)),
     ("cleaning", ("clean", "vacuum", "wash", "sweep", "mop")),
     ("talking", ("talk", "chat", "convers", "phone call")),
+    ("using a phone", ("phone", "texting", "scrolling", "smartphone")),
     ("lying", ("lying", "laying", "reclin")),
     ("walking", ("walk", "passing", "moving through")),
     ("sitting", ("sit", "seated")),
@@ -101,15 +102,23 @@ def canon_activity(text: str) -> str:
     for label, keys in _ACTIVITIES:
         if any(k in s for k in keys):
             return label
-    words = re.sub(r"[^a-z ]+", " ", s).split()
-    return " ".join(words[:2])
+    words = re.sub(r"[^a-z ]+", " ", s).split()[:2]
+    # "looking at the camera" -> "looking", not "looking at"
+    while len(words) > 1 and words[-1] in _FILLER:
+        words.pop()
+    return " ".join(words)
+
+
+_FILLER = {"at", "the", "a", "an", "on", "in", "to", "with", "into", "around", "by", "of", "up", "down", "out"}
+POSTURES = {"standing", "sitting", "lying"}
 
 
 def facts(scene: Scene) -> Set[Fact]:
     out: Set[Fact] = {("people", str(scene.people.count))}
-    for a in scene.people.activities:
-        if a:
-            out.add(("activity", canon_activity(a)))
+    acts = {canon_activity(a) for a in scene.people.activities if a}
+    if acts - POSTURES:   # "reading" says more than "sitting"; postures alone flicker frame to frame
+        acts -= POSTURES
+    out |= {("activity", a) for a in acts if a}
     # One activity per pet kind and one place per object name within a frame. Models sometimes list
     # the same dog twice ("sleeping", "resting") or one newspaper in two places; keeping both makes the
     # one-place / one-activity rule below flip between them forever. The first mention wins.
@@ -219,6 +228,7 @@ class Tracker:
     """Per-camera hysteresis over facts."""
     confirm_in: int = 2
     confirm_out: int = 3
+    object_out: Optional[int] = None  # objects drop out of small-model answers more often: default 2x confirm_out
     confirmed: Set[Fact] = field(default_factory=lambda: {("people", "0")})
     _seen: Dict[Fact, int] = field(default_factory=dict)
     _missed: Dict[Fact, int] = field(default_factory=dict)
@@ -278,7 +288,8 @@ class Tracker:
                 self._missed[f] = self._missed.get(f, 0) + 1
                 # People-count facts are exclusive: switching counts is driven by the new count's
                 # streak, so drop the old count as soon as a new one is confirmed.
-                if self._missed[f] >= self.confirm_out:
+                need = (self.object_out or 2 * self.confirm_out) if f[0] == "object" else self.confirm_out
+                if self._missed[f] >= need:
                     # An object already being confirmed at a new spot is moving, not gone: keep the
                     # old spot until the new one confirms, so it becomes one "moved" change.
                     if f[0] == "object" and f[1] in self._moving:

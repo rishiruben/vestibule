@@ -67,6 +67,7 @@ class CamStats:
     sent: int = 0            # described by the model
     dropped: int = 0         # replaced by a newer frame before the model got to them
     errors: int = 0
+    blocked: int = 0         # stopped by a never-record house rule (no model call, nothing stored)
     events: int = 0
     last_error: str = ""
     last_frame: Optional[str] = None
@@ -77,7 +78,7 @@ class CamStats:
         lat = sorted(self.latencies)
         pct = lambda p: round(lat[min(len(lat) - 1, int(p * len(lat)))], 1) if lat else None  # noqa: E731
         return {"polled": self.polled, "unchanged": self.unchanged, "sent": self.sent, "dropped": self.dropped,
-                "errors": self.errors, "events": self.events, "last_error": self.last_error,
+                "errors": self.errors, "blocked": self.blocked, "events": self.events, "last_error": self.last_error,
                 "last_frame": self.last_frame, "last_summary": self.last_summary,
                 "vlm_p50_s": pct(0.5), "vlm_p95_s": pct(0.95)}
 
@@ -144,8 +145,11 @@ class Bridge:
         if scene is None or self.paused:
             return False
         st = self.stat(camera_id)
-        st.unchanged += 1
         out = self.pipeline.process_scene(camera_id, scene, ts or self.clock())
+        if out.blocked_by:
+            st.blocked += 1
+            return False
+        st.unchanged += 1
         st.events += len(out.changes)
         return True
 
@@ -167,6 +171,9 @@ class Bridge:
                     st.last_error = str(exc)
                     self.paused = True  # a privacy misconfiguration stops everything until fixed
                     raise
+                if out.blocked_by:
+                    st.blocked += 1
+                    return out
                 st.latencies.append(time.monotonic() - t0)
                 if out.ok and out.scene is not None:
                     st.sent += 1
@@ -243,7 +250,16 @@ class Bridge:
         self._tasks.append(asyncio.create_task(self._worker()))
         for src in self.memory.sources():
             if src.source in ("snapshot", "reolink"):
-                self._tasks.append(asyncio.create_task(self._poller(src.camera_id)))
+                t = asyncio.create_task(self._poller(src.camera_id))
+                t._hb_camera = src.camera_id  # type: ignore[attr-defined]
+                self._tasks.append(t)
+
+    def start_camera(self, camera_id: str) -> None:
+        """Begin polling a snapshot/Reolink camera added while running (no-op if not running)."""
+        if self._tasks and not any(getattr(t, "_hb_camera", None) == camera_id for t in self._tasks):
+            t = asyncio.create_task(self._poller(camera_id))
+            t._hb_camera = camera_id  # type: ignore[attr-defined]
+            self._tasks.append(t)
 
     async def stop(self) -> None:
         for t in self._tasks:

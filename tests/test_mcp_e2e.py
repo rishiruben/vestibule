@@ -32,7 +32,7 @@ def server():
     m.add_camera("living", "Living room cam", "living room")
     m.add_camera("bedroom", "Bedroom cam", "bedroom")
     p = Pipeline(m)
-    t0 = datetime.now(timezone.utc) - timedelta(minutes=30)
+    t0 = datetime.now(timezone.utc) - timedelta(seconds=60)  # recent: cameras count as online
     for i in range(3):
         p.process_scene("living", S(2, ["watching tv"], pets=[("dog", "lying on the rug")],
                                     objects=[("keys", "coffee table")]), t0 + timedelta(seconds=10 * i))
@@ -43,7 +43,10 @@ def server():
     cloud, cloud_token = pol.add_grant("Cloud assistant", kinds=["presence"], detail="aggregate")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
-    app = build_server(m, pol, port=port).streamable_http_app()
+    from homebase.agent_api import AgentAPI
+    from homebase.boundaries import Boundaries
+    api = AgentAPI(m, pol, boundaries=Boundaries(m, seed_defaults=False))
+    app = build_server(m, pol, port=port, api=api).streamable_http_app()
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(100):
@@ -122,7 +125,7 @@ def test_stdio_mode_via_the_real_cli(tmp_path):
     from homebase.policy import Policy as P
     db = tmp_path / "home.db"
     m = Memory(db); m.add_camera("living", "Living room cam", "living room")
-    p = Pipeline(m); t0 = datetime.now(timezone.utc) - timedelta(minutes=5)
+    p = Pipeline(m); t0 = datetime.now(timezone.utc) - timedelta(seconds=60)
     for i in range(3):
         p.process_scene("living", S(1, ["reading"]), t0 + timedelta(seconds=10 * i))
     _, token = P(m).add_grant("Local agent", kinds=["presence", "activities"])

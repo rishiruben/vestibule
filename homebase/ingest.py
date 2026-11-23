@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from .changes import Change, Tracker
+from .changes import Change, Tracker, facts
 from .memory import Memory
 from .privacy import Provenance
 from .scene import Scene
@@ -21,15 +21,32 @@ class FrameOutcome:
     scene: Optional[Scene] = None
     seconds: float = 0.0
     error: str = ""
+    blocked_by: str = ""      # a never-record house rule stopped this frame
+
+
+_KIND_FACT = {"activity_started": "activity", "activity_stopped": "activity", "object_appeared": "object",
+              "object_moved": "object", "object_gone": "object", "pet_appeared": "pet", "pet_left": "pet",
+              "pet_activity": "pet", "food_appeared": "food", "food_gone": "food",
+              "arrived": "people", "left": "people", "people_count": "people"}
+
+
+def _key(c: Change) -> tuple:
+    """The fact a change is about, as (kind, subject): matches facts(scene)[:2]."""
+    kind = _KIND_FACT.get(c.kind, c.kind)
+    return (kind, c.after) if kind == "people" else (kind, c.subject)
 
 
 class Pipeline:
     def __init__(self, memory: Memory, vlm: Optional[VLMConfig] = None, *,
-                 confirm_in: int = 2, confirm_out: int = 3):
+                 confirm_in: int = 2, confirm_out: int = 3, boundaries=None):
         self.memory = memory
+        self.boundaries = boundaries
         self.vlm = vlm or VLMConfig.from_env()
         self.confirm_in, self.confirm_out = confirm_in, confirm_out
         self.trackers: Dict[str, Tracker] = {}
+        # Sensitivity sticks to facts: anything seen in a moment a content rule withheld keeps that
+        # rule's tag, so a later "stopped holding" or "keys moved" about it is withheld too.
+        self.sticky: Dict[str, Dict[tuple, set]] = {}
 
     def tracker(self, camera_id: str) -> Tracker:
         if camera_id not in self.trackers:
@@ -44,13 +61,36 @@ class Pipeline:
         if self.memory.camera(camera_id) is None:
             return FrameOutcome(camera_id, ok=False, error=f"unknown camera {camera_id}")
         ts = ts or datetime.now(timezone.utc)
+        tags: list = []
+        if self.boundaries is not None:
+            rid = self.boundaries.recording_blocked(camera_id, ts)
+            if rid:
+                return FrameOutcome(camera_id, ok=True, blocked_by=rid)
+            tags = self.boundaries.scene_tags(scene)
+            rid = self.boundaries.record_blocked_by_tags(tags)
+            if rid:  # never recorded: not stored, and the tracker doesn't see it either
+                return FrameOutcome(camera_id, ok=True, blocked_by=rid)
         t = self.tracker(camera_id)
         changes = t.update(scene)
-        obs = self.memory.record(camera_id, ts, scene, changes, t.confirmed)
+        sticky = self.sticky.setdefault(camera_id, {})
+        if tags:
+            for f in facts(scene):
+                sticky.setdefault(f[:2], set()).update(tags)
+        change_tags = [sorted(sticky.get(_key(c), set())) for c in changes]
+        obs = self.memory.record(camera_id, ts, scene, changes, t.confirmed, tags, change_tags)
+        # Once a fact is no longer confirmed, its tag has done its job (its "stopped"/"gone" event above
+        # was still tagged). Otherwise a later, unrelated "1 person arrived" would inherit it.
+        live = {f[:2] for f in t.confirmed}
+        for k in [k for k in sticky if k not in live]:
+            del sticky[k]
         return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs, scene=scene)
 
     async def process_frame(self, camera_id: str, image: bytes, ts: Optional[datetime] = None) -> FrameOutcome:
         """A frame from a home camera. HOME provenance: the VLM must be local (enforced)."""
+        if self.boundaries is not None:
+            rid = self.boundaries.recording_blocked(camera_id, ts or datetime.now(timezone.utc))
+            if rid:  # camera/room/hours never-record rule: the frame never reaches the model
+                return FrameOutcome(camera_id, ok=True, blocked_by=rid)
         res: SceneResult = await describe(image, provenance=Provenance.HOME, config=self.vlm)
         if not res.ok or res.scene is None:
             return FrameOutcome(camera_id, ok=False, seconds=res.seconds, error=res.error)

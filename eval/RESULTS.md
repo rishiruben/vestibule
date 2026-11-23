@@ -220,3 +220,44 @@ status/pause) and tracker regressions for all three bugs.
 - **Real hardware:** a real phone camera, the Reolink adapter on real Reolinks (mock-tested only),
   and TLS from a phone. These are the owner's trial-bench steps (`docs/CAMERAS.md`).
 - **Long runs:** nothing has run longer than 90 s.
+
+## First live test + boundaries + resident app — 2026-11-23
+
+**Live test on a real camera** (the owner's MacBook camera, local LFM3-VL-2B; I never saw the feed):
+- **Volume:** 4 minutes, 33 frames, 31 model calls at a 3.3 s median (4.4 s at worst), 0 errors,
+  16 events.
+- **Accuracy:** the owner confirmed every event was real (a person, a dog, a mug on the coffee
+  table, a remote on the sofa). The phone was never detected.
+- **Problems this exposed, all fixed:** activity wording ("looking at"), posture flicker
+  (standing on/off), objects dropped by the model counted as gone too quickly, and a stopped
+  camera still reporting "1 person".
+
+**Boundaries (the owner's protection 2)** — [`homebase/boundaries.py`](../homebase/boundaries.py):
+- **What they are:** house rules that apply to every agent on top of each agent's access.
+  - Scopes: *never share* or *never record*.
+  - Guarantees, labelled honestly: *guaranteed* (rooms, cameras, quiet hours, whether anyone is
+    home) or *best effort* (topics and words, which depend on the description mentioning them).
+- **Default profile:** children and valuables never shared; bedroom, bathroom and nursery private.
+  Health, quiet hours and "whether anyone is home" are available as suggestions.
+- **Two leaks found by tests and fixed:**
+  1. A follow-up event ("someone stopped holding") leaked after a baby moment. Sensitivity now
+     sticks to facts until they end.
+  2. Private rooms were revealed through room lookups and `what_can_i_see`.
+- **One over-withholding bug found in the demo and fixed:** a later, unrelated arrival inherited
+  the children tag.
+
+**Resident app** — [`homebase/static/app.html`](../homebase/static/app.html), served only to this
+machine:
+- **Five screens:**
+  - *Home:* rooms live or offline, today's timeline, ask, recap.
+  - *Boundaries:* rules with scope and guarantee, add a rule, reset to recommended, and a live
+    "what an agent would see" preview of shared versus held back.
+  - *Agents:* connect (token and MCP config shown once), revoke, activity log including what was
+    held back.
+  - *Cameras:* status, pairing links, add, turn on or off.
+  - *Modules:* built-in modules plus the store roadmap.
+- **How it was checked:** in the built-in browser on a synthetic demo home
+  ([`scripts/demo_app.py`](../scripts/demo_app.py)), never the owner's real data. The ask box was
+  answered by the local model with a citation; phone width has no horizontal scroll; there were no
+  console errors.
+- **Tests:** 100 passing.

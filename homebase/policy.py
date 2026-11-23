@@ -180,10 +180,15 @@ class PolicyView:
     memory: Memory
     grant: Grant
     now_ts: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    filter: Any = None  # boundaries.ShareFilter: the resident's house rules, applied on top of the grant
+
+    @property
+    def presence_hidden(self) -> bool:
+        return bool(self.filter and self.filter.hide_presence)
 
     # -- helpers
     def _cam_ids(self, camera_ids: Optional[Iterable[str]] = None) -> List[str]:
-        allowed = [c.id for c in self.memory.cameras() if self.grant.allows_camera(c.id)]
+        allowed = [c.id for c in self.cameras()]
         return allowed if camera_ids is None else [c for c in camera_ids if c in allowed]
 
     def earliest(self) -> Optional[datetime]:
@@ -194,16 +199,30 @@ class PolicyView:
 
     # -- Memory-compatible reads
     def cameras(self) -> List[Camera]:
-        return [c for c in self.memory.cameras() if self.grant.allows_camera(c.id)]
+        """Cameras this agent may know about: its grant, minus house-rule cameras/rooms (always-on
+        rules only; time-based ones like quiet hours are applied per fact)."""
+        out = [c for c in self.memory.cameras() if self.grant.allows_camera(c.id)]
+        if self.filter is not None:
+            out = [c for c in out if self.filter.camera(c.id, None, count=False)]
+        return out
 
     def camera(self, cid: str) -> Optional[Camera]:
-        return self.memory.camera(cid) if self.grant.allows_camera(cid) else None
+        return next((c for c in self.cameras() if c.id == cid), None)
 
-    def now(self, camera_ids: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+    def now(self, camera_ids: Optional[Iterable[str]] = None, now_ts: Optional[datetime] = None) -> List[Dict[str, Any]]:
         k = self.grant.kinds
+        f = self.filter
         out = []
-        for s in self.memory.now(self._cam_ids(camera_ids)):
+        for s in self.memory.now(self._cam_ids(camera_ids), self.now_ts):
             s = dict(s)
+            if f is not None:
+                if not f.camera(s["camera_id"], self.now_ts):
+                    continue  # house rule: this camera/room/time is never shared
+                if s.get("tags") and not f.text(tags=s["tags"]):
+                    s["activities"], s["objects"] = [], []  # the current scene touches a content rule
+                s["objects"] = [(o, l) for o, l in s["objects"] if f.text(o, l)]
+                if f.hide_presence:
+                    s["people"], s["activities"] = 0, []
             if "presence" not in k:
                 s["people"] = 0
             if "activities" not in k or "presence" not in k:
@@ -231,8 +250,16 @@ class PolicyView:
             allowed_kinds = [x for x in kinds if x in allowed_kinds]
         if not allowed_kinds:
             return []
-        return self.memory.events(start, end, camera_ids=cams, kinds=allowed_kinds, subject=subject,
-                                  limit=limit, newest_first=newest_first)
+        if self.filter is not None and self.filter.hide_presence:
+            allowed_kinds = [x for x in allowed_kinds if EVENT_KIND[x] != "presence"]
+        evs = self.memory.events(start, end, camera_ids=cams, kinds=allowed_kinds, subject=subject,
+                                 limit=limit * 3 if self.filter is not None else limit, newest_first=newest_first)
+        if self.filter is not None:
+            f = self.filter
+            evs = [e for e in evs if f.camera(e["camera_id"], parse_iso(e["ts"]))
+                   and f.text(e["text"], e["subject"], e.get("detail") or "", e.get("before") or "",
+                              e.get("after") or "", tags=json.loads(e.get("tags") or "[]"))][:limit]
+        return evs
 
     def where_is(self, name: str) -> List[Dict[str, Any]]:
         if "objects" not in self.grant.kinds:

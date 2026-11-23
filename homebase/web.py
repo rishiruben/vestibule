@@ -28,8 +28,16 @@ MAX_FRAME = 5_000_000
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
-def build_app(bridge: Bridge, *, start_bridge: bool = True) -> Starlette:
+def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundaries=None, llm=None,
+              clock=None) -> Starlette:
+    from datetime import datetime, timezone
+    from .boundaries import Boundaries
+    from .policy import Policy
+    from .resident import resident_routes
     memory = bridge.memory
+    policy = policy or Policy(memory)
+    boundaries = boundaries or getattr(bridge.pipeline, "boundaries", None) or Boundaries(memory)
+    clock = clock or (lambda: datetime.now(timezone.utc))
 
     def _camera_auth(request: Request) -> Optional[str]:
         cid = request.path_params["camera_id"]
@@ -68,6 +76,11 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True) -> Starlette:
         bridge.paused = request.url.path.endswith("/pause")
         return JSONResponse({"paused": bridge.paused})
 
+    async def app_page(request: Request):
+        if not _local(request):
+            return Response("The Homebase app is only available on this machine.", status_code=403)
+        return FileResponse(STATIC / "app.html", headers={"Cache-Control": "no-store"})
+
     async def cam_page(request: Request):
         return FileResponse(STATIC / "cam.html", headers={"Cache-Control": "no-store"})
 
@@ -83,7 +96,8 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True) -> Starlette:
             await bridge.stop()
 
     return Starlette(routes=[
-        Route("/cam", cam_page), Route("/health", health),
+        Route("/", app_page), Route("/cam", cam_page), Route("/health", health),
+        *resident_routes(bridge, policy=policy, boundaries=boundaries, llm=llm, clock=clock),
         Route("/api/cameras/{camera_id}/frame", frame, methods=["POST"]),
         Route("/api/cameras/{camera_id}/same", same, methods=["POST"]),
         Route("/api/status", status), Route("/api/pause", pause, methods=["POST"]),

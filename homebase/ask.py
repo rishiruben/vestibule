@@ -169,9 +169,16 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
         return "where", label, facts, " ".join(lines)
 
     if any(w in q for w in NOW_WORDS) or (not label and re.search(r"\b(who|anyone|anybody)\b.*\b(home|here|there)\b", q)):
-        states = mem.now(cams)
+        if getattr(mem, "presence_hidden", False):
+            return "now", "right now", [], "Whether anyone is home isn't shared (a house rule)."
+        states = mem.now(cams, now)
+        offline = [s for s in states if not s.get("online", True)]
+        states = [s for s in states if s.get("online", True)]
         facts = []
-        for i, s in enumerate(states, 1):
+        for s in offline:
+            when = local_when(s["updated"], tz, now) if s["updated"] else "never"
+            facts.append(Fact(f"N{len(facts) + 1}", f"{s['camera']} ({s['room']}): camera offline, last seen {when}; current state unknown"))
+        for i, s in enumerate(states, len(facts) + 1):
             bits = [f"{s['people']} {'person' if s['people'] == 1 else 'people'}"]
             if s["activities"]:
                 bits.append("doing: " + ", ".join(s["activities"]))
@@ -181,8 +188,12 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
             facts.append(Fact(f"N{i}", f"{s['camera']} ({s['room']}): " + "; ".join(bits) + f" [{upd}]"))
         total = sum(s["people"] for s in states)
         seen = [s for s in states if s["people"]]
-        if total == 0:
-            det = "Nobody is in view on any camera right now." if not cams else "Nobody is in view there right now."
+        if total == 0 and not states:
+            det = "No camera is online right now, so I can't tell." if offline else "No camera has reported yet."
+        elif total == 0:
+            det = ("Nobody is in view on any camera right now." if not cams else "Nobody is in view there right now.")
+            if offline:
+                det += f" ({len(offline)} camera(s) offline: " + ", ".join(s["room"] for s in offline) + ".)"
         else:
             det = "Right now: " + "; ".join(
                 f"{s['people']} in the {s['room']}" + (f" ({', '.join(s['activities'])})" if s["activities"] else "")

@@ -151,7 +151,12 @@ def main(argv=None) -> int:
         vcfg = VLMConfig.from_env()
         if a.vlm_model:
             vcfg.model = a.vlm_model
-        app = build_app(Bridge(Pipeline(mem, vcfg)))
+        from .boundaries import Boundaries
+        bounds = Boundaries(mem)
+        llm = LLMConfig.from_env()
+        if a.vlm_model and not llm.model:
+            llm.model = a.vlm_model  # one model for scenes and answers: no swapping on a laptop
+        app = build_app(Bridge(Pipeline(mem, vcfg, boundaries=bounds)), boundaries=bounds, policy=pol, llm=llm)
         uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning")
     elif a.cmd == "ask":
         ans = asyncio.run(ask(a.question, mem, llm=LLMConfig.from_env()))

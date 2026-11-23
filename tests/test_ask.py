@@ -42,7 +42,7 @@ def mem():
     feed("kitchen", S(0, objects=[("keys", "kitchen counter")]), at(8, 30), 4)
     feed("living", S(pets=[("dog", "sleeping on the rug")]), at(13))
     feed("living", S(pets=[("dog", "eating from bowl")]), at(17), 4)
-    feed("living", S(2, ["watching tv"], pets=[("dog", "eating")]), at(19, 30))
+    feed("living", S(2, ["watching tv"], pets=[("dog", "eating")]), at(19, 58))  # recent: camera online at 8 pm
     return m
 
 

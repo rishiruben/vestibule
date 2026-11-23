@@ -1,0 +1,262 @@
+"""Resident API: what the Homebase app (served at /) uses. Only reachable from this machine.
+
+The resident sees everything Homebase recorded. Agents see what their grant allows, minus the
+house rules. The preview endpoint shows the resident exactly what a given agent would get.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from .agent_api import AgentAPI
+from .ask import ask, home_tz, local_time, local_when, recap
+from .boundaries import TOPICS, Boundaries, Rule
+from .bridge import Bridge
+from .llm import LLMConfig
+from .memory import parse_iso
+from .policy import DETAILS, KINDS, Grant, Policy
+
+LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+MODULES = [
+    {"id": "presence-pets", "name": "Presence & pets", "status": "built in",
+     "does": "Who's in each room and what the pets are doing, live and over the day.",
+     "reads": ["presence", "activities", "pets"], "model": "the home's scene model"},
+    {"id": "item-finder", "name": "Item finder", "status": "built in",
+     "does": "Remembers where portable things were last seen. Ask “where are my keys?”",
+     "reads": ["objects"], "model": "the home's scene model"},
+    {"id": "recap", "name": "Daily recap & ask", "status": "built in",
+     "does": "A cited summary of the day, and answers to questions about it.",
+     "reads": ["presence", "activities", "pets", "objects", "food"], "model": "the home's text model"},
+    {"id": "rep-coach", "name": "Rep coach", "status": "coming next",
+     "does": "Counts reps and checks form on-device, with a coach summary after each set.",
+     "reads": ["activities"], "model": "on-device pose + the home's scene model"},
+    {"id": "food", "name": "Food & calories", "status": "available later",
+     "does": "Recognises meals and estimates calories with a specialised local food model.",
+     "reads": ["food"], "model": "a downloadable food-recognition model"},
+]
+
+
+def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
+                    llm: Optional[LLMConfig] = None,
+                    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> List[Route]:
+    mem = bridge.memory
+    tz = boundaries.tz
+    api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries)
+
+    def local(fn):
+        async def wrapped(request: Request):
+            if (request.client.host if request.client else "") not in LOCAL_CLIENTS:
+                return JSONResponse({"error": "the Homebase app is only available on this machine"}, status_code=403)
+            try:
+                return await fn(request)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+        return wrapped
+
+    def ev(e: Dict[str, Any], now: datetime) -> Dict[str, Any]:
+        return {"id": e["id"], "time": local_time(e["ts"], tz), "when": local_when(e["ts"], tz, now),
+                "room": e["room"], "camera": e["camera"], "kind": e["kind"], "text": e["text"]}
+
+    # ------------------------------------------------------------------ home
+
+    async def overview(request: Request):
+        now = clock()
+        status = {c["camera"]: c for c in bridge.status()["cameras"]}
+        rooms = []
+        for s in mem.now(None, now):
+            st = status.get(s["camera_id"], {})
+            rooms.append({"camera_id": s["camera_id"], "camera": s["camera"], "room": s["room"],
+                          "online": s["online"], "enabled": st.get("enabled", True),
+                          "last_seen": local_when(s["updated"], tz, now) if s["updated"] else None,
+                          "people": s["people"], "activities": s["activities"],
+                          "pets": [{"kind": k, "doing": a} for k, a in s["pets"]],
+                          "objects": [{"name": o, "where": l} for o, l in s["objects"]],
+                          "private": boundaries._camera_blocked(s["camera_id"], "share", None) is not None})
+        day0 = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        events = [ev(e, now) for e in mem.events(now - timedelta(hours=24), now, limit=60, newest_first=True)]
+        grants = [g for g in policy.grants() if g.active(now)]
+        audit = policy.audit(limit=200)
+        today_calls = [a for a in audit if parse_iso(a["ts"]) >= day0]
+        return JSONResponse({
+            "now": local_time(now.strftime("%Y-%m-%dT%H:%M:%SZ"), tz), "paused": bridge.paused,
+            "rooms": rooms, "events": events, "stats": mem.stats(day0, now),
+            "rules_on": len(boundaries.rules(enabled_only=True)),
+            "agents": len(grants), "agent_calls_today": len(today_calls),
+            "withheld_today": sum(1 for a in today_calls if a["reason"].startswith("withheld") or a["decision"] == "denied"),
+        })
+
+    async def ask_route(request: Request):
+        body = await request.json()
+        q = str(body.get("question", "")).strip()[:300]
+        if not q:
+            raise ValueError("ask a question")
+        a = await ask(q, mem, llm=llm, now=clock(), tz=tz)
+        return JSONResponse(a.to_dict())
+
+    async def recap_route(request: Request):
+        r = await recap(mem, llm=llm, now=clock(), tz=tz)
+        return JSONResponse(r.to_dict())
+
+    async def pause_all(request: Request):
+        bridge.paused = request.url.path.endswith("/pause-all")
+        return JSONResponse({"paused": bridge.paused})
+
+    # ------------------------------------------------------------------ boundaries
+
+    async def get_boundaries(request: Request):
+        rooms = sorted({c.room for c in mem.cameras()} | {"bedroom", "bathroom", "nursery"})
+        return JSONResponse({
+            "rules": [r.to_dict() for r in boundaries.rules()],
+            "topics": {k: {"label": v["label"], "help": v["help"], "words": v["words"],
+                           "whole_scene": v.get("whole_scene", False)} for k, v in TOPICS.items()},
+            "rooms": rooms, "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in mem.cameras()],
+        })
+
+    async def put_boundary(request: Request):
+        body = await request.json()
+        rid = request.path_params["rule_id"]
+        r = Rule(rid, body.get("kind", ""), body.get("scope", "share"), bool(body.get("enabled", True)),
+                 body.get("params") or {})
+        boundaries.save(r)
+        return JSONResponse(r.to_dict())
+
+    async def delete_boundary(request: Request):
+        return JSONResponse({"deleted": boundaries.delete(request.path_params["rule_id"])})
+
+    async def reset_boundaries(request: Request):
+        boundaries.reset_defaults()
+        return JSONResponse({"rules": [r.to_dict() for r in boundaries.rules()]})
+
+    async def preview(request: Request):
+        """What an agent would see right now, and what the house rules held back."""
+        now = clock()
+        gid = request.query_params.get("agent")
+        if gid:
+            g = policy.grant(gid)
+            if g is None:
+                raise ValueError("no such agent")
+        else:  # "any agent": everything, at full detail, so only the house rules apply
+            g = Grant("any-agent", "Any agent (house rules only)", ["*"], set(KINDS), "summary", 24,
+                      now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        v = api.view(g, now)
+        evs = v.events(now - timedelta(hours=24), now, limit=60, newest_first=True)
+        states = v.now()
+        all_evs = mem.events(now - timedelta(hours=24), now, limit=60, newest_first=True)
+        shared_ids = {e["id"] for e in evs}
+        return JSONResponse({
+            "agent": g.describe(v.cameras()),
+            "presence_hidden": v.presence_hidden,
+            "rooms": [{"room": s["room"], "online": s["online"],
+                       "people": None if v.presence_hidden else s["people"],
+                       "activities": s["activities"], "objects": [o for o, _ in s["objects"]]} for s in states],
+            "events": [ev(e, now) | {"shared": True} for e in evs],
+            "held_back": [ev(e, now) | {"shared": False} for e in all_evs if e["id"] not in shared_ids][:30],
+            "withheld_by_rule": v.filter.withheld if v.filter else {},
+        })
+
+    # ------------------------------------------------------------------ agents
+
+    async def agents(request: Request):
+        now = clock()
+        audit = policy.audit(limit=1000)
+        out = []
+        for g in policy.grants():
+            calls = [a for a in audit if a["agent_id"] == g.id]
+            out.append({"id": g.id, "name": g.name, "active": g.active(now), "revoked": bool(g.revoked_at),
+                        "access": g.describe(api.view(g, now).cameras()), "cameras": g.cameras,
+                        "kinds": sorted(g.kinds), "detail": g.detail, "history_hours": g.history_hours,
+                        "calls": len(calls), "denied": sum(1 for a in calls if a["decision"] == "denied"),
+                        "last_call": local_when(calls[0]["ts"], tz, now) if calls else None})
+        return JSONResponse({"agents": out, "kinds": list(KINDS), "details": list(DETAILS),
+                             "cameras": [{"id": c.id, "name": c.name, "room": c.room,
+                                          "private": boundaries._camera_blocked(c.id, "share", None) is not None}
+                                         for c in mem.cameras()]})
+
+    async def add_agent(request: Request):
+        b = await request.json()
+        hist = b.get("history_hours", 24)
+        exp_days = b.get("expires_days")
+        g, token = policy.add_grant(
+            str(b.get("name", "")).strip() or "Agent", cameras=b.get("cameras") or ["*"],
+            kinds=b.get("kinds") or ["presence"], detail=b.get("detail", "summary"),
+            history_hours=None if hist in (None, "all") else float(hist),
+            expires_at=clock() + timedelta(days=float(exp_days)) if exp_days else None)
+        host = request.url.hostname or "127.0.0.1"
+        mcp_url = f"http://{host}:8765/mcp"
+        return JSONResponse({"id": g.id, "token": token, "mcp_url": mcp_url,
+                             "config": {"mcpServers": {"homebase": {"type": "http", "url": mcp_url,
+                                                                    "headers": {"Authorization": f"Bearer {token}"}}}},
+                             "claude_code": f'claude mcp add --transport http homebase {mcp_url} '
+                                            f'--header "Authorization: Bearer {token}"'})
+
+    async def revoke_agent(request: Request):
+        return JSONResponse({"revoked": policy.revoke(request.path_params["agent_id"])})
+
+    async def audit(request: Request):
+        now = clock()
+        rows = policy.audit(request.query_params.get("agent") or None, limit=200)
+        return JSONResponse({"entries": [{"when": local_when(a["ts"], tz, now), "agent": a["agent_id"],
+                                          "tool": a["tool"], "args": a["args"], "decision": a["decision"],
+                                          "note": a["reason"], "returned": a["returned"]} for a in rows]})
+
+    # ------------------------------------------------------------------ cameras & modules
+
+    async def cameras(request: Request):
+        now = clock()
+        st = bridge.status()
+        state = {s["camera_id"]: s for s in mem.now(None, now)}
+        for c in st["cameras"]:
+            s = state.get(c["camera"], {})
+            c["online"] = s.get("online", False)
+            c["last_seen"] = local_when(s["updated"], tz, now) if s.get("updated") else None
+        return JSONResponse(st)
+
+    async def add_camera(request: Request):
+        b = await request.json()
+        cid = str(b.get("id", "")).strip().lower().replace(" ", "-")
+        if not cid or not cid.replace("-", "").isalnum():
+            raise ValueError("camera id: letters, digits and dashes")
+        mem.add_camera(cid, str(b.get("name") or cid), str(b.get("room") or "unknown").lower())
+        mem.set_source(cid, b.get("source", "browser"), url=b.get("url", ""), secret_env=b.get("secret_env", ""),
+                       poll_s=float(b.get("poll_s", 30)))
+        if b.get("source", "browser") != "browser":
+            bridge.start_camera(cid)
+        return JSONResponse({"id": cid})
+
+    async def pair_camera(request: Request):
+        cid = request.path_params["camera_id"]
+        token = mem.issue_ingest_token(cid)
+        base = f"{request.url.scheme}://{request.url.netloc}"
+        return JSONResponse({"link": f"{base}/cam#cam={cid}&token={token}"})
+
+    async def toggle_camera(request: Request):
+        cid = request.path_params["camera_id"]
+        on = request.url.path.endswith("/enable")
+        mem.set_enabled(cid, on)
+        return JSONResponse({"camera": cid, "enabled": on})
+
+    async def modules(request: Request):
+        return JSONResponse({"modules": MODULES})
+
+    R = lambda path, fn, methods=("GET",): Route(path, local(fn), methods=list(methods))  # noqa: E731
+    return [
+        R("/api/overview", overview), R("/api/ask", ask_route, ("POST",)), R("/api/recap", recap_route),
+        R("/api/pause-all", pause_all, ("POST",)), R("/api/resume-all", pause_all, ("POST",)),
+        R("/api/boundaries", get_boundaries), R("/api/boundaries/reset", reset_boundaries, ("POST",)),
+        R("/api/boundaries/preview", preview),
+        R("/api/boundaries/{rule_id}", put_boundary, ("PUT",)),
+        R("/api/boundaries/{rule_id}", delete_boundary, ("DELETE",)),
+        R("/api/agents", agents), R("/api/agents", add_agent, ("POST",)),
+        R("/api/agents/{agent_id}/revoke", revoke_agent, ("POST",)), R("/api/audit", audit),
+        R("/api/cameras", cameras), R("/api/cameras", add_camera, ("POST",)),
+        R("/api/cameras/{camera_id}/pair", pair_camera, ("POST",)),
+        R("/api/cameras/{camera_id}/enable", toggle_camera, ("POST",)),
+        R("/api/cameras/{camera_id}/disable", toggle_camera, ("POST",)),
+        R("/api/modules", modules),
+    ]

@@ -26,9 +26,18 @@ class Denied(Exception):
 
 class AgentAPI:
     def __init__(self, memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), tz=None):
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), tz=None,
+                 boundaries=None):
         self.memory, self.policy, self.llm, self.clock = memory, policy, llm, clock
         self.tz = tz or home_tz()
+        if boundaries is None:
+            from .boundaries import Boundaries
+            boundaries = Boundaries(memory, self.tz)
+        self.boundaries = boundaries
+
+    def view(self, grant: Grant, now: datetime) -> PolicyView:
+        """What this agent may see right now: its grant, then the house rules on top."""
+        return PolicyView(self.memory, grant, now, self.boundaries.share_filter())
 
     # ---------------------------------------------------------------- plumbing
 
@@ -38,13 +47,16 @@ class AgentAPI:
         if grant is None or not grant.active(now):
             self.policy.log(agent, tool, args, "denied", "no active grant", now=now)
             return {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired)."}
+        v = self.view(grant, now)
         try:
-            result = fn(PolicyView(self.memory, grant, now), grant, now)
+            result = fn(v, grant, now)
         except Denied as d:
             self.policy.log(agent, tool, args, "denied", str(d), now=now)
             return {"ok": False, "error": str(d)}
         returned = result.pop("_returned", 1)
-        self.policy.log(agent, tool, args, "allowed", "", returned, now=now)
+        # The agent is never told something was withheld (that would reveal it); the resident sees it here.
+        note = f"withheld by house rules: {v.filter.summary()}" if v.filter and v.filter.withheld else ""
+        self.policy.log(agent, tool, args, "allowed", note, returned, now=now)
         return {"ok": True, **result}
 
     async def _arun(self, grant, tool, args, fn) -> Dict[str, Any]:
@@ -53,13 +65,15 @@ class AgentAPI:
         if grant is None or not grant.active(now):
             self.policy.log(agent, tool, args, "denied", "no active grant", now=now)
             return {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired)."}
+        v = self.view(grant, now)
         try:
-            result = await fn(PolicyView(self.memory, grant, now), grant, now)
+            result = await fn(v, grant, now)
         except Denied as d:
             self.policy.log(agent, tool, args, "denied", str(d), now=now)
             return {"ok": False, "error": str(d)}
         returned = result.pop("_returned", 1)
-        self.policy.log(agent, tool, args, "allowed", "", returned, now=now)
+        note = f"withheld by house rules: {v.filter.summary()}" if v.filter and v.filter.withheld else ""
+        self.policy.log(agent, tool, args, "allowed", note, returned, now=now)
         return {"ok": True, **result}
 
     @staticmethod
@@ -96,22 +110,33 @@ class AgentAPI:
 
     def what_can_i_see(self, grant: Optional[Grant]) -> Dict[str, Any]:
         return self._run(grant, "what_can_i_see", {},
-                         lambda v, g, now: {"access": g.describe(self.memory.cameras())})
+                         lambda v, g, now: {"access": g.describe(v.cameras())})
 
     def who_is_home(self, grant: Optional[Grant], room: Optional[str] = None) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):
             self._need(g, "presence", "who is home")
+            if v.presence_hidden:
+                raise Denied("Not shared with you: whether anyone is home (a house rule).")
             cams = self._rooms(v, room)
             states = v.now(cams)
-            latest = max((s["updated"] for s in states if s["updated"]), default=None)
+            live = [s for s in states if s["online"]]
+            latest = max((s["updated"] for s in live if s["updated"]), default=None)
+            # Offline cameras say nothing about now: "unknown", never a stale "nobody" or "1 person".
+            anyone = True if any(s["people"] for s in live) else (False if live and len(live) == len(states) else None)
             if g.detail == "aggregate":
                 if room:
                     raise Denied("Not shared with you: per-room presence (needs 'summary' detail; your access is 'aggregate').")
-                return {"anyone_home": any(s["people"] for s in states), "as_of": self._as_of(latest, g, now)}
-            rooms = [{"room": s["room"], "camera": s["camera"], "people": s["people"],
-                      **({"activities": s["activities"]} if "activities" in g.kinds else {}),
-                      "as_of": self._as_of(s["updated"], g, now)} for s in states]
-            return {"anyone_home": any(s["people"] for s in states), "rooms": rooms, "_returned": len(rooms)}
+                return {"anyone_home": anyone, "as_of": self._as_of(latest, g, now)}
+            rooms = []
+            for s in states:
+                if s["online"]:
+                    rooms.append({"room": s["room"], "camera": s["camera"], "people": s["people"],
+                                  **({"activities": s["activities"]} if "activities" in g.kinds else {}),
+                                  "as_of": self._as_of(s["updated"], g, now)})
+                else:
+                    rooms.append({"room": s["room"], "camera": s["camera"], "camera_offline": True,
+                                  "last_seen": self._as_of(s["updated"], g, now)})
+            return {"anyone_home": anyone, "rooms": rooms, "_returned": len(rooms)}
         return self._run(grant, "who_is_home", {"room": room}, fn)
 
     def where_is(self, grant: Optional[Grant], item: str) -> Dict[str, Any]:
@@ -148,7 +173,7 @@ class AgentAPI:
             note = None
             lo = v.earliest()
             if lo and lo > now - timedelta(hours=hrs):
-                note = f"Your access covers only the {g.describe(self.memory.cameras())['history']}."
+                note = f"Your access covers only the {g.describe(v.cameras())['history']}."
             return {"events": out, **({"note": note} if note else {}), "_returned": len(out)}
         return self._run(grant, "recent_events", {"hours": hours, "room": room}, fn)
 

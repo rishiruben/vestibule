@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homebase</title>
+<style>
+:root {
+  --bg: #f5f4f0; --panel: #ffffff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #6a6963; --faint: #9a9890;
+  --line: #e5e3dc; --accent: #2e6b4f; --accent-soft: #e4efe8; --warn: #9a4b16; --warn-soft: #f7ebe0;
+  --bad: #a3322b; --bad-soft: #f8e5e3; --info-soft: #ece9f6; --info: #4a3f8a;
+  --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 1px 1px rgba(0,0,0,.02);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96; --faint: #75736c;
+  --line: #2e2e2b; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b;
+  --bad: #ec8b84; --bad-soft: #3a2220; --info-soft: #26233a; --info: #b4aaf0; --shadow: none; } }
+:root[data-theme="dark"] {
+  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96; --faint: #75736c;
+  --line: #2e2e2b; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b;
+  --bad: #ec8b84; --bad-soft: #3a2220; --info-soft: #26233a; --info: #b4aaf0; --shadow: none; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--accent); }
+button, input, select, textarea { font: inherit; color: inherit; }
+.app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+nav.side { border-right: 1px solid var(--line); padding: 20px 14px; position: sticky; top: 0; height: 100vh; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; padding: 0 8px 18px; }
+.brand .mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+.brand .mark svg { width: 15px; height: 15px; }
+nav.side a.tab { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--muted); text-decoration: none; margin-bottom: 2px; }
+nav.side a.tab:hover { background: var(--panel-2); color: var(--fg); }
+nav.side a.tab.on { background: var(--panel); color: var(--fg); font-weight: 560; box-shadow: var(--shadow); border: 1px solid var(--line); }
+nav.side .foot { position: absolute; bottom: 18px; left: 22px; right: 18px; font-size: 12.5px; color: var(--faint); }
+main { padding: 26px 32px 60px; max-width: 1080px; width: 100%; }
+h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 0 0 10px; }
+.lead { color: var(--muted); margin: 0 0 20px; max-width: 70ch; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+.stack > * + * { margin-top: 14px; }
+.grid { display: grid; gap: 14px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.muted { color: var(--muted); } .faint { color: var(--faint); } .small { font-size: 13px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.ok { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+.chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.chip.info { background: var(--info-soft); border-color: transparent; color: var(--info); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot.on { background: var(--accent); } .dot.off { background: var(--bad); }
+.btn { border: 1px solid var(--line); background: var(--panel); padding: 7px 13px; border-radius: 9px; cursor: pointer; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] .btn.primary { color: #0f1a14; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #0f1a14; } }
+.btn.danger { color: var(--bad); }
+.btn.sm { padding: 4px 10px; font-size: 13px; }
+input[type=text], input[type=search], input[type=time], input[type=number], select, textarea {
+  border: 1px solid var(--line); background: var(--panel); border-radius: 9px; padding: 8px 10px; min-width: 0; }
+input:focus, select:focus, textarea:focus, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+label.field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpi .v { font-size: 22px; font-weight: 620; font-variant-numeric: tabular-nums; }
+.kpi .l { font-size: 12.5px; color: var(--muted); }
+.room h3 { margin: 0; font-size: 15px; text-transform: capitalize; }
+.bgrid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
+.bgrid .sticky { position: sticky; top: 20px; }
+@media (max-width: 1200px) { .bgrid { grid-template-columns: 1fr; } .bgrid .sticky { position: static; } }
+.room .people { font-size: 28px; font-weight: 640; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: grid; grid-template-columns: 72px 110px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.timeline li:first-child { border-top: 0; }
+.timeline .t { color: var(--faint); font-variant-numeric: tabular-nums; } .timeline .r { color: var(--muted); }
+.ask { display: flex; gap: 8px; } .ask input { flex: 1; }
+.answer { margin-top: 12px; padding: 12px 14px; background: var(--panel-2); border-radius: 10px; border: 1px solid var(--line); }
+.answer .src { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.protections { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
+.prot { display: flex; gap: 12px; }
+.prot .n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 650; font-size: 14px; }
+.rule { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; align-items: start; padding: 14px 0; border-top: 1px solid var(--line); }
+.rule:first-child { border-top: 0; padding-top: 4px; }
+.rule .title { font-weight: 560; } .rule .help { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.rule .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.rule.offrule .title, .rule.offrule .help { opacity: .55; }
+.switch { position: relative; width: 38px; height: 22px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 99px; cursor: pointer; transition: .15s; }
+.switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::before { transform: translateX(16px); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 5px 10px; font-size: 13px; cursor: pointer; color: var(--muted); }
+.seg button.on { background: var(--fg); color: var(--bg); }
+.preview-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.plist { list-style: none; margin: 0; padding: 0; font-size: 13.5px; max-height: 320px; overflow: auto; }
+.plist li { padding: 6px 0; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.plist li:first-child { border-top: 0; }
+.plist .t { color: var(--faint); flex: none; width: 64px; font-variant-numeric: tabular-nums; }
+.plist.held li { color: var(--muted); }
+.empty { color: var(--faint); font-size: 14px; padding: 10px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; padding: 8px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 520; border-top: 0; font-size: 12.5px; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 6px 0 0; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.checks label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--fg); }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+.toast.show { opacity: 1; }
+.hidden { display: none !important; }
+.notice { padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+.ok-notice { padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 14px; }
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; }
+  nav.side { position: sticky; height: auto; display: flex; gap: 4px; overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); background: var(--bg); z-index: 5; }
+  .brand { padding: 0 10px 0 2px; } .brand span { display: none; }
+  nav.side a.tab { margin: 0; white-space: nowrap; } nav.side .foot { display: none; }
+  main { padding: 18px 16px 50px; }
+  .g2, .g3, .protections, .preview-cols { grid-template-columns: 1fr; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .timeline li { grid-template-columns: 64px 1fr; } .timeline .r { display: none; }
+  .rule { grid-template-columns: 1fr; } .rule .controls { justify-content: flex-start; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Sections">
+    <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div><span>Homebase</span></div>
+    <a class="tab" href="#home" data-tab="home">Home</a>
+    <a class="tab" href="#boundaries" data-tab="boundaries">Boundaries</a>
+    <a class="tab" href="#agents" data-tab="agents">Agents</a>
+    <a class="tab" href="#cameras" data-tab="cameras">Cameras</a>
+    <a class="tab" href="#modules" data-tab="modules">Modules</a>
+    <div class="foot">Runs on this computer. Pictures never leave it.</div>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
+                                 body: opts.body && typeof opts.body !== "string" ? JSON.stringify(opts.body) : opts.body });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  return data;
+};
+const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2400); };
+const copy = async (text, what = "Copied") => { try { await navigator.clipboard.writeText(text); toast(what); } catch { toast("Copy failed — select and copy it instead"); } };
+const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food" };
+const DETAIL_LABEL = { aggregate: "Yes/no only", summary: "Room by room", full: "Full, in plain language" };
+const DETAIL_HELP = { aggregate: "“Someone is home.” No rooms, times rounded to the hour.",
+                      summary: "Room-by-room facts with exact times. Worded by Homebase, no model.",
+                      full: "Everything above, plus answers and recaps written by your local model." };
+let refreshTimer = null;
+
+/* ------------------------------------------------------------------ router */
+const views = {};
+async function route() {
+  const tab = (location.hash.slice(1) || "home").split("?")[0];
+  document.querySelectorAll("a.tab").forEach((a) => { a.classList.toggle("on", a.dataset.tab === tab); a.setAttribute("aria-current", a.dataset.tab === tab ? "page" : "false"); });
+  clearInterval(refreshTimer);
+  const main = $("#main");
+  try { await (views[tab] || views.home)(main); }
+  catch (e) { main.innerHTML = `<h1>Something went wrong</h1><p class="notice">${esc(e.message)}</p>`; }
+}
+window.addEventListener("hashchange", route);
+
+/* ------------------------------------------------------------------ home */
+views.home = async (main) => {
+  main.innerHTML = `
+    <div class="row between" style="margin-bottom:6px"><h1>Home</h1>
+      <div class="row"><span id="indexing" class="chip ok"><span class="dot on"></span>Indexing</span>
+      <button class="btn sm" id="pauseBtn">Pause all cameras</button></div></div>
+    <p class="lead">What your cameras have noticed, as text. Only you see this page. Agents get what your boundaries allow.</p>
+    <div class="kpis" id="kpis"></div>
+    <div class="card" style="margin-bottom:14px">
+      <h2>Ask your home</h2>
+      <form class="ask" id="askForm"><input type="search" id="q" placeholder="Where are my keys? · What happened this morning? · Did the dog eat?" aria-label="Question"><button class="btn primary">Ask</button></form>
+      <div id="answer"></div>
+    </div>
+    <h2 style="margin-top:22px">Rooms</h2>
+    <div class="grid g3" id="rooms"></div>
+    <div class="row between" style="margin-top:22px"><h2 style="margin:0">Today</h2><button class="btn sm" id="recapBtn">Write today's recap</button></div>
+    <div id="recap"></div>
+    <div class="card" style="margin-top:10px"><ul class="timeline" id="timeline"></ul></div>`;
+  $("#askForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const q = $("#q").value.trim(); if (!q) return;
+    $("#answer").innerHTML = `<div class="answer muted">Thinking on this computer…</div>`;
+    try { const a = await api("/api/ask", { method: "POST", body: { question: q } }); $("#answer").innerHTML = answerHTML(a.answer, a.facts, a.citations, a.warnings, a.source === "model" ? a.model : "Homebase (no model)"); }
+    catch (err) { $("#answer").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
+  };
+  $("#recapBtn").onclick = async () => {
+    $("#recap").innerHTML = `<div class="answer muted" style="margin-top:10px">Writing on this computer…</div>`;
+    try { const r = await api("/api/recap"); $("#recap").innerHTML = `<div style="margin-top:10px">${answerHTML(r.answer, r.facts, r.citations, r.warnings, r.source === "model" ? r.model : "Homebase (no model)")}</div>`; }
+    catch (err) { $("#recap").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
+  };
+  const draw = async () => {
+    const o = await api("/api/overview");
+    $("#indexing").className = `chip ${o.paused ? "warn" : "ok"}`;
+    $("#indexing").innerHTML = `<span class="dot ${o.paused ? "off" : "on"}"></span>${o.paused ? "Paused" : "Indexing"}`;
+    $("#pauseBtn").textContent = o.paused ? "Resume cameras" : "Pause all cameras";
+    $("#pauseBtn").onclick = async () => { await api(o.paused ? "/api/resume-all" : "/api/pause-all", { method: "POST" }); draw(); };
+    const online = o.rooms.filter((r) => r.online).length;
+    $("#kpis").innerHTML = [
+      [`${online}/${o.rooms.length}`, "Cameras online"], [o.stats.events, "Changes noticed today"],
+      [o.rules_on, "House rules on"], [`${o.agent_calls_today}`, `Agent requests today${o.withheld_today ? ` · ${o.withheld_today} held back` : ""}`],
+    ].map(([v, l]) => `<div class="card kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
+    $("#rooms").innerHTML = o.rooms.length ? o.rooms.map(roomHTML).join("") :
+      `<div class="card empty">No cameras yet. <a href="#cameras">Add one</a>.</div>`;
+    $("#timeline").innerHTML = o.events.length ? o.events.map((e) => `<li><span class="t">${esc(e.time)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span></li>`).join("")
+      : `<li class="empty" style="display:block">Nothing noticed in the last 24 hours.</li>`;
+  };
+  await draw();
+  refreshTimer = setInterval(() => draw().catch(() => {}), 5000);
+};
+
+function roomHTML(r) {
+  const status = !r.enabled ? `<span class="chip warn">Off</span>` : r.online ? `<span class="chip ok"><span class="dot on"></span>Live</span>`
+    : `<span class="chip bad"><span class="dot off"></span>Offline</span>`;
+  const body = r.online ? `
+      <div class="row" style="gap:8px;align-items:baseline;margin:10px 0 8px"><span class="people">${r.people}</span><span class="muted">${r.people === 1 ? "person" : "people"}</span></div>
+      <div class="chips">${r.activities.map((a) => `<span class="chip">${esc(a)}</span>`).join("")}
+      ${r.pets.map((p) => `<span class="chip info">${esc(p.kind)}${p.doing ? " · " + esc(p.doing) : ""}</span>`).join("")}
+      ${r.objects.map((o) => `<span class="chip">${esc(o.name)}${o.where ? " · " + esc(o.where) : ""}</span>`).join("")}</div>`
+    : `<p class="muted small" style="margin:10px 0 0">${r.last_seen ? `Last heard from ${esc(r.last_seen)}. Its last view isn't treated as current.` : "No frames yet."}</p>`;
+  return `<div class="card room"><div class="row between"><div><h3>${esc(r.room)}</h3><div class="faint small">${esc(r.camera)}</div></div>${status}</div>
+    ${body}${r.private ? `<div class="faint small" style="margin-top:10px">Private room · never shared with agents</div>` : ""}</div>`;
+}
+
+function answerHTML(text, facts, cites, warnings, by) {
+  const used = (facts || []).filter((f) => !cites || !cites.length || cites.includes(f.id)).slice(0, 8);
+  const clean = String(text || "").replace(/\s*\[[A-Z]\d+(?:\s*,\s*[A-Z]\d+)*\]/g, "");  // sources are listed below
+  return `<div class="answer"><div>${esc(clean)}</div>
+    ${used.length ? `<div class="src">From: ${used.map((f) => `<div>· ${esc(f.text)}</div>`).join("")}</div>` : ""}
+    ${(warnings || []).length ? `<div class="src" style="color:var(--warn)">Check: ${warnings.map(esc).join("; ")}</div>` : ""}
+    <div class="src faint">Answered by ${esc(by)} on this computer</div></div>`;
+}
+
+/* ------------------------------------------------------------------ boundaries */
+views.boundaries = async (main) => {
+  const [b, ag] = await Promise.all([api("/api/boundaries"), api("/api/agents")]);
+  main.innerHTML = `
+    <h1>Boundaries</h1>
+    <p class="lead">Your house rules. They apply to every agent, and no agent's access can override them.</p>
+    <div class="protections">
+      <div class="card prot"><div class="n">1</div><div><strong>Pictures never leave this computer</strong><div class="muted small">Cameras are turned into text by a model running here. Agents, apps and cloud services never receive an image.</div></div></div>
+      <div class="card prot"><div class="n">2</div><div><strong>You decide what the text can say</strong><div class="muted small">Rules below withhold topics, rooms or times from every agent, or stop Homebase from keeping them at all.</div></div></div>
+    </div>
+    <div class="bgrid">
+      <div class="stack">
+        <div class="card"><div class="row between"><h2 style="margin:0">House rules</h2><button class="btn sm" id="resetBtn">Reset to recommended</button></div>
+          <div id="rules" style="margin-top:6px"></div></div>
+        <div class="card"><h2>Add a rule</h2><div id="addRule"></div></div>
+      </div>
+      <div class="card sticky">
+        <div class="row between"><h2 style="margin:0">What an agent would see</h2>
+          <select id="pvAgent" aria-label="Agent to preview"><option value="">Any agent</option>${ag.agents.filter((a) => a.active).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select></div>
+        <p class="muted small" style="margin:6px 0 12px">The last 24 hours, through your house rules${ag.agents.length ? " and the agent's own access" : ""}.</p>
+        <div id="preview"></div>
+      </div>
+    </div>`;
+  const drawRules = (rules) => {
+    $("#rules").innerHTML = rules.map((r) => `
+      <div class="rule ${r.enabled ? "" : "offrule"}" data-id="${esc(r.id)}">
+        <div><div class="title">${esc(r.label)}</div>
+          <div class="help">${esc(r.help || ruleHelp(r))}</div>
+          <div class="row" style="margin-top:8px;gap:6px">
+            <span class="chip ${r.guarantee === "hard" ? "ok" : "warn"}" title="${r.guarantee === "hard" ? "Enforced by which camera, room or time it is" : "Depends on the description mentioning it; matching is broad and fails safe"}">${r.guarantee === "hard" ? "Guaranteed" : "Best effort"}</span>
+            ${r.kind === "topic" || r.kind === "words" ? `<span class="chip">Hides ${esc(r.withholds)}</span>` : ""}
+          </div></div>
+        <div class="controls">
+          ${r.kind === "empty_home" ? `<span class="faint small">Never share</span>` : `<div class="seg" role="group" aria-label="Scope"><button data-scope="share" class="${r.scope === "share" ? "on" : ""}">Never share</button><button data-scope="record" class="${r.scope === "record" ? "on" : ""}">Never record</button></div>`}
+          <label class="switch" title="${r.enabled ? "On" : "Off"}"><input type="checkbox" ${r.enabled ? "checked" : ""} aria-label="${esc(r.label)} on/off"><span></span></label>
+          <button class="btn sm danger" data-del title="Delete rule" aria-label="Delete ${esc(r.label)}">✕</button>
+        </div></div>`).join("") || `<p class="empty">No rules. Agents get everything their access allows. <a href="#" id="restore">Restore the recommended rules</a>.</p>`;
+    $("#restore")?.addEventListener("click", (e) => { e.preventDefault(); $("#resetBtn").click(); });
+    document.querySelectorAll("#rules .rule").forEach((el) => {
+      const r = rules.find((x) => x.id === el.dataset.id);
+      const save = async (patch) => { try { await api(`/api/boundaries/${r.id}`, { method: "PUT", body: { ...r, ...patch } }); toast("Saved"); await reload(); } catch (e) { toast(e.message); } };
+      el.querySelector("input[type=checkbox]").onchange = (e) => save({ enabled: e.target.checked });
+      el.querySelectorAll("[data-scope]").forEach((btn) => btn.onclick = () => {
+        if (btn.dataset.scope === "record" && !confirm("Never record: Homebase won't keep anything this rule matches, even for you. Continue?")) return;
+        save({ scope: btn.dataset.scope });
+      });
+      el.querySelector("[data-del]").onclick = async () => { if (!confirm(`Delete “${r.label}”?`)) return; await api(`/api/boundaries/${r.id}`, { method: "DELETE" }); toast("Deleted"); reload(); };
+    });
+  };
+  const drawAdd = () => {
+    const topicsOff = Object.entries(b.topics).filter(([k]) => !currentRules.some((r) => r.kind === "topic" && r.params.topic === k));
+    $("#addRule").innerHTML = `
+      <div class="row" style="margin-bottom:10px">
+        <select id="newKind" aria-label="Rule type">
+          <option value="words">Words or names</option><option value="rooms">Rooms</option><option value="cameras">A camera</option>
+          <option value="quiet_hours">Quiet hours</option>${topicsOff.map(([k, t]) => `<option value="topic:${k}">${esc(t.label)}</option>`).join("")}
+          ${currentRules.some((r) => r.kind === "empty_home") ? "" : `<option value="empty_home">Whether anyone is home</option>`}
+        </select></div>
+      <div id="newFields"></div>
+      <div class="row" style="margin-top:12px"><div class="seg" id="newScope"><button data-scope="share" class="on">Never share</button><button data-scope="record">Never record</button></div>
+      <button class="btn primary" id="addBtn">Add rule</button></div>`;
+    let scope = "share";
+    $("#newScope").querySelectorAll("button").forEach((btn) => btn.onclick = () => { scope = btn.dataset.scope; $("#newScope").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === btn)); });
+    const fields = () => {
+      const k = $("#newKind").value;
+      $("#newScope").classList.toggle("hidden", k === "empty_home");
+      $("#newFields").innerHTML =
+        k === "words" ? `<label class="field">Words, comma-separated<input type="text" id="fWords" placeholder="e.g. Maya, guitar, medicine cabinet"></label><p class="faint small" style="margin:6px 0 0">Best effort: withholds items whose description mentions these words.</p>` :
+        k === "rooms" ? `<div class="checks">${b.rooms.map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join("")}</div>` :
+        k === "cameras" ? `<div class="checks">${b.cameras.map((c) => `<label><input type="checkbox" value="${esc(c.id)}">${esc(c.name)} <span class="faint">(${esc(c.room)})</span></label>`).join("") || `<span class="faint">No cameras yet.</span>`}</div>` :
+        k === "quiet_hours" ? `<div class="row"><label class="field">From<input type="time" id="fStart" value="22:00"></label><label class="field">Until<input type="time" id="fEnd" value="07:00"></label></div>` :
+        k === "empty_home" ? `<p class="muted small" style="margin:0">Agents won't be able to tell whether anyone is home, now or historically. For people worried about break-ins.</p>` :
+        `<p class="muted small" style="margin:0">${esc(b.topics[k.split(":")[1]].help)}</p>`;
+    };
+    $("#newKind").onchange = fields; fields();
+    $("#addBtn").onclick = async () => {
+      const k = $("#newKind").value;
+      const picked = [...document.querySelectorAll("#newFields input[type=checkbox]:checked")].map((x) => x.value);
+      let rule;
+      if (k === "words") rule = { kind: "words", params: { words: ($("#fWords").value || "").split(",").map((w) => w.trim()).filter(Boolean) } };
+      else if (k === "rooms") rule = { kind: "rooms", params: { rooms: picked } };
+      else if (k === "cameras") rule = { kind: "cameras", params: { cameras: picked } };
+      else if (k === "quiet_hours") rule = { kind: "quiet_hours", params: { start: $("#fStart").value, end: $("#fEnd").value } };
+      else if (k === "empty_home") rule = { kind: "empty_home", params: {} };
+      else rule = { kind: "topic", params: { topic: k.split(":")[1] } };
+      const id = (k.startsWith("topic:") ? k.split(":")[1] : k === "empty_home" ? "empty-home" : `${k.replace("_", "-")}-${Date.now().toString(36).slice(-4)}`);
+      try { await api(`/api/boundaries/${id}`, { method: "PUT", body: { ...rule, scope: k === "empty_home" ? "share" : scope, enabled: true } }); toast("Rule added"); reload(); }
+      catch (e) { toast(e.message); }
+    };
+  };
+  const drawPreview = async () => {
+    const id = $("#pvAgent").value;
+    const p = await api(`/api/boundaries/preview${id ? `?agent=${encodeURIComponent(id)}` : ""}`);
+    const byRule = Object.entries(p.withheld_by_rule || {});
+    $("#preview").innerHTML = `
+      ${p.presence_hidden ? `<div class="ok-notice" style="margin-bottom:10px">Whether anyone is home is hidden.</div>` : ""}
+      <div class="row small muted" style="margin-bottom:10px">Rooms visible: ${p.agent.rooms.map((r) => `<span class="chip">${esc(r)}</span>`).join(" ") || "none"}</div>
+      <div class="preview-cols">
+        <div><div class="row between"><strong class="small">Shared</strong><span class="chip ok">${p.events.length}</span></div>
+          <ul class="plist">${p.events.map((e) => `<li><span class="t">${esc(e.time)}</span><span>${esc(e.text)} <span class="faint">· ${esc(e.room)}</span></span></li>`).join("") || `<li class="empty">Nothing in the last 24 hours.</li>`}</ul></div>
+        <div><div class="row between"><strong class="small">Held back</strong><span class="chip warn">${p.held_back.length}</span></div>
+          <ul class="plist held">${p.held_back.map((e) => `<li><span class="t">${esc(e.time)}</span><span>${esc(e.text)} <span class="faint">· ${esc(e.room)}</span></span></li>`).join("") || `<li class="empty">Nothing held back.</li>`}</ul></div>
+      </div>
+      ${byRule.length ? `<p class="faint small" style="margin:10px 0 0">Held back by: ${byRule.map(([k, v]) => `${esc(ruleName(k))} (${v})`).join(", ")}. Agents aren't told anything was held back.</p>` : ""}`;
+  };
+  let currentRules = b.rules;
+  const ruleName = (id) => (currentRules.find((r) => r.id === id) || { label: id }).label;
+  const reload = async () => { const nb = await api("/api/boundaries"); currentRules = nb.rules; drawRules(currentRules); drawAdd(); drawPreview(); };
+  $("#resetBtn").onclick = async () => { if (!confirm("Replace your rules with the recommended set?")) return; await api("/api/boundaries/reset", { method: "POST" }); toast("Recommended rules restored"); reload(); };
+  $("#pvAgent").onchange = drawPreview;
+  drawRules(currentRules); drawAdd(); await drawPreview();
+};
+function ruleHelp(r) {
+  if (r.kind === "rooms") return "Cameras in these rooms are never shared with any agent.";
+  if (r.kind === "cameras") return "This camera is never shared with any agent.";
+  if (r.kind === "quiet_hours") return "Nothing that happens in this window is shared, and nothing is shared live while it lasts.";
+  if (r.kind === "empty_home") return "Agents can't tell whether anyone is home, or when people come and go.";
+  if (r.kind === "words") return "Items whose description mentions these words are withheld.";
+  return "";
+}
+
+/* ------------------------------------------------------------------ agents */
+views.agents = async (main) => {
+  const [a, audit] = await Promise.all([api("/api/agents"), api("/api/audit")]);
+  main.innerHTML = `
+    <div class="row between"><h1>Agents</h1><button class="btn primary" id="newAgentBtn">Connect an agent</button></div>
+    <p class="lead">Agents like Hermes, Muse or Claude connect over MCP. Each gets its own access, always inside your boundaries, and every request is logged below.</p>
+    <div id="newAgent" class="card hidden" style="margin-bottom:14px"></div>
+    <div class="grid g2" id="agentList"></div>
+    <div class="card" style="margin-top:20px"><div class="row between"><h2 style="margin:0">Activity</h2>
+      <select id="auditFilter" aria-label="Filter by agent"><option value="">All agents</option>${a.agents.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></div>
+      <div id="audit" style="margin-top:8px;overflow:auto"></div></div>`;
+  $("#agentList").innerHTML = a.agents.map((g) => `
+    <div class="card"><div class="row between"><div><h2 style="margin:0">${esc(g.name)}</h2><div class="faint small">${g.last_call ? `Last request ${esc(g.last_call)}` : "No requests yet"}</div></div>
+      ${g.active ? `<span class="chip ok">Connected</span>` : `<span class="chip bad">${g.revoked ? "Revoked" : "Expired"}</span>`}</div>
+      <table style="margin-top:10px"><tr><th>Rooms</th><td>${g.access.rooms.map(esc).join(", ") || "none"}</td></tr>
+      <tr><th>Can know</th><td>${g.kinds.map((k) => esc(KIND_LABEL[k] || k)).join(", ")}</td></tr>
+      <tr><th>Detail</th><td>${esc(DETAIL_LABEL[g.detail])}</td></tr><tr><th>History</th><td>${esc(g.access.history)}</td></tr>
+      <tr><th>Requests</th><td>${g.calls}${g.denied ? ` · ${g.denied} refused` : ""}</td></tr></table>
+      ${g.active ? `<div class="row" style="margin-top:10px"><button class="btn sm danger" data-revoke="${esc(g.id)}">Revoke access</button></div>` : ""}
+    </div>`).join("") || `<div class="card empty">No agents connected yet.</div>`;
+  document.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Revoke this agent's access? Its token stops working on its next request.")) return;
+    await api(`/api/agents/${b.dataset.revoke}/revoke`, { method: "POST" }); toast("Access revoked"); route();
+  });
+  const names = Object.fromEntries(a.agents.map((x) => [x.id, x.name]));
+  const drawAudit = async () => {
+    const id = $("#auditFilter").value;
+    const rows = id ? (await api(`/api/audit?agent=${encodeURIComponent(id)}`)).entries : audit.entries;
+    $("#audit").innerHTML = rows.length ? `<table><tr><th>When</th><th>Agent</th><th>Asked</th><th>Result</th></tr>${rows.map((e) => `
+      <tr><td class="faint" style="white-space:nowrap">${esc(e.when)}</td><td>${esc(names[e.agent] || e.agent)}</td>
+      <td><code>${esc(e.tool)}</code>${Object.values(e.args).filter((v) => v != null).length ? ` <span class="muted">${esc(Object.values(e.args).filter((v) => v != null).join(", "))}</span>` : ""}</td>
+      <td>${e.decision === "denied" ? `<span class="chip bad">Refused</span> <span class="muted small">${esc(e.note)}</span>`
+          : `<span class="chip ok">Answered</span> <span class="muted small">${e.returned} item${e.returned === 1 ? "" : "s"}${e.note ? " · " + esc(e.note.replace("withheld by house rules: ", "held back: ")) : ""}</span>`}</td></tr>`).join("")}</table>`
+      : `<p class="empty">No agent requests yet.</p>`;
+  };
+  $("#auditFilter").onchange = drawAudit; drawAudit();
+  $("#newAgentBtn").onclick = () => {
+    const box = $("#newAgent"); box.classList.toggle("hidden");
+    box.innerHTML = `<h2>Connect an agent</h2>
+      <div class="grid g2"><label class="field">Name<input type="text" id="aName" placeholder="Hermes"></label>
+      <label class="field">History it can see<select id="aHist"><option value="0">Only what's happening now</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="all">Everything</option></select></label></div>
+      <div style="margin-top:12px" class="field"><span>Rooms</span><div class="checks">${a.cameras.map((c) => c.private
+        ? `<label class="faint" title="A house rule keeps this room private from every agent"><input type="checkbox" disabled>${esc(c.room)} · private (house rule)</label>`
+        : `<label><input type="checkbox" name="aCam" value="${esc(c.id)}" checked>${esc(c.room)} <span class="faint">· ${esc(c.name)}</span></label>`).join("")}</div></div>
+      <div style="margin-top:12px" class="field"><span>It can know</span><div class="checks">${a.kinds.map((k) => `<label><input type="checkbox" name="aKind" value="${k}" ${k === "presence" ? "checked" : ""}>${esc(KIND_LABEL[k])}</label>`).join("")}</div></div>
+      <div style="margin-top:12px" class="field"><span>Detail</span><div class="stack" style="gap:4px">${a.details.map((d) => `<label style="display:flex;gap:8px;align-items:baseline;color:var(--fg)"><input type="radio" name="aDetail" value="${d}" ${d === "summary" ? "checked" : ""}><span><strong>${esc(DETAIL_LABEL[d])}</strong> <span class="muted small">${esc(DETAIL_HELP[d])}</span></span></label>`).join("")}</div></div>
+      <p class="faint small">Your boundaries always apply on top of this.</p>
+      <div class="row"><button class="btn primary" id="createAgent">Create access</button><button class="btn" id="cancelAgent">Cancel</button></div>
+      <div id="agentResult"></div>`;
+    $("#cancelAgent").onclick = () => box.classList.add("hidden");
+    $("#createAgent").onclick = async () => {
+      const body = { name: $("#aName").value.trim() || "Agent", history_hours: $("#aHist").value === "all" ? "all" : Number($("#aHist").value),
+        cameras: [...document.querySelectorAll("[name=aCam]:checked")].map((x) => x.value),
+        kinds: [...document.querySelectorAll("[name=aKind]:checked")].map((x) => x.value),
+        detail: document.querySelector("[name=aDetail]:checked").value };
+      if (!body.cameras.length) return toast("Pick at least one room");
+      if (!body.kinds.length) return toast("Pick at least one thing it can know");
+      try {
+        const r = await api("/api/agents", { method: "POST", body });
+        const cfg = JSON.stringify(r.config, null, 2);
+        $("#agentResult").innerHTML = `<div class="ok-notice" style="margin-top:14px">Access created. Copy the token now: it's shown only once.</div>
+          <div class="field" style="margin-top:10px"><span>MCP config for the agent</span><pre id="cfg">${esc(cfg)}</pre><div class="row" style="margin-top:6px"><button class="btn sm" id="copyCfg">Copy config</button><button class="btn sm" id="copyCC">Copy Claude Code command</button></div></div>
+          <p class="faint small">Start the agent server with <code>python -m homebase serve --http</code>. For an agent on another machine, see docs/AGENTS.md.</p>`;
+        $("#copyCfg").onclick = () => copy(cfg, "Config copied");
+        $("#copyCC").onclick = () => copy(r.claude_code, "Command copied");
+        $("#createAgent").disabled = true;
+      } catch (e) { toast(e.message); }
+    };
+  };
+};
+
+/* ------------------------------------------------------------------ cameras */
+views.cameras = async (main) => {
+  const s = await api("/api/cameras");
+  main.innerHTML = `
+    <div class="row between"><h1>Cameras</h1><div class="row"><button class="btn" id="pauseAll">${s.paused ? "Resume all" : "Pause all"}</button><button class="btn primary" id="addCamBtn">Add a camera</button></div></div>
+    <p class="lead">Frames are described by the model on this computer and then discarded. When nothing changes, the model isn't even asked.</p>
+    <div id="addCam" class="card hidden" style="margin-bottom:14px"></div>
+    <div class="grid g2" id="camList"></div>`;
+  $("#pauseAll").onclick = async () => { await api(s.paused ? "/api/resume-all" : "/api/pause-all", { method: "POST" }); route(); };
+  $("#camList").innerHTML = s.cameras.map((c) => `
+    <div class="card"><div class="row between"><div><h2 style="margin:0">${esc(c.name)}</h2><div class="faint small">${esc(c.room)} · ${esc({ browser: "phone or browser", snapshot: "snapshot URL", reolink: "Reolink" }[c.source] || c.source)}</div></div>
+      ${!c.enabled ? `<span class="chip warn">Off</span>` : c.online ? `<span class="chip ok"><span class="dot on"></span>Live</span>` : `<span class="chip bad"><span class="dot off"></span>Offline</span>`}</div>
+      <table style="margin-top:10px">
+        <tr><th>Last heard</th><td>${esc(c.last_seen || "never")}</td></tr>
+        <tr><th>Frames</th><td>${c.polled} received · ${c.unchanged} unchanged · ${c.sent} described${c.dropped ? ` · ${c.dropped} skipped` : ""}${c.blocked ? ` · ${c.blocked} blocked by a rule` : ""}</td></tr>
+        <tr><th>Model time</th><td>${c.vlm_p50_s != null ? `${c.vlm_p50_s}s typical, ${c.vlm_p95_s}s slowest` : "—"}</td></tr>
+        ${c.errors ? `<tr><th>Errors</th><td style="color:var(--bad)">${c.errors}${c.last_error ? ` · ${esc(c.last_error)}` : ""}</td></tr>` : ""}
+      </table>
+      <div class="row" style="margin-top:10px">
+        <button class="btn sm" data-toggle="${esc(c.camera)}" data-on="${c.enabled ? 1 : 0}">${c.enabled ? "Turn off" : "Turn on"}</button>
+        ${c.source === "browser" ? `<button class="btn sm" data-pair="${esc(c.camera)}">Pairing link</button>` : ""}
+      </div><div class="pair"></div></div>`).join("") || `<div class="card empty">No cameras yet.</div>`;
+  document.querySelectorAll("[data-toggle]").forEach((b) => b.onclick = async () => {
+    await api(`/api/cameras/${b.dataset.toggle}/${b.dataset.on === "1" ? "disable" : "enable"}`, { method: "POST" }); route();
+  });
+  document.querySelectorAll("[data-pair]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Create a new pairing link? Any device paired before stops working.")) return;
+    const r = await api(`/api/cameras/${b.dataset.pair}/pair`, { method: "POST" });
+    const box = b.closest(".card").querySelector(".pair");
+    box.innerHTML = `<div class="field" style="margin-top:10px"><span>Open on the phone or computer that will be the camera</span><pre>${esc(r.link)}</pre>
+      <div class="row" style="margin-top:6px"><button class="btn sm">Copy link</button></div><p class="faint small">Phones need HTTPS for the camera: see docs/CAMERAS.md.</p></div>`;
+    box.querySelector("button").onclick = () => copy(r.link, "Link copied");
+  });
+  $("#addCamBtn").onclick = () => {
+    const box = $("#addCam"); box.classList.toggle("hidden");
+    box.innerHTML = `<h2>Add a camera</h2><div class="grid g3">
+      <label class="field">Name<input type="text" id="cName" placeholder="Kitchen camera"></label>
+      <label class="field">Room<input type="text" id="cRoom" placeholder="kitchen"></label>
+      <label class="field">Type<select id="cSrc"><option value="browser">Phone or browser</option><option value="snapshot">Snapshot URL (IP Webcam, go2rtc…)</option><option value="reolink">Reolink</option></select></label></div>
+      <div id="cExtra" class="grid g3 hidden" style="margin-top:10px">
+        <label class="field">Address on your network<input type="text" id="cUrl" placeholder="http://192.168.1.50"></label>
+        <label class="field">Password variable (optional)<input type="text" id="cSecret" placeholder="HOMEBASE_CAM_KITCHEN"></label>
+        <label class="field">Check every (seconds)<input type="number" id="cPoll" value="30" min="2"></label></div>
+      <p class="faint small" id="cHint">You'll get a pairing link to open on the device.</p>
+      <div class="row"><button class="btn primary" id="cAdd">Add</button><button class="btn" id="cCancel">Cancel</button></div>`;
+    $("#cSrc").onchange = () => { const b = $("#cSrc").value === "browser"; $("#cExtra").classList.toggle("hidden", b);
+      $("#cHint").textContent = b ? "You'll get a pairing link to open on the device." : "The address must be on your home network. Passwords live in environment variables, never in Homebase."; };
+    $("#cCancel").onclick = () => box.classList.add("hidden");
+    $("#cAdd").onclick = async () => {
+      const name = $("#cName").value.trim(); if (!name) return toast("Give it a name");
+      try {
+        const r = await api("/api/cameras", { method: "POST", body: { id: name, name, room: $("#cRoom").value.trim() || "unknown", source: $("#cSrc").value,
+          url: $("#cUrl").value.trim(), secret_env: $("#cSecret").value.trim(), poll_s: Number($("#cPoll").value) || 30 } });
+        toast("Camera added"); route();
+      } catch (e) { toast(e.message); }
+    };
+  };
+};
+
+/* ------------------------------------------------------------------ modules */
+views.modules = async (main) => {
+  const m = await api("/api/modules");
+  main.innerHTML = `
+    <h1>Modules</h1>
+    <p class="lead">Modules turn what your cameras notice into something useful. Each declares what it reads, runs on this computer, and stays inside your boundaries.</p>
+    <div class="grid g2">${m.modules.map((x) => `
+      <div class="card"><div class="row between"><h2 style="margin:0">${esc(x.name)}</h2>
+        <span class="chip ${x.status === "built in" ? "ok" : x.status === "coming next" ? "info" : ""}">${esc(x.status)}</span></div>
+        <p style="margin:8px 0">${esc(x.does)}</p>
+        <div class="small muted">Reads: ${x.reads.map((k) => esc(KIND_LABEL[k] || k)).join(", ")}</div>
+        <div class="small faint">Runs on: ${esc(x.model)}</div></div>`).join("")}</div>
+    <div class="card" style="margin-top:20px"><h2>Module store <span class="chip">later</span></h2>
+      <p class="muted" style="margin:0">Bring or download specialised local models, like a food recogniser for calorie tracking. Like phone apps, every module asks for the kinds of facts it needs, runs on this computer, and can never see past your boundaries.</p></div>`;
+};
+
+route();
+</script>
+</body>
+</html>

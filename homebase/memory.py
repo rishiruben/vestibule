@@ -99,6 +99,10 @@ class Memory:
         for col, decl in _CAMERA_COLUMNS.items():
             if col not in have:
                 self.db.execute(f"ALTER TABLE cameras ADD COLUMN {col} {decl}")
+        # Tags: ids of the resident's content rules (boundaries) that the scene touched.
+        for table in ("events", "state"):
+            if "tags" not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
         self.db.commit()
 
     # ---------------------------------------------------------------- camera sources
@@ -166,12 +170,16 @@ class Memory:
     # ---------------------------------------------------------------- writing
 
     def record(self, camera_id: str, ts: datetime, scene: Scene, changes: List[Change],
-               confirmed: Set[Fact]) -> Optional[int]:
-        """Store the camera's new confirmed state; if anything changed, store the scene and events."""
+               confirmed: Set[Fact], tags: Iterable[str] = (),
+               change_tags: Optional[List[Iterable[str]]] = None) -> Optional[int]:
+        """Store the camera's new confirmed state; if anything changed, store the scene and events.
+        `tags` label the scene; `change_tags` (aligned with `changes`) label individual events."""
         t = utc_iso(ts)
-        self.db.execute("INSERT INTO state(camera_id, facts, updated) VALUES (?,?,?) "
-                        "ON CONFLICT(camera_id) DO UPDATE SET facts=excluded.facts, updated=excluded.updated",
-                        (camera_id, json.dumps(sorted(map(list, confirmed))), t))
+        tags = sorted(set(tags))
+        tag_json = json.dumps(tags)
+        self.db.execute("INSERT INTO state(camera_id, facts, updated, tags) VALUES (?,?,?,?) "
+                        "ON CONFLICT(camera_id) DO UPDATE SET facts=excluded.facts, updated=excluded.updated, "
+                        "tags=excluded.tags", (camera_id, json.dumps(sorted(map(list, confirmed))), t, tag_json))
         obs_id = None
         if changes:
             cur = self.db.execute("INSERT INTO observations(ts, camera_id, summary, scene) VALUES (?,?,?,?)",
@@ -179,9 +187,11 @@ class Memory:
                                    scene.model_dump_json()))
             obs_id = cur.lastrowid
             self.db.executemany(
-                "INSERT INTO events(ts, camera_id, observation_id, kind, subject, detail, before, after, text) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                [(t, camera_id, obs_id, c.kind, c.subject, c.detail, c.before, c.after, c.text()) for c in changes])
+                "INSERT INTO events(ts, camera_id, observation_id, kind, subject, detail, before, after, text, tags) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [(t, camera_id, obs_id, c.kind, c.subject, c.detail, c.before, c.after, c.text(),
+                  json.dumps(sorted(set(tags) | set(change_tags[i] if change_tags else ()))))
+                 for i, c in enumerate(changes)])
         self.db.commit()
         return obs_id
 
@@ -202,13 +212,23 @@ class Memory:
 
     # ---------------------------------------------------------------- reading
 
-    def now(self, camera_ids: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
-        """Current confirmed state per camera: people, activities, pets, objects."""
+    def online(self, camera_id: str, updated: Optional[str], now: Optional[datetime] = None) -> bool:
+        """A camera is online if it sent anything recently: a phone page pings at least every 30 s,
+        a polled camera every poll interval. A stopped camera must not look like an unchanged room."""
+        if not updated:
+            return False
+        src = self.source(camera_id)
+        limit = 120.0 if src is None or src.source == "browser" else max(120.0, 3 * src.poll_s)
+        now = now or datetime.now(timezone.utc)
+        return (now - parse_iso(updated)).total_seconds() <= limit
+
+    def now(self, camera_ids: Optional[Iterable[str]] = None, now_ts: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        """Current confirmed state per camera: people, activities, pets, objects, and whether it's online."""
         cams = {c.id: c for c in self.cameras()}
         ids = list(camera_ids) if camera_ids is not None else list(cams)
         out = []
         for cid in ids:
-            r = self.db.execute("SELECT facts, updated FROM state WHERE camera_id=?", (cid,)).fetchone()
+            r = self.db.execute("SELECT facts, updated, tags FROM state WHERE camera_id=?", (cid,)).fetchone()
             facts = [tuple(f) for f in json.loads(r["facts"])] if r else []
             cam = cams.get(cid)
             out.append({
@@ -218,6 +238,8 @@ class Memory:
                 "activities": sorted(f[1] for f in facts if f[0] == "activity"),
                 "pets": sorted({(f[1], f[2]) for f in facts if f[0] == "pet"}),
                 "objects": sorted({(f[1], f[2]) for f in facts if f[0] == "object"}),
+                "tags": json.loads(r["tags"]) if r else [],
+                "online": self.online(cid, r["updated"] if r else None, now_ts),
             })
         return out
 

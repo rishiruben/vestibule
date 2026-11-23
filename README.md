@@ -8,9 +8,26 @@ your workout went. Your other AI agents (Hermes, Muse, or any MCP client, even c
 then ask about your world in real time, but they only ever receive the **text you allow**. Pixels
 never leave the house.
 
-> **Status:** Phase 4 (2026-11-23). Cameras (phone browser, snapshot URLs, Reolink) → change-gated bridge → local VLM → change-tracked memory → grounded ask & recap → per-agent sharing over MCP with an audit log ([eval/RESULTS.md](eval/RESULTS.md)). Set up: [docs/CAMERAS.md](docs/CAMERAS.md), [docs/AGENTS.md](docs/AGENTS.md).
+> **Status:** 2026-11-23. The resident app and house-rule boundaries are in, and the first live test on a real camera recorded only things that actually happened. See [eval/RESULTS.md](eval/RESULTS.md).
 > This is an independent second implementation of the Homebase product
 > ([rishiruben/homebase](https://github.com/rishiruben/homebase)), and the two will be compared.
+
+## Try it (on this computer)
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install pydantic==2.11.7 httpx==0.27.2 pillow==11.0.0 mcp==1.30.0
+.venv/bin/python scripts/demo_app.py                 # a demo home, no cameras: open http://localhost:8090
+```
+
+With a real camera (needs [Lemonade](https://lemonade-server.ai/) running a vision model):
+
+```bash
+.venv/bin/python -m homebase camera add laptop "MacBook camera" "living room"
+.venv/bin/python -m homebase run --vlm-model LFM3-VL-2B-GGUF   # app at http://localhost:8080
+```
+
+Then pair the camera from **Cameras → Pairing link** and open the link on the device. More:
+[docs/CAMERAS.md](docs/CAMERAS.md), [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Why
 
@@ -23,6 +40,8 @@ middle: it sees the pixels, so nothing else has to.
 - **Perceive locally:** a vision-language model served by [Lemonade](https://lemonade-server.ai/)
   describes each camera frame as structured text.
 - **Remember:** one searchable timeline of changes (not duplicate frames), with exact aggregates.
+- **Boundaries:** house rules no agent can override: never share (or never record) children, valuables,
+  private rooms, quiet hours, whether anyone is home, or your own words. A recommended set is on by default.
 - **Share on your terms:** for each agent, choose cameras, rooms, kinds of data, level of detail,
   name masking and time windows. Every read is logged and access can be revoked.
 - **Connect:** an MCP server (`ask_home`, `where_is`, `who_is_home`, `recent_events`,

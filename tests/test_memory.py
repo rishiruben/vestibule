@@ -51,12 +51,12 @@ def test_where_is_now_and_last_seen(pipe):
     assert hit["seen_now"] and hit["location"] == "kitchen counter" and hit["room"] == "kitchen"
     assert hit["since"] == "2026-11-20T12:00:10Z"
     # Keys leave the kitchen and turn up in the living room.
-    feed(pipe, "kitchen", S(), 4, T0 + timedelta(minutes=5))
+    feed(pipe, "kitchen", S(), 7, T0 + timedelta(minutes=5))
     feed(pipe, "living", S(objects=[("keys", "sofa")]), 2, T0 + timedelta(minutes=6))
     hits = m.where_is("keys")
     assert len(hits) == 1 and hits[0]["camera"] == "Living room cam" and hits[0]["location"] == "sofa"
     # Gone everywhere: fall back to the last sighting.
-    feed(pipe, "living", S(), 4, T0 + timedelta(minutes=10))
+    feed(pipe, "living", S(), 7, T0 + timedelta(minutes=10))  # objects need 6 misses
     last = m.where_is("keys")[0]
     assert not last["seen_now"] and last["last_event"] == "object_gone" and last["location"] == "sofa"
     assert m.where_is("umbrella") == []

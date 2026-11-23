@@ -251,7 +251,7 @@ def normalize(raw: Optional[dict]) -> Scene:
         count = len(activities)
     if count == 0:
         activities = []
-    activities = activities[:max(count, 0)] if count else []
+    activities = activities[:max(count, 3)] if count else []  # one person can be "standing" and "reading"
 
     pets = []
     for it in _list(raw.get("pets")):

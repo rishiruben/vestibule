@@ -6,6 +6,7 @@ import pytest
 
 import homebase.ask as ask_mod
 from homebase.agent_api import AgentAPI
+from homebase.boundaries import Boundaries
 from homebase.ingest import Pipeline
 from homebase.llm import LLMReply
 from homebase.memory import Memory
@@ -41,9 +42,9 @@ def home():
     feed("kitchen", S(1, ["cooking"], objects=[("keys", "kitchen counter")]), at(8, day=19))  # yesterday
     feed("kitchen", S(0, objects=[("keys", "kitchen counter")]), at(9, day=19), 4)
     feed("bedroom", S(1, ["sleeping"], objects=[("wallet", "nightstand")]), at(14))
-    feed("living", S(2, ["watching tv"], pets=[("dog", "lying on the rug")], objects=[("remote", "sofa")]), at(19))
+    feed("living", S(2, ["watching tv"], pets=[("dog", "lying on the rug")], objects=[("remote", "sofa")]), at(20, 58))  # recent: online at 9 pm
     pol = Policy(m)
-    api = AgentAPI(m, pol, clock=lambda: NOW, tz=TZ)
+    api = AgentAPI(m, pol, clock=lambda: NOW, tz=TZ, boundaries=Boundaries(m, TZ, seed_defaults=False))
     return m, pol, api
 
 
@@ -81,7 +82,7 @@ def test_aggregate_detail_hides_rooms_and_exact_times(home):
     _, pol, api = home
     g, _ = grant(pol, "Cloud assistant", kinds=["presence", "pets"], detail="aggregate")
     r = api.who_is_home(g)
-    assert r == {"ok": True, "anyone_home": True, "as_of": "7pm"}
+    assert r == {"ok": True, "anyone_home": True, "as_of": "8pm"}
     assert "room" not in str(api.pets_status(g)) and api.pets_status(g)["pets_in_view"] == ["dog"]
     assert not api.who_is_home(g, room="living room")["ok"]
     assert "needs 'summary' detail" in api.recent_events(g)["error"]
@@ -181,3 +182,16 @@ def test_aggregate_access_does_not_learn_the_layout_and_empty_answers_say_shared
     g2, _ = grant(pol, "Living only", cameras=["living"], kinds=["presence"], detail="summary")
     a = asyncio.run(api.ask_home(g2, "what happened yesterday?"))
     assert a["answer"] == "Nothing shared with you was recorded yesterday."
+
+
+def test_a_stopped_camera_is_offline_not_an_unchanged_room(home):
+    m, pol, _ = home
+    later = NOW + timedelta(minutes=30)          # nothing has arrived for 30 minutes
+    api = AgentAPI(m, pol, clock=lambda: later, tz=TZ, boundaries=Boundaries(m, TZ, seed_defaults=False))
+    g, _ = grant(pol, kinds=["presence", "activities"])
+    r = api.who_is_home(g)
+    assert r["anyone_home"] is None
+    living = next(x for x in r["rooms"] if x["room"] == "living room")
+    assert living["camera_offline"] is True and "people" not in living
+    a = asyncio.run(api.ask_home(g, "is anyone home right now?"))
+    assert a["answer"] == "No camera is online right now, so I can't tell."
