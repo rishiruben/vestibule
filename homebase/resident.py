@@ -10,18 +10,28 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .agent_api import AgentAPI
 from .ask import ask, home_tz, local_time, local_when, recap
 from .boundaries import TOPICS, Boundaries, Rule
 from .bridge import Bridge
+from .household import CATEGORIES, Household
 from .llm import LLMConfig
 from .memory import parse_iso
 from .policy import DETAILS, KINDS, Grant, Policy
 
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
+
+
+def local_host(request: Request) -> bool:
+    """The page must have been opened as localhost. A web page that points some other name at
+    127.0.0.1 (DNS rebinding) arrives with that other name and is refused."""
+    host = request.headers.get("host", "")
+    name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    return name.lower() in LOCAL_HOSTS
 
 MODULES = [
     {"id": "presence-pets", "name": "Presence & pets", "status": "built in",
@@ -59,10 +69,16 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     mem = bridge.memory
     tz = boundaries.tz
     api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries)
+    pipe = bridge.pipeline
+    if getattr(pipe, "household", None) is None:
+        pipe.household = Household(mem)
+    household = pipe.household
+    frames = getattr(pipe, "frames", None)
+    fixable = {k for kinds in CATEGORIES.values() for k in kinds}
 
     def local(fn):
         async def wrapped(request: Request):
-            if (request.client.host if request.client else "") not in LOCAL_CLIENTS:
+            if (request.client.host if request.client else "") not in LOCAL_CLIENTS or not local_host(request):
                 return JSONResponse({"error": "the Homebase app is only available on this machine"}, status_code=403)
             try:
                 return await fn(request)
@@ -72,7 +88,9 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
 
     def ev(e: Dict[str, Any], now: datetime) -> Dict[str, Any]:
         return {"id": e["id"], "time": local_time(e["ts"], tz), "when": local_when(e["ts"], tz, now),
-                "room": e["room"], "camera": e["camera"], "kind": e["kind"], "text": e["text"]}
+                "room": e["room"], "camera": e["camera"], "kind": e["kind"], "text": e["text"],
+                "subject": e["subject"], "fixable": e["kind"] in fixable,
+                "frame": e["observation_id"] if frames is not None and frames.has(e["observation_id"]) else None}
 
     # ------------------------------------------------------------------ home
 
@@ -97,7 +115,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         return JSONResponse({
             "now": local_time(now.strftime("%Y-%m-%dT%H:%M:%SZ"), tz), "paused": bridge.paused,
             "rooms": rooms, "events": events, "stats": mem.stats(day0, now),
-            "rules_on": len(boundaries.rules(enabled_only=True)),
+            "rules_on": len(boundaries.rules(enabled_only=True)), "household_set": household.profile()["set"],
             "agents": len(grants), "agent_calls_today": len(today_calls),
             "withheld_today": sum(1 for a in today_calls if a["reason"].startswith("withheld") or a["decision"] == "denied"),
         })
@@ -170,6 +188,57 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             "held_back": [ev(e, now) | {"shared": False} for e in all_evs if e["id"] not in shared_ids][:30],
             "withheld_by_rule": v.filter.withheld if v.filter else {},
         })
+
+    # ------------------------------------------------------------------ household, fixes, frames
+
+    def household_state() -> Dict[str, Any]:
+        return {"profile": household.profile(), "corrections": household.corrections(),
+                "cameras": [{"id": c.id, "name": c.name, "room": c.room,
+                             "private": boundaries._camera_blocked(c.id, "share", None) is not None}
+                            for c in mem.cameras()],
+                "frames": frames.settings() if frames is not None else None}
+
+    async def get_household(request: Request):
+        return JSONResponse(household_state())
+
+    async def put_household(request: Request):
+        household.save_profile(await request.json())
+        return JSONResponse(household_state())
+
+    async def delete_correction(request: Request):
+        household.delete_correction(int(request.path_params["cid"]))
+        return JSONResponse(household_state())
+
+    async def correct_event(request: Request):
+        body = await request.json()
+        right = None if body.get("nothing") else str(body.get("right") or "")
+        r = household.correct_event(int(request.path_params["event_id"]), right, pipeline=pipe, now=clock())
+        return JSONResponse(r)
+
+    async def remove_event(request: Request):
+        cur = mem.db.execute("DELETE FROM events WHERE id=?", (int(request.path_params["event_id"]),))
+        mem.db.commit()
+        return JSONResponse({"removed": cur.rowcount})
+
+    async def frame_image(request: Request):
+        img = frames.load(int(request.path_params["obs_id"])) if frames is not None else None
+        if img is None:
+            return JSONResponse({"error": "that frame was deleted or never saved"}, status_code=404)
+        return Response(img, media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    async def frame_settings(request: Request):
+        if frames is None:
+            raise ValueError("saved frames aren't available in this setup")
+        body = await request.json()
+        frames.set_settings(body.get("enabled"), body.get("retention_days"))
+        return JSONResponse(household_state())
+
+    async def frames_delete_all(request: Request):
+        if frames is None:
+            raise ValueError("saved frames aren't available in this setup")
+        n = frames.delete_all()
+        return JSONResponse(household_state() | {"deleted": n})
 
     # ------------------------------------------------------------------ agents
 
@@ -303,4 +372,11 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/cameras/{camera_id}/enable", toggle_camera, ("POST",)),
         R("/api/cameras/{camera_id}/disable", toggle_camera, ("POST",)),
         R("/api/modules", modules),
+        R("/api/household", get_household), R("/api/household", put_household, ("PUT",)),
+        R("/api/corrections/{cid}", delete_correction, ("DELETE",)),
+        R("/api/events/{event_id}/correct", correct_event, ("POST",)),
+        R("/api/events/{event_id}/remove", remove_event, ("POST",)),
+        R("/api/frames/settings", frame_settings, ("PUT",)),
+        R("/api/frames/delete-all", frames_delete_all, ("POST",)),
+        R("/api/frames/{obs_id}", frame_image),
     ]

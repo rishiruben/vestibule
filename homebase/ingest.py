@@ -9,7 +9,7 @@ from .changes import Change, Tracker, facts
 from .memory import Memory
 from .privacy import Provenance
 from .scene import Scene
-from .vlm import SceneResult, VLMConfig, describe
+from .vlm import SCENE_PROMPT, SceneResult, VLMConfig, describe, prepare_image
 
 
 @dataclass
@@ -22,6 +22,7 @@ class FrameOutcome:
     seconds: float = 0.0
     error: str = ""
     blocked_by: str = ""      # a never-record house rule stopped this frame
+    frame_saved: bool = False
 
 
 _KIND_FACT = {"activity_started": "activity", "activity_stopped": "activity", "object_appeared": "object",
@@ -38,9 +39,12 @@ def _key(c: Change) -> tuple:
 
 class Pipeline:
     def __init__(self, memory: Memory, vlm: Optional[VLMConfig] = None, *,
-                 confirm_in: int = 2, confirm_out: int = 3, boundaries=None):
+                 confirm_in: int = 2, confirm_out: int = 3, boundaries=None, household=None, frames=None):
         self.memory = memory
         self.boundaries = boundaries
+        self.household = household    # the resident's profile + corrections (household.py)
+        self.frames = frames          # encrypted key frames for the resident (frames.py)
+        self._image: Dict[str, bytes] = {}  # last frame the model described per camera (for unchanged views)
         self.vlm = vlm or VLMConfig.from_env()
         self.confirm_in, self.confirm_out = confirm_in, confirm_out
         self.trackers: Dict[str, Tracker] = {}
@@ -57,10 +61,13 @@ class Pipeline:
             self.trackers[camera_id] = t
         return self.trackers[camera_id]
 
-    def process_scene(self, camera_id: str, scene: Scene, ts: Optional[datetime] = None) -> FrameOutcome:
+    def process_scene(self, camera_id: str, scene: Scene, ts: Optional[datetime] = None,
+                      image: Optional[bytes] = None) -> FrameOutcome:
         if self.memory.camera(camera_id) is None:
             return FrameOutcome(camera_id, ok=False, error=f"unknown camera {camera_id}")
         ts = ts or datetime.now(timezone.utc)
+        if self.household is not None:
+            scene = self.household.apply(camera_id, scene)
         tags: list = []
         if self.boundaries is not None:
             rid = self.boundaries.recording_blocked(camera_id, ts)
@@ -78,12 +85,34 @@ class Pipeline:
                 sticky.setdefault(f[:2], set()).update(tags)
         change_tags = [sorted(sticky.get(_key(c), set())) for c in changes]
         obs = self.memory.record(camera_id, ts, scene, changes, t.confirmed, tags, change_tags)
+        if image is not None:
+            self._image[camera_id] = image
+        saved = False
+        if obs is not None and self._may_keep_frame(camera_id, tags, sticky, changes):
+            saved = self.frames.save(obs, camera_id, ts, self._image.get(camera_id, b""))
         # Once a fact is no longer confirmed, its tag has done its job (its "stopped"/"gone" event above
         # was still tagged). Otherwise a later, unrelated "1 person arrived" would inherit it.
         live = {f[:2] for f in t.confirmed}
         for k in [k for k in sticky if k not in live]:
             del sticky[k]
-        return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs, scene=scene)
+        return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs, scene=scene, frame_saved=saved)
+
+    def _may_keep_frame(self, camera_id: str, tags: list, sticky: dict, changes: List[Change]) -> bool:
+        """Fail closed: no frame if a house rule touched this moment or covers this camera/room."""
+        if self.frames is None or tags or any(sticky.get(_key(c)) for c in changes):
+            return False
+        if self.boundaries is not None and self.boundaries._camera_blocked(camera_id, "share", None):
+            return False
+        return True
+
+    def relabel(self, camera_id: str, category: str, wrong: str, fixed: str) -> None:
+        """Apply a resident's correction to the live tracker, so it doesn't announce "cat left"."""
+        from .household import relabel_facts
+        t = self.tracker(camera_id)
+        t.confirmed = relabel_facts(t.confirmed, category, wrong, fixed)
+        for d in (t._seen, t._missed):
+            for f in [f for f in d if f[0] == category and f[1] == wrong]:
+                d.pop(f)
 
     async def process_frame(self, camera_id: str, image: bytes, ts: Optional[datetime] = None) -> FrameOutcome:
         """A frame from a home camera. HOME provenance: the VLM must be local (enforced)."""
@@ -91,9 +120,16 @@ class Pipeline:
             rid = self.boundaries.recording_blocked(camera_id, ts or datetime.now(timezone.utc))
             if rid:  # camera/room/hours never-record rule: the frame never reaches the model
                 return FrameOutcome(camera_id, ok=True, blocked_by=rid)
-        res: SceneResult = await describe(image, provenance=Provenance.HOME, config=self.vlm)
+        prompt = SCENE_PROMPT + (self.household.prompt_context(camera_id) if self.household is not None else "")
+        res: SceneResult = await describe(image, provenance=Provenance.HOME, config=self.vlm, prompt=prompt)
         if not res.ok or res.scene is None:
             return FrameOutcome(camera_id, ok=False, seconds=res.seconds, error=res.error)
-        out = self.process_scene(camera_id, res.scene, ts)
+        keep = None
+        if self.frames is not None:
+            try:
+                keep = prepare_image(image, self.vlm.max_side)  # what the model saw: downscaled, no EXIF
+            except Exception:  # noqa: BLE001
+                keep = None
+        out = self.process_scene(camera_id, res.scene, ts, image=keep)
         out.seconds = res.seconds
         return out

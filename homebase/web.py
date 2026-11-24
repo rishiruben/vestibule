@@ -45,7 +45,8 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         return cid if memory.check_ingest_token(cid, token) else None
 
     def _local(request: Request) -> bool:
-        return (request.client.host if request.client else "") in LOCAL_CLIENTS
+        from .resident import local_host
+        return (request.client.host if request.client else "") in LOCAL_CLIENTS and local_host(request)
 
     async def frame(request: Request):
         cid = _camera_auth(request)

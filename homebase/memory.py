@@ -1,4 +1,5 @@
 """The home's memory: a local SQLite timeline of changes, never pixels.
+(The optional saved frames live apart from it, encrypted, for the resident only: see frames.py.)
 
 - `observations`: the scene at each moment something changed (text only).
 - `events`: the individual changes (arrived, keys moved, dog started eating...), each tied to the

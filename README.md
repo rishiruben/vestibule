@@ -15,7 +15,7 @@ never leave the house.
 ## Try it (on this computer)
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install pydantic==2.11.7 httpx==0.27.2 pillow==11.0.0 mcp==1.30.0 reolink-aio==0.23.2
+python3 -m venv .venv && .venv/bin/pip install pydantic==2.11.7 httpx==0.27.2 pillow==11.0.0 mcp==1.30.0 reolink-aio==0.23.2 cryptography==50.0.2
 .venv/bin/python scripts/demo_app.py                 # a demo home, no cameras: open http://localhost:8090
 ```
 
@@ -40,6 +40,12 @@ middle: it sees the pixels, so nothing else has to.
 - **Perceive locally:** a vision-language model served by [Lemonade](https://lemonade-server.ai/)
   describes each camera frame as structured text.
 - **Remember:** one searchable timeline of changes (not duplicate frames), with exact aggregates.
+- **Learn the home:** tell it which pets live here and what each camera usually shows, and fix wrong
+  labels from the timeline ("that wasn't a cat, it was the dog"). Fixes rewrite the past and apply to
+  every future frame from that camera.
+- **Saved frames, for you only:** the one frame behind each change, encrypted on disk, deleted after
+  3 days by default, never kept for private rooms or moments a house rule touched, and unreachable
+  by agents.
 - **Boundaries:** house rules no agent can override: never share (or never record) children, valuables,
   private rooms, quiet hours, whether anyone is home, or your own words. A recommended set is on by default.
 - **Share on your terms:** for each agent, choose cameras, rooms, kinds of data, level of detail,

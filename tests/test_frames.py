@@ -1,0 +1,182 @@
+"""Saved key frames: encrypted, short-lived, resident-only, and never kept when a house rule applies."""
+import asyncio
+import io
+import os
+import stat
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from cryptography.fernet import Fernet
+from PIL import Image
+from starlette.testclient import TestClient
+
+from homebase.boundaries import Boundaries
+from homebase.bridge import Bridge
+from homebase.frames import FrameStore
+from homebase.household import Household
+from homebase.ingest import Pipeline
+from homebase.memory import Memory
+from homebase.policy import Policy
+from homebase.scene import normalize
+from homebase.web import build_app
+
+TZ = ZoneInfo("America/New_York")
+NOW = datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
+KEY = Fernet.generate_key()
+
+
+def jpeg(color=(40, 120, 200)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (640, 360), color).save(out, format="JPEG")
+    return out.getvalue()
+
+
+def S(people=0, acts=(), pets=(), summary=""):
+    return normalize({"summary": summary, "people": {"count": people, "activities": list(acts)},
+                      "pets": [{"kind": k, "activity": "resting"} for k in pets]})
+
+
+def store(tmp_path, m=None):
+    m = m or Memory()
+    return m, FrameStore(m, tmp_path / "frames", key=KEY)
+
+
+def obs(m, cam="living", ts=NOW):
+    return m.db.execute("INSERT INTO observations(ts, camera_id, summary, scene) VALUES (?,?,?,?)",
+                        (ts.strftime("%Y-%m-%dT%H:%M:%SZ"), cam, "x", "{}")).lastrowid
+
+
+def test_frames_are_encrypted_private_and_round_trip(tmp_path):
+    m, fs = store(tmp_path)
+    m.add_camera("living", "Living", "living room")
+    o = obs(m)
+    img = jpeg()
+    assert fs.save(o, "living", NOW, img)
+    files = list((tmp_path / "frames").iterdir())
+    assert len(files) == 1 and files[0].suffix == ".hbf" and len(files[0].stem) == 32
+    raw = files[0].read_bytes()
+    assert b"\xff\xd8" not in raw[:4] and b"JFIF" not in raw  # not a readable JPEG on disk
+    assert stat.S_IMODE(os.stat(files[0]).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(tmp_path / "frames").st_mode) == 0o700
+    assert fs.load(o) == img and fs.has(o)
+    other = FrameStore(m, tmp_path / "frames", key=Fernet.generate_key())
+    assert other.load(o) is None  # wrong key: unreadable
+
+
+def test_retention_disable_and_delete_all(tmp_path):
+    m, fs = store(tmp_path)
+    m.add_camera("living", "Living", "living room")
+    old, new = obs(m, ts=NOW - timedelta(days=5)), obs(m)
+    fs.save(old, "living", NOW - timedelta(days=5), jpeg())
+    fs.save(new, "living", NOW, jpeg())
+    assert fs.load(old) is None  # past the 3-day default even before a purge runs
+    fs.purge(NOW)
+    assert not fs.has(old) and fs.has(new) and len(list((tmp_path / "frames").iterdir())) == 1
+    fs.set_settings(enabled=False)
+    assert not fs.save(obs(m), "living", NOW, jpeg())
+    assert fs.settings()["enabled"] is False and fs.settings()["saved"] == 1
+    try:
+        fs.set_settings(retention_days=90)
+        raise AssertionError("90 days accepted")
+    except ValueError:
+        pass
+    assert fs.delete_all() == 1 and not list((tmp_path / "frames").iterdir())
+    # deleting an observation (forget) drops its frame row; purge removes the orphaned file
+    fs.set_settings(enabled=True)
+    o = obs(m)
+    fs.save(o, "living", NOW, jpeg())
+    m.forget(observation_id=o)
+    fs.purge(NOW)
+    assert not list((tmp_path / "frames").iterdir())
+
+
+def test_key_lives_in_the_secrets_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOMEBASE_SECRETS", str(tmp_path / "s" / "secrets.json"))
+    m = Memory()
+    m.add_camera("living", "Living", "living room")
+    fs = FrameStore(m)
+    o = obs(m)
+    fs.save(o, "living", NOW, jpeg())
+    assert (tmp_path / "s" / "frames").is_dir()
+    assert "HOMEBASE_FRAME_KEY" in (tmp_path / "s" / "secrets.json").read_text()
+    assert FrameStore(m).load(o) == jpeg()  # a restart reads the same key
+
+
+def pipeline(tmp_path):
+    m = Memory()
+    m.add_camera("living", "Living room cam", "living room")
+    m.add_camera("bedroom", "Bedroom cam", "bedroom")
+    b = Boundaries(m, TZ)
+    fs = FrameStore(m, tmp_path / "frames", key=KEY)
+    return m, b, fs, Pipeline(m, boundaries=b, household=Household(m), frames=fs)
+
+
+def run_frames(pipe, monkeypatch, cam, scenes, start=NOW):
+    from homebase import ingest
+    from homebase.vlm import SceneResult
+    it = iter(scenes)
+
+    async def fake(image, *, provenance, config, prompt):
+        return SceneResult(ok=True, scene=next(it))
+
+    monkeypatch.setattr(ingest, "describe", fake)
+    return [asyncio.run(pipe.process_frame(cam, jpeg(), start + timedelta(seconds=30 * i))) for i in range(len(scenes))]
+
+
+def test_pipeline_keeps_one_frame_per_change_and_never_under_a_house_rule(tmp_path, monkeypatch):
+    m, b, fs, pipe = pipeline(tmp_path)
+    outs = run_frames(pipe, monkeypatch, "living", [S(1, ["reading"])] * 4)
+    saved = [o for o in outs if o.frame_saved]
+    assert len(saved) == 1 and fs.has(saved[0].observation_id)  # the frame where the change confirmed
+    # Private room (the default rule covers bedrooms): events are recorded, frames are not
+    outs = run_frames(pipe, monkeypatch, "bedroom", [S(1, ["sleeping"])] * 3)
+    assert any(o.observation_id for o in outs) and not any(o.frame_saved for o in outs)
+    # A content rule touched the moment (children): no frame, and not for its follow-up either
+    outs = run_frames(pipe, monkeypatch, "living", [S(1, ["holding a baby"], summary="parent holding a baby")] * 3
+                      + [S(1, ["reading"])] * 4, start=NOW + timedelta(minutes=10))
+    assert not any(o.frame_saved for o in outs[:3])
+    assert not any(o.frame_saved and any("baby" in c.subject for c in o.changes) for o in outs)
+    # Unchanged view (no model call, no image): the change still gets the last frame the model saw
+    run_frames(pipe, monkeypatch, "living", [S(0)] * 4, start=NOW + timedelta(minutes=20))
+    n = fs.settings()["saved"]
+    for i in range(3):
+        out = pipe.process_scene("living", S(0, pets=["dog"]), NOW + timedelta(minutes=30, seconds=10 * i))
+    assert fs.settings()["saved"] == n + 1
+
+
+def test_resident_api_serves_frames_locally_and_fixes_labels(tmp_path, monkeypatch):
+    m, b, fs, pipe = pipeline(tmp_path)
+    run_frames(pipe, monkeypatch, "living", [S(0, pets=["cat"])] * 3)
+    app = build_app(Bridge(pipe), start_bridge=False, policy=Policy(m), boundaries=b, clock=lambda: NOW + timedelta(minutes=5))
+    c = TestClient(app)
+    o = c.get("/api/overview").json()
+    assert o["household_set"] is False
+    ev = next(e for e in o["events"] if e["subject"] == "cat")
+    assert ev["fixable"] and ev["frame"]
+    r = c.get(f"/api/frames/{ev['frame']}")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.headers["cache-control"] == "no-store"
+    # A page that rebinds its own domain to 127.0.0.1 arrives with the wrong Host
+    assert c.get(f"/api/frames/{ev['frame']}", headers={"host": "evil.example:8080"}).status_code == 403
+    assert c.get("/", headers={"host": "evil.example"}).status_code == 403
+    assert c.get("/api/frames/999999").status_code == 404
+    fixed = c.post(f"/api/events/{ev['id']}/correct", json={"right": "dog"}).json()
+    assert fixed["right"] == "dog"
+    o = c.get("/api/overview").json()
+    assert not [e for e in o["events"] if e["subject"] == "cat"]
+    h = c.put("/api/household", json={"pets": [{"kind": "dog", "count": 1, "name": "Max"}],
+                                       "cameras": {"living": {"in_view": "sofa"}}}).json()
+    assert h["profile"]["set"] and h["corrections"][0]["right"] == "dog"
+    assert {c_["id"]: c_["private"] for c_ in h["cameras"]} == {"bedroom": True, "living": False}
+    assert c.put("/api/frames/settings", json={"retention_days": 7}).json()["frames"]["retention_days"] == 7
+    assert c.post("/api/frames/delete-all").json()["deleted"] >= 1
+    assert c.get(f"/api/frames/{ev['frame']}").status_code == 404
+    other = next(e for e in c.get("/api/overview").json()["events"])
+    assert c.post(f"/api/events/{other['id']}/remove").json()["removed"] == 1
+
+
+def test_agents_have_no_way_to_frames():
+    """No MCP tool or agent API method touches the frame store."""
+    import inspect
+    from homebase import agent_api, mcp_server
+    for mod in (agent_api, mcp_server):
+        assert "frames" not in inspect.getsource(mod).replace("frames_", "")

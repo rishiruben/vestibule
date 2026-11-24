@@ -72,7 +72,13 @@ label.field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .room .people { font-size: 28px; font-weight: 640; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .timeline { list-style: none; margin: 0; padding: 0; }
-.timeline li { display: grid; grid-template-columns: 72px 110px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.timeline li { display: grid; grid-template-columns: 72px 110px 1fr auto; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+.timeline .acts { display: flex; gap: 6px; }
+.linkbtn { border: 0; background: none; padding: 0 2px; color: var(--accent); cursor: pointer; font-size: 13px; }
+.linkbtn:hover { text-decoration: underline; }
+.timeline .panel { grid-column: 1 / -1; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 4px 0 2px; }
+.frame { display: block; max-width: 100%; width: 520px; border-radius: 8px; border: 1px solid var(--line); background: #000; }
+.pet-row { display: grid; grid-template-columns: 120px 80px 1fr auto; gap: 8px; align-items: center; margin-bottom: 8px; }
 .timeline li:first-child { border-top: 0; }
 .timeline .t { color: var(--faint); font-variant-numeric: tabular-nums; } .timeline .r { color: var(--muted); }
 .ask { display: flex; gap: 8px; } .ask input { flex: 1; }
@@ -123,7 +129,8 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
   main { padding: 18px 16px 50px; }
   .g2, .g3, .protections, .preview-cols { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .timeline li { grid-template-columns: 64px 1fr; } .timeline .r { display: none; }
+  .timeline li { grid-template-columns: 64px 1fr auto; } .timeline .r { display: none; }
+  .pet-row { grid-template-columns: 1fr 70px; } .pet-row input[type=text] { grid-column: 1 / 2; }
   .rule { grid-template-columns: 1fr; } .rule .controls { justify-content: flex-start; }
 }
 </style>
@@ -133,6 +140,7 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
   <nav class="side" aria-label="Sections">
     <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div><span>Homebase</span></div>
     <a class="tab" href="#home" data-tab="home">Home</a>
+    <a class="tab" href="#household" data-tab="household">Household</a>
     <a class="tab" href="#boundaries" data-tab="boundaries">Boundaries</a>
     <a class="tab" href="#agents" data-tab="agents">Agents</a>
     <a class="tab" href="#cameras" data-tab="cameras">Cameras</a>
@@ -176,11 +184,13 @@ window.addEventListener("hashchange", route);
 
 /* ------------------------------------------------------------------ home */
 views.home = async (main) => {
+  openEvent = null;
   main.innerHTML = `
     <div class="row between" style="margin-bottom:6px"><h1>Home</h1>
       <div class="row"><span id="indexing" class="chip ok"><span class="dot on"></span>Indexing</span>
       <button class="btn sm" id="pauseBtn">Pause all cameras</button></div></div>
     <p class="lead">What your cameras have noticed, as text. Only you see this page. Agents get what your boundaries allow.</p>
+    <div id="setupNudge"></div>
     <div class="kpis" id="kpis"></div>
     <div class="card" style="margin-bottom:14px">
       <h2>Ask your home</h2>
@@ -217,12 +227,65 @@ views.home = async (main) => {
     ].map(([v, l]) => `<div class="card kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
     $("#rooms").innerHTML = o.rooms.length ? o.rooms.map(roomHTML).join("") :
       `<div class="card empty">No cameras yet. <a href="#cameras">Add one</a>.</div>`;
-    $("#timeline").innerHTML = o.events.length ? o.events.map((e) => `<li><span class="t">${esc(e.time)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span></li>`).join("")
-      : `<li class="empty" style="display:block">Nothing noticed in the last 24 hours.</li>`;
+    $("#setupNudge").innerHTML = o.household_set ? "" : `<div class="ok-notice row between" style="margin-bottom:14px">
+      <span>Tell Homebase about your home (pets, what each camera sees). It fixes labels like a dog being called a cat.</span>
+      <a class="btn sm" href="#household">Set up · 1 min</a></div>`;
+    if (openEvent === null) drawTimeline(o.events);   // don't redraw under an open review panel
   };
   await draw();
   refreshTimer = setInterval(() => draw().catch(() => {}), 5000);
 };
+
+/* ------------------------------------------------------------------ timeline review */
+let openEvent = null;
+function drawTimeline(events) {
+  const tl = $("#timeline"); if (!tl) return;
+  tl.innerHTML = events.length ? events.map((e) => `<li data-ev="${e.id}"><span class="t">${esc(e.time)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span>
+      <span class="acts">${e.frame ? `<button class="linkbtn" data-act="view">View</button>` : ""}<button class="linkbtn" data-act="fix">${e.fixable ? "Fix" : "Remove"}</button></span></li>`).join("")
+    : `<li class="empty" style="display:block">Nothing noticed in the last 24 hours.</li>`;
+  tl.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => {
+    const li = b.closest("li"); const e = events.find((x) => x.id === Number(li.dataset.ev));
+    openPanel(li, e, b.dataset.act, events);
+  });
+}
+
+function openPanel(li, e, act, events) {
+  document.querySelectorAll(".timeline .panel").forEach((x) => x.remove());
+  if (openEvent === e.id && li.dataset.act === act) { openEvent = null; li.dataset.act = ""; return; }
+  openEvent = e.id; li.dataset.act = act;
+  const panel = document.createElement("div"); panel.className = "panel";
+  const close = () => { openEvent = null; panel.remove(); li.dataset.act = ""; };
+  const img = e.frame ? `<img class="frame" alt="What the camera saw at ${esc(e.time)}" src="/api/frames/${e.frame}">
+      <p class="faint small" style="margin:6px 0 10px">Saved on this computer, encrypted. Only you can open it here.</p>` : "";
+  const isPet = e.kind.startsWith("pet_");
+  const fix = e.fixable ? `
+      <div class="small muted" style="margin-bottom:6px">Wrong? This fixes every “${esc(e.subject)}” from ${esc(e.camera)}, in the past and from now on.</div>
+      <div class="row">
+        ${isPet ? `<span class="small">It was really a</span>${["dog", "cat", "other"].filter((k) => k !== e.subject).map((k) => `<button class="btn sm" data-right="${k}">${k === "other" ? "different animal" : k}</button>`).join("")}`
+                : `<input type="text" id="rightName" placeholder="What it really was" style="width:200px"><button class="btn sm" data-right="">Save</button>`}
+        <button class="btn sm danger" data-nothing>Nothing was there</button>
+        <button class="btn sm" data-remove>Remove just this entry</button>
+        <button class="btn sm" data-close>Close</button></div>`
+    : `<div class="row"><span class="small muted">Remove this entry from the timeline?</span><button class="btn sm danger" data-remove>Remove</button><button class="btn sm" data-close>Close</button></div>`;
+  panel.innerHTML = (act === "view" ? img : "") + fix;
+  li.appendChild(panel);
+  const done = (msg) => { toast(msg); openEvent = null; views.home($("#main")); };
+  panel.querySelector("[data-close]").onclick = close;
+  panel.querySelectorAll("[data-right]").forEach((b) => b.onclick = async () => {
+    const right = b.dataset.right || (panel.querySelector("#rightName")?.value || "").trim();
+    if (!right) return toast("Type what it really was");
+    try { const r = await api(`/api/events/${e.id}/correct`, { method: "POST", body: { right } });
+          done(`Fixed: ${r.wrong} → ${r.right} on ${e.camera}`); } catch (err) { toast(err.message); }
+  });
+  panel.querySelector("[data-nothing]")?.addEventListener("click", async () => {
+    if (!confirm(`Remove every “${e.subject}” entry from ${e.camera} and ignore it there from now on?`)) return;
+    try { const r = await api(`/api/events/${e.id}/correct`, { method: "POST", body: { nothing: true } });
+          done(`Removed ${r.events} “${r.wrong}” entries; ignored on ${e.camera} from now on`); } catch (err) { toast(err.message); }
+  });
+  panel.querySelector("[data-remove]").onclick = async () => {
+    try { await api(`/api/events/${e.id}/remove`, { method: "POST" }); done("Entry removed"); } catch (err) { toast(err.message); }
+  };
+}
 
 function roomHTML(r) {
   const status = !r.enabled ? `<span class="chip warn">Off</span>` : r.online ? `<span class="chip ok"><span class="dot on"></span>Live</span>`
@@ -550,6 +613,92 @@ views.cameras = async (main) => {
       } catch (e) { toast(e.message); }
     };
   };
+};
+
+/* ------------------------------------------------------------------ household */
+views.household = async (main) => {
+  const h = await api("/api/household");
+  const p = h.profile;
+  let pets = p.pets.length ? p.pets.map((x) => ({ ...x })) : [];
+  const petRows = () => pets.map((x, i) => `<div class="pet-row" data-i="${i}">
+      <select aria-label="Kind of animal" data-k="kind">${["dog", "cat", "other"].map((k) => `<option value="${k}"${x.kind === k ? " selected" : ""}>${k === "other" ? "other animal" : k}</option>`).join("")}</select>
+      <input type="number" min="1" max="10" aria-label="How many" data-k="count" value="${esc(x.count)}">
+      <input type="text" placeholder="Name (optional)" aria-label="Name" data-k="name" value="${esc(x.name)}">
+      <button class="linkbtn" data-del="${i}">Remove</button></div>`).join("");
+  const fr = h.frames;
+  main.innerHTML = `
+    <h1>Household</h1>
+    <p class="lead">Tell Homebase what it's looking at. Your local model uses this to label things correctly. It stays on this computer and never goes to an agent.</p>
+    <div class="bgrid">
+      <div class="stack">
+        <div class="card stack">
+          <h2 style="margin:0">Pets</h2>
+          <div id="pets">${petRows()}</div>
+          <div class="row"><button class="btn sm" id="addPet">Add a pet</button>
+            <label class="row small" style="gap:6px"><input type="checkbox" id="noPets"${p.no_pets ? " checked" : ""}> No animals live here</label></div>
+          <p class="faint small" style="margin:0">With one kind of pet, any animal a camera reports becomes that pet, so a dog seen in night vision isn't logged as a cat.</p>
+        </div>
+        <div class="card stack">
+          <h2 style="margin:0">What each camera usually sees</h2>
+          ${h.cameras.map((c) => `<label class="field">${esc(c.name)} · ${esc(c.room)}${c.private ? " · private" : ""}
+            <input type="text" data-cam="${esc(c.id)}" placeholder="e.g. white sofa, bookshelf, kitchen counter" value="${esc(p.cameras[c.id]?.in_view || "")}"></label>`).join("") || `<p class="empty">No cameras yet.</p>`}
+          <p class="faint small" style="margin:0">Things listed here are treated as part of the room, not as new objects.</p>
+        </div>
+        <div class="card stack">
+          <h2 style="margin:0">People and things to watch</h2>
+          <label class="field">How many people live here<input type="number" id="people" min="0" max="20" style="width:110px" value="${esc(p.people ?? "")}"></label>
+          <label class="field">Keep an eye on (one per line)<textarea id="watch" rows="3" placeholder="laundry in the dryer&#10;packages at the door">${esc(p.watch.join("\n"))}</textarea></label>
+        </div>
+        <div class="row"><button class="btn primary" id="saveHome">Save</button><span class="faint small">Applies to the next frame from each camera.</span></div>
+      </div>
+      <div class="stack sticky">
+        <div class="card">
+          <div class="row between"><h2 style="margin:0">Saved frames</h2>
+            ${fr ? `<label class="switch" title="Save frames"><input type="checkbox" id="frOn"${fr.enabled ? " checked" : ""}><span></span></label>` : ""}</div>
+          ${fr ? `<p class="small muted" style="margin:8px 0">When something changes, Homebase keeps that one frame so you can check it and fix wrong labels. Tap <b>View</b> on the Home timeline.</p>
+            <ul class="small muted" style="margin:0 0 10px;padding-left:18px">
+              <li>Encrypted on this computer. Only this app can open them.</li>
+              <li>Never shared with agents. No grant or setting can change that.</li>
+              <li>Never saved for private rooms, or when a house rule applied.</li></ul>
+            <div class="row"><label class="field">Keep for<select id="frDays">${[1, 3, 7, 14, 30].map((d) => `<option value="${d}"${fr.retention_days === d ? " selected" : ""}>${d} day${d > 1 ? "s" : ""}</option>`).join("")}</select></label>
+              <div class="small muted" style="align-self:end">${fr.saved} saved now</div></div>
+            <div class="row" style="margin-top:10px"><button class="btn sm danger" id="frDel">Delete all saved frames</button></div>`
+            : `<p class="muted small">Not available in this setup.</p>`}
+        </div>
+        <div class="card">
+          <h2>Fixes you've made</h2>
+          ${h.corrections.length ? `<table><tr><th>Camera</th><th>Fix</th><th></th></tr>${h.corrections.map((c) => `<tr><td>${esc(c.camera || c.camera_id)}</td>
+              <td>${esc(c.wrong)} → ${c.right ? esc(c.right) : "<i>ignored</i>"}</td><td><button class="linkbtn" data-undo="${c.id}">Stop applying</button></td></tr>`).join("")}</table>
+              <p class="faint small" style="margin:8px 0 0">Stopping a fix affects new frames only; past entries stay as fixed.</p>`
+            : `<p class="empty" style="padding:0">None yet. Use <b>Fix</b> on a timeline entry when Homebase gets something wrong.</p>`}
+        </div>
+      </div>
+    </div>`;
+  const sync = () => document.querySelectorAll("#pets .pet-row").forEach((row) => {
+    const x = pets[Number(row.dataset.i)];
+    row.querySelectorAll("[data-k]").forEach((el) => { x[el.dataset.k] = el.dataset.k === "count" ? Number(el.value) || 1 : el.value; });
+  });
+  const redrawPets = () => { $("#pets").innerHTML = petRows(); $("#pets").querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { sync(); pets.splice(Number(b.dataset.del), 1); redrawPets(); }); };
+  redrawPets();
+  $("#addPet").onclick = () => { sync(); pets.push({ kind: "dog", count: 1, name: "" }); $("#noPets").checked = false; redrawPets(); };
+  $("#noPets").onchange = () => { if ($("#noPets").checked) { pets = []; redrawPets(); } };
+  $("#saveHome").onclick = async () => {
+    sync();
+    const cameras = {}; document.querySelectorAll("[data-cam]").forEach((el) => { cameras[el.dataset.cam] = { in_view: el.value.trim() }; });
+    try {
+      await api("/api/household", { method: "PUT", body: { pets, no_pets: $("#noPets").checked, cameras,
+        people: $("#people").value === "" ? null : Number($("#people").value),
+        watch: $("#watch").value.split("\n").map((x) => x.trim()).filter(Boolean) } });
+      toast("Saved. Homebase uses this from the next frame."); route();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-undo]").forEach((b) => b.onclick = async () => { await api(`/api/corrections/${b.dataset.undo}`, { method: "DELETE" }); toast("Fix no longer applied"); route(); });
+  if (fr) {
+    $("#frOn").onchange = async () => { await api("/api/frames/settings", { method: "PUT", body: { enabled: $("#frOn").checked } }); toast($("#frOn").checked ? "Saving frames" : "Not saving new frames"); };
+    $("#frDays").onchange = async () => { await api("/api/frames/settings", { method: "PUT", body: { retention_days: Number($("#frDays").value) } }); toast("Retention updated"); route(); };
+    $("#frDel").onclick = async () => { if (!confirm("Delete every saved frame? This can't be undone.")) return;
+      const r = await api("/api/frames/delete-all", { method: "POST" }); toast(`Deleted ${r.deleted} frames`); route(); };
+  }
 };
 
 /* ------------------------------------------------------------------ modules */

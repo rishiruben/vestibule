@@ -1,0 +1,165 @@
+"""Saved key frames: the picture behind an event, for the resident's eyes only.
+
+When something changes (the dog appeared, the keys moved), Homebase keeps that one frame so the
+resident can check what the model saw and fix a wrong label. It is not a video recorder:
+
+- One frame per change, the same downscaled, metadata-free JPEG the local model saw.
+- Encrypted on disk (Fernet: AES-128-CBC + HMAC). The key lives in the private secrets file
+  (~/.homebase/secrets.json, mode 600), not next to the frames or in the database.
+- Deleted after `retention_days` (default 3), or all at once from the app.
+- Never saved when a house rule touched the moment, or for a camera or room under a house rule
+  (private rooms included). If in doubt, no frame.
+- Only the resident app on this machine can open them. Agents can't: no MCP tool, grant or
+  setting reaches this store.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets as pysecrets
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from cryptography.fernet import Fernet, InvalidToken
+
+from . import secrets as secret_store
+from .memory import Memory, parse_iso, utc_iso
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS frames (
+  observation_id INTEGER PRIMARY KEY REFERENCES observations(id) ON DELETE CASCADE,
+  camera_id TEXT NOT NULL, ts TEXT NOT NULL, file TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS frames_ts ON frames(ts);
+CREATE TABLE IF NOT EXISTS frame_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+KEY_NAME = "HOMEBASE_FRAME_KEY"
+DEFAULTS = {"enabled": True, "retention_days": 3}
+MAX_RETENTION = 30
+
+
+def _default_dir() -> Path:
+    return secret_store.path().parent / "frames"
+
+
+def _load_or_make_key() -> bytes:
+    _, key = secret_store.get(KEY_NAME)
+    if not key:
+        key = Fernet.generate_key().decode()
+        secret_store.put(KEY_NAME, "", key)
+    return key.encode()
+
+
+class FrameStore:
+    def __init__(self, memory: Memory, directory: Optional[Path] = None, key: Optional[bytes] = None):
+        self.memory = memory
+        self.db = memory.db
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+        self.dir = Path(directory) if directory else _default_dir()
+        self._key = key
+        self._fernet: Optional[Fernet] = None
+        self._purged_at: Optional[datetime] = None
+        self.purge()
+
+    @property
+    def fernet(self) -> Fernet:
+        if self._fernet is None:  # the key is only read (or created) once a frame is saved or opened
+            self._fernet = Fernet(self._key or _load_or_make_key())
+        return self._fernet
+
+    # ---------------------------------------------------------------- settings
+
+    def settings(self) -> Dict[str, Any]:
+        s = dict(DEFAULTS)
+        for r in self.db.execute("SELECT key, value FROM frame_settings"):
+            s[r["key"]] = json.loads(r["value"])
+        s["saved"] = self.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+        return s
+
+    def set_settings(self, enabled: Optional[bool] = None, retention_days: Optional[int] = None) -> Dict[str, Any]:
+        if enabled is not None:
+            self._set("enabled", bool(enabled))
+        if retention_days is not None:
+            try:
+                days = int(retention_days)
+            except (TypeError, ValueError):
+                raise ValueError("keep frames for a whole number of days")
+            if not 1 <= days <= MAX_RETENTION:
+                raise ValueError(f"keep frames for 1 to {MAX_RETENTION} days")
+            self._set("retention_days", days)
+        return self.settings()
+
+    def _set(self, key: str, value: Any) -> None:
+        self.db.execute("INSERT INTO frame_settings(key, value) VALUES (?,?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, json.dumps(value)))
+        self.db.commit()
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.settings()["enabled"])
+
+    # ---------------------------------------------------------------- frames
+
+    def save(self, observation_id: int, camera_id: str, ts: datetime, jpeg: bytes) -> bool:
+        if not jpeg or not self.enabled:
+            return False
+        if self._purged_at is None or datetime.now(timezone.utc) - self._purged_at > timedelta(hours=1):
+            self.purge()
+        self.dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.dir, 0o700)
+        name = pysecrets.token_hex(16) + ".hbf"  # random name: the file says nothing about when or where
+        fd = os.open(self.dir / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(self.fernet.encrypt(jpeg))
+        self.db.execute("INSERT OR REPLACE INTO frames(observation_id, camera_id, ts, file) VALUES (?,?,?,?)",
+                        (observation_id, camera_id, utc_iso(ts), name))
+        self.db.commit()
+        return True
+
+    def has(self, observation_id: int) -> bool:
+        return self.db.execute("SELECT 1 FROM frames WHERE observation_id=?", (observation_id,)).fetchone() is not None
+
+    def load(self, observation_id: int) -> Optional[bytes]:
+        r = self.db.execute("SELECT file, ts FROM frames WHERE observation_id=?", (observation_id,)).fetchone()
+        if r is None or r["ts"] < self._cutoff():
+            return None  # past retention: treat as gone even if the hourly purge hasn't run yet
+        try:
+            return self.fernet.decrypt((self.dir / r["file"]).read_bytes())
+        except (OSError, InvalidToken):
+            return None
+
+    def purge(self, now: Optional[datetime] = None) -> int:
+        """Delete frames past the retention window, and files whose event was deleted."""
+        now = now or datetime.now(timezone.utc)
+        self._purged_at = now
+        cutoff = self._cutoff(now)
+        old = [r["file"] for r in self.db.execute("SELECT file FROM frames WHERE ts < ?", (cutoff,))]
+        self.db.execute("DELETE FROM frames WHERE ts < ?", (cutoff,))
+        self.db.commit()
+        keep = {r["file"] for r in self.db.execute("SELECT file FROM frames")}
+        n = 0
+        if self.dir.exists():
+            for p in self.dir.glob("*.hbf"):
+                if p.name not in keep:
+                    p.unlink(missing_ok=True)
+                    n += 1
+        return max(n, len(old))
+
+    def _cutoff(self, now: Optional[datetime] = None) -> str:
+        now = now or datetime.now(timezone.utc)
+        return utc_iso(now - timedelta(days=int(self.settings()["retention_days"])))
+
+    def delete_all(self) -> int:
+        n = self.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+        self.db.execute("DELETE FROM frames")
+        self.db.commit()
+        if self.dir.exists():
+            for p in self.dir.glob("*.hbf"):
+                p.unlink(missing_ok=True)
+        return n
+
+    def oldest(self) -> Optional[datetime]:
+        r = self.db.execute("SELECT MIN(ts) FROM frames").fetchone()[0]
+        return parse_iso(r) if r else None

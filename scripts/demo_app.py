@@ -33,6 +33,27 @@ from homebase.memory import Memory  # noqa: E402
 from homebase.policy import Policy  # noqa: E402
 from homebase.scene import normalize  # noqa: E402
 from homebase.web import build_app  # noqa: E402
+from homebase.frames import FrameStore  # noqa: E402
+from homebase.household import Household  # noqa: E402
+
+DEMO_KEY = b"ZGVtby1rZXktbm90LXNlY3JldC0wMTIzNDU2Nzg5YWI="  # demo only: synthetic pictures
+
+
+def picture(text: str, night: bool = False) -> bytes:
+    """A drawn placeholder 'frame' (no camera involved), so saved-frame review can be tried."""
+    import io
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (768, 432), (28, 30, 28) if night else (214, 206, 190))
+    d = ImageDraw.Draw(im)
+    fg = (150, 160, 150) if night else (90, 80, 70)
+    d.rectangle([60, 250, 420, 360], outline=fg, width=4)          # a sofa
+    d.rectangle([560, 80, 700, 360], outline=fg, width=4)          # a bookshelf
+    d.ellipse([440, 320, 540, 380], outline=fg, width=4)           # a pet bed
+    d.text((20, 18), "SYNTHETIC DEMO FRAME", fill=fg)
+    d.text((20, 36), text, fill=fg)
+    out = io.BytesIO()
+    im.save(out, format="JPEG", quality=80)
+    return out.getvalue()
 
 
 def build(db: Path) -> Memory:
@@ -50,13 +71,20 @@ def build(db: Path) -> Memory:
         mem.add_camera(c["id"], c["name"], c["room"])
     mem.add_camera("nursery", "Nursery cam", "nursery")
     b = Boundaries(mem)
-    pipe = Pipeline(mem, boundaries=b)
+    frames_dir = Path(str(db) + "-frames")
+    import shutil
+    shutil.rmtree(frames_dir, ignore_errors=True)
+    pipe = Pipeline(mem, boundaries=b, household=Household(mem), frames=FrameStore(mem, frames_dir, key=DEMO_KEY))
     rng = random.Random(7)
     segments = list(day["segments"])
     segments.append({"at": "10:00", "camera": "living", "frames": 8,
                      "scene": {"people": 1, "activities": ["holding a baby"], "summary": "a parent holding a baby on the sofa"}})
     segments.append({"at": "10:20", "camera": "living", "frames": 8, "scene": {"people": 0}})
     segments.append({"at": "14:00", "camera": "nursery", "frames": 6, "scene": {"people": 1, "activities": ["sleeping"]}})
+    # The night-vision mix-up: the dog on its bed, logged as a cat (try Fix on the Home timeline)
+    segments.append({"at": "06:10", "camera": "living", "frames": 4, "night": True,
+                     "scene": {"people": 0, "pets": [["cat", "resting on the pet bed"]]}})
+    segments.append({"at": "06:20", "camera": "living", "frames": 4, "night": True, "scene": {"people": 0}})
     segments.sort(key=lambda s: s["at"])
     for seg in segments:
         t0 = datetime.fromisoformat(f"{day['date']}T{seg['at']}").replace(tzinfo=tz) + shift
@@ -64,7 +92,9 @@ def build(db: Path) -> Memory:
             raw = noisy(seg["scene"], rng)
             if seg["scene"].get("summary"):
                 raw["summary"] = seg["scene"]["summary"]
-            pipe.process_scene(seg["camera"], normalize(raw), t0 + timedelta(seconds=10 * i))
+            ts = t0 + timedelta(seconds=10 * i)
+            img = picture(f"{seg['camera']} {ts.astimezone(tz):%H:%M:%S}", seg.get("night", False)) if i == 0 else None
+            pipe.process_scene(seg["camera"], normalize(raw), ts, image=img)
     # Keep the living room and porch "online" with a fresh heartbeat of their last scene.
     for cid, scene in (("living", {"people": 2, "activities": ["watching tv"], "pets": [["dog", "lying on the rug"]],
                                     "objects": [["keys", "bookshelf"]]}), ("porch", {"people": 0}), ("kitchen", {"people": 0})):
@@ -90,7 +120,9 @@ def main() -> int:
     mem = build(Path(a.db))
     import uvicorn
     b = Boundaries(mem)
-    app = build_app(Bridge(Pipeline(mem, boundaries=b)), start_bridge=False, boundaries=b,
+    pipe = Pipeline(mem, boundaries=b, household=Household(mem),
+                    frames=FrameStore(mem, Path(a.db + "-frames"), key=DEMO_KEY))
+    app = build_app(Bridge(pipe), start_bridge=False, boundaries=b,
                     llm=LLMConfig(model=a.model))
     print(f"Demo home at http://localhost:{a.port}/  (database {a.db})", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
