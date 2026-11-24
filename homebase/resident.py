@@ -208,6 +208,24 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
                              "claude_code": f'claude mcp add --transport http homebase {mcp_url} '
                                             f'--header "Authorization: Bearer {token}"'})
 
+    async def connect_hermes(request: Request):
+        """Create Hermes's access and a one-time code; return the single command to paste."""
+        import os
+        from .connect import ConnectCodes
+        b = await request.json()
+        hist = b.get("history_hours", 24)
+        g, token = policy.add_grant(
+            str(b.get("name", "")).strip() or "Hermes", cameras=b.get("cameras") or ["*"],
+            kinds=b.get("kinds") or ["presence", "activities", "pets", "objects"],
+            detail=b.get("detail", "full"), history_hours=None if hist in (None, "all") else float(hist))
+        base = (os.environ.get("HOMEBASE_MCP_URL") or f"http://{_lan_ip()}:8765/mcp").removesuffix("/mcp")
+        code = ConnectCodes(mem).issue(g.name, token, f"{base}/mcp")
+        fetch = f"curl -fsS {base}/connect/{code} | sh"
+        login = str(b.get("server_login", "")).strip()
+        return JSONResponse({"id": g.id, "name": g.name, "code": code, "expires_minutes": 10,
+                             "server_command": fetch,
+                             "mac_command": f'ssh {login} "{fetch}"' if login else None})
+
     async def revoke_agent(request: Request):
         return JSONResponse({"revoked": policy.revoke(request.path_params["agent_id"])})
 
@@ -277,6 +295,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/boundaries/{rule_id}", put_boundary, ("PUT",)),
         R("/api/boundaries/{rule_id}", delete_boundary, ("DELETE",)),
         R("/api/agents", agents), R("/api/agents", add_agent, ("POST",)),
+        R("/api/agents/connect-hermes", connect_hermes, ("POST",)),
         R("/api/agents/{agent_id}/revoke", revoke_agent, ("POST",)), R("/api/audit", audit),
         R("/api/cameras", cameras), R("/api/cameras", add_camera, ("POST",)),
         R("/api/cameras/{camera_id}/pair", pair_camera, ("POST",)),

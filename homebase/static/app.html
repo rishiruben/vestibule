@@ -374,6 +374,12 @@ views.agents = async (main) => {
   main.innerHTML = `
     <div class="row between"><h1>Agents</h1><button class="btn primary" id="newAgentBtn">Connect an agent</button></div>
     <p class="lead">Agents like Hermes, Muse or Claude connect over MCP. Each gets its own access, always inside your boundaries, and every request is logged below.</p>
+    <div class="card" id="hermesCard" style="margin-bottom:14px">
+      <div class="row between"><div><h2 style="margin:0">Connect Hermes</h2>
+        <div class="muted small">One command on this Mac. No tokens or config files to touch.</div></div>
+        <button class="btn primary" id="hermesBtn">Connect Hermes</button></div>
+      <div id="hermesFlow" class="hidden" style="margin-top:12px"></div>
+    </div>
     <div id="newAgent" class="card hidden" style="margin-bottom:14px"></div>
     <div class="grid g2" id="agentList"></div>
     <div class="card" style="margin-top:20px"><div class="row between"><h2 style="margin:0">Activity</h2>
@@ -388,6 +394,42 @@ views.agents = async (main) => {
       <tr><th>Requests</th><td>${g.calls}${g.denied ? ` · ${g.denied} refused` : ""}</td></tr></table>
       ${g.active ? `<div class="row" style="margin-top:10px"><button class="btn sm danger" data-revoke="${esc(g.id)}">Revoke access</button></div>` : ""}
     </div>`).join("") || `<div class="card empty">No agents connected yet.</div>`;
+  $("#hermesBtn").onclick = () => {
+    const flow = $("#hermesFlow"); flow.classList.remove("hidden"); $("#hermesBtn").classList.add("hidden");
+    let saved = ""; try { saved = localStorage.getItem("hb_server_login") || ""; } catch {}
+    const shareable = a.cameras.filter((c) => !c.private);
+    flow.innerHTML = `
+      <label class="field">Your login on the machine running Hermes<input type="text" id="hLogin" value="${esc(saved)}" placeholder="you@10.0.0.86" autocomplete="off"></label>
+      <p class="muted small" style="margin:8px 0">Hermes will be able to see <strong>${shareable.map((c) => esc(c.room)).filter((v, i, x) => x.indexOf(v) === i).join(", ") || "no rooms"}</strong>:
+        who's home, what people are doing, pets and where things are, in plain language, for the last 24 hours. Your house rules still apply. You can change or revoke this any time below.</p>
+      <div class="row"><button class="btn primary" id="hGo">Get the command</button><button class="btn" id="hCancel">Cancel</button></div>
+      <div id="hResult"></div>`;
+    $("#hCancel").onclick = () => { flow.classList.add("hidden"); $("#hermesBtn").classList.remove("hidden"); };
+    $("#hGo").onclick = async () => {
+      const login = $("#hLogin").value.trim();
+      if (!/^[^\s@]+@[^\s@]+$/.test(login)) return toast("Enter it like you@10.0.0.86");
+      try { localStorage.setItem("hb_server_login", login); } catch {}
+      try {
+        const r = await api("/api/agents/connect-hermes", { method: "POST", body: { server_login: login,
+          cameras: shareable.map((c) => c.id), kinds: ["presence", "activities", "pets", "objects"], detail: "full", history_hours: 24 } });
+        $("#hGo").disabled = true;
+        $("#hResult").innerHTML = `
+          <div class="field" style="margin-top:12px"><span>Paste this into Terminal on this Mac and press Return</span><pre id="hCmd">${esc(r.mac_command)}</pre>
+          <div class="row" style="margin-top:6px"><button class="btn sm primary" id="hCopy">Copy command</button>
+          <span class="faint small">Works once, for ${r.expires_minutes} minutes. It logs in to that machine, adds Homebase to Hermes and tests it.</span></div></div>
+          <p class="small" id="hStatus" style="margin-top:10px"><span class="chip warn">Waiting for Hermes…</span></p>
+          <details class="small muted" style="margin-top:6px"><summary>Already on that machine?</summary><pre>${esc(r.server_command)}</pre></details>`;
+        $("#hCopy").onclick = () => copy(r.mac_command, "Command copied: paste it into Terminal");
+        const t0 = Date.now();
+        const poll = setInterval(async () => {
+          if (!document.body.contains($("#hStatus") || document.createElement("i")) || Date.now() - t0 > 15 * 60 * 1000) return clearInterval(poll);
+          const now = await api("/api/agents").catch(() => null);
+          const g = now && now.agents.find((x) => x.id === r.id);
+          if (g && g.calls > 0) { clearInterval(poll); $("#hStatus").innerHTML = `<span class="chip ok">Connected</span> Hermes made its first request ${esc(g.last_call)}.`; }
+        }, 3000);
+      } catch (e) { toast(e.message); }
+    };
+  };
   document.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
     if (!confirm("Revoke this agent's access? Its token stops working on its next request.")) return;
     await api(`/api/agents/${b.dataset.revoke}/revoke`, { method: "POST" }); toast("Access revoked"); route();

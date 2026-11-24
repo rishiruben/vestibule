@@ -142,3 +142,18 @@ def test_stdio_mode_via_the_real_cli(tmp_path):
 
     who = asyncio.run(go())
     assert who["ok"] and who["rooms"][0]["people"] == 1 and who["rooms"][0]["activities"] == ["reading"]
+
+
+def test_one_time_connect_link_over_http(server):
+    from homebase.connect import ConnectCodes
+    pol = server["pol"]
+    g, token = pol.add_grant("Hermes", kinds=["presence"])
+    base = server["url"].removesuffix("/mcp")
+    code = ConnectCodes(pol.memory).issue("Hermes", token, server["url"])
+    first = httpx.get(f"{base}/connect/{code}")
+    assert first.status_code == 200 and token in first.text and first.text.startswith("#!/bin/sh")
+    again = httpx.get(f"{base}/connect/{code}")
+    assert again.status_code == 404 and token not in again.text and "expired or was already used" in again.text
+    # The first authenticated connection shows up for the resident as "connected".
+    asyncio.run(tools(server["url"], token))
+    assert any(e["tool"] == "connected" and e["agent_id"] == g.id for e in pol.audit(limit=50))

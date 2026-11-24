@@ -36,11 +36,15 @@ class GrantTokenVerifier:
 
     def __init__(self, policy: Policy):
         self.policy = policy
+        self._seen: set = set()
 
     async def verify_token(self, token: str) -> Optional[AccessToken]:
         g = self.policy.authenticate(token)
         if g is None:
             return None
+        if g.id not in self._seen:  # first connection since start: shows as "Connected" in the app
+            self._seen.add(g.id)
+            self.policy.log(g.id, "connected", {}, "allowed", "agent connected", 0)
         return AccessToken(token=token, client_id=g.id, scopes=["homebase"])
 
 
@@ -61,6 +65,28 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
             return policy.authenticate(stdio_token)
         tok = get_access_token()
         return policy.authenticate(tok.token) if tok else None
+
+    # One-command connection (see connect.py): a single-use, 10-minute code returns an installer script.
+    from starlette.requests import Request
+    from starlette.responses import PlainTextResponse
+    from .connect import ConnectCodes, hermes_script
+    codes = ConnectCodes(memory)
+    misses: list = []
+
+    @mcp.custom_route("/connect/{code}", methods=["GET"])
+    async def connect(request: Request):
+        import time as _t
+        now = _t.monotonic()
+        misses[:] = [m for m in misses if now - m < 600]
+        if len(misses) > 30:
+            return PlainTextResponse("echo 'Too many attempts; wait a few minutes.'; exit 1\n", status_code=429)
+        got = codes.redeem(request.path_params["code"])
+        if got is None:
+            misses.append(now)
+            return PlainTextResponse("echo 'This Homebase link has expired or was already used. "
+                                     "Make a new one in Homebase: Agents, Connect Hermes.' >&2; exit 1\n",
+                                     status_code=404)
+        return PlainTextResponse(hermes_script(got["mcp_url"], got["token"]), media_type="text/x-shellscript")
 
     @mcp.tool()
     def what_can_i_see() -> dict:
