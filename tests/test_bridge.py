@@ -133,18 +133,17 @@ def test_snapshot_polling_local_only_and_secrets_redacted(setup, monkeypatch):
     seen = {}
 
     def handler(req):
-        seen["url"] = str(req.url)
+        seen["auth"] = req.headers.get("authorization", "")
         if "fail" in str(req.url):
             return httpx.Response(500)
         return httpx.Response(200, content=jpeg(), headers={"content-type": "image/jpeg"})
 
     b.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setenv("HOMEBASE_CAM_LIVING_USER", "homebase")
-    monkeypatch.setenv("HOMEBASE_CAM_LIVING_PASSWORD", "s3cret-pw")
-    src = m.set_source("living", "reolink", url="http://192.168.1.50", secret_env="HOMEBASE_CAM_LIVING", poll_s=30)
-    r = asyncio.run(b.poll_once(src))
-    assert r["queued"] and "cmd=Snap" in seen["url"] and "password=s3cret-pw" in seen["url"]
-    src = m.set_source("living", "reolink", url="http://192.168.1.50/fail", secret_env="HOMEBASE_CAM_LIVING")
+    monkeypatch.setenv("HOMEBASE_CAM_PORCH_USER", "homebase")
+    monkeypatch.setenv("HOMEBASE_CAM_PORCH_PASSWORD", "s3cret-pw")
+    src = m.set_source("living", "snapshot", url="http://192.168.1.50/shot.jpg", secret_env="HOMEBASE_CAM_PORCH")
+    assert asyncio.run(b.poll_once(src))["queued"] and seen["auth"].startswith("Basic ")
+    src = m.set_source("living", "snapshot", url="http://192.168.1.50/fail", secret_env="HOMEBASE_CAM_PORCH")
     asyncio.run(b.poll_once(src))
     err = b.stat("living").last_error
     assert err == "snapshot failed: the camera returned HTTP 500" and "s3cret-pw" not in err
@@ -152,6 +151,36 @@ def test_snapshot_polling_local_only_and_secrets_redacted(setup, monkeypatch):
     src = m.set_source("living", "snapshot", url="http://cams.example.com/shot.jpg")
     assert "loopback/LAN" in asyncio.run(b.poll_once(src))["error"]
     assert redact("x?user=a&password=hunter2&rs=1", []) == "x?user=a&password=***&rs=1"
+
+
+def test_reolink_over_port_9000_login_errors_and_privacy_mode(setup, monkeypatch):
+    m, _, b, _ = setup
+    monkeypatch.setenv("HOMEBASE_CAM_R_USER", "homebase")
+    monkeypatch.setenv("HOMEBASE_CAM_R_PASSWORD", "pw-9000")
+    state = {"mode": "ok", "calls": []}
+
+    async def fake(host, user, pwd, camera_id):
+        state["calls"].append((host, user, camera_id))
+        if state["mode"] == "login":
+            raise RuntimeError(f"Login failed for user {user} with password {pwd}")
+        if state["mode"] == "privacy":
+            return None
+        return jpeg()
+
+    b.reolink_snapshot = fake
+    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="HOMEBASE_CAM_R")
+    ok = asyncio.run(b.test_camera(src))
+    assert ok["ok"] and ok["resolution"] == "320x240" and state["calls"][-1] == ("10.0.0.45", "homebase", "living")
+    assert asyncio.run(b.poll_once(src))["queued"]
+    state["mode"] = "login"
+    bad = asyncio.run(b.test_camera(src))
+    assert bad == {"ok": False, "error": "the camera refused the username or password", "seconds": bad["seconds"]}
+    state["mode"] = "privacy"
+    r = asyncio.run(b.poll_once(src))
+    assert r["privacy_mode"] and b.stat("living").blocked == 1 and b.stat("living").last_error == ""
+    assert "privacy mode" in asyncio.run(b.test_camera(src))["error"]
+    monkeypatch.delenv("HOMEBASE_CAM_R_PASSWORD")
+    assert "camera secret living" in asyncio.run(b.test_camera(src))["error"]
 
 
 def test_camera_source_validation_and_ingest_tokens(setup):
@@ -167,30 +196,15 @@ def test_camera_source_validation_and_ingest_tokens(setup):
     assert not m.check_ingest_token("phone", "cam_wrong") and tok not in str(m.db.execute("SELECT * FROM cameras").fetchall())
 
 
-def test_secrets_file_and_connection_test(setup, tmp_path, monkeypatch):
+def test_secrets_file(tmp_path, monkeypatch):
     import os, stat
     from homebase import secrets
-    m, _, b, _ = setup
     monkeypatch.setenv("HOMEBASE_SECRETS", str(tmp_path / "s" / "secrets.json"))
     monkeypatch.delenv("HOMEBASE_CAM_X_USER", raising=False)
     monkeypatch.delenv("HOMEBASE_CAM_X_PASSWORD", raising=False)
     p = secrets.put("HOMEBASE_CAM_X", "homebase", "pw-123")
     assert stat.S_IMODE(os.stat(p).st_mode) == 0o600 and stat.S_IMODE(os.stat(p.parent).st_mode) == 0o700
     assert secrets.get("HOMEBASE_CAM_X") == ("homebase", "pw-123") and secrets.has("HOMEBASE_CAM_X")
-    calls = []
-
-    def handler(req):
-        calls.append(str(req.url))
-        if "password=pw-123" not in str(req.url):
-            return httpx.Response(200, json=[{"cmd": "Snap", "code": 1, "error": {"detail": "login failed"}}])
-        return httpx.Response(200, content=jpeg(), headers={"content-type": "image/jpeg"})
-
-    b.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    src = m.set_source("living", "reolink", url="http://192.168.1.50", secret_env="HOMEBASE_CAM_X")
-    ok = asyncio.run(b.test_camera(src))
-    assert ok["ok"] and ok["resolution"] == "320x240" and ok["bytes"] > 0
-    secrets.put("HOMEBASE_CAM_X", "homebase", "wrong")
-    bad = asyncio.run(b.test_camera(src))
-    assert not bad["ok"] and "login failed" in bad["error"] and "check the username and password" in bad["error"]
-    assert "wrong" not in bad["error"]
-    assert b.stat("living").polled == 0  # a connection test never feeds the pipeline
+    monkeypatch.setenv("HOMEBASE_CAM_X_USER", "env-user")   # environment wins over the file
+    monkeypatch.setenv("HOMEBASE_CAM_X_PASSWORD", "env-pw")
+    assert secrets.get("HOMEBASE_CAM_X") == ("env-user", "env-pw")

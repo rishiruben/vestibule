@@ -55,18 +55,26 @@ status.
 
 ## Reolink cameras
 
-1. In the Reolink app, add a **view-only (guest)** user on each camera.
-2. Register the camera:
+Homebase talks to Reolink cameras over **Reolink's own protocol on port 9000**, the one the Reolink
+app and Home Assistant use. It does this through [reolink-aio](https://github.com/starkillerOG/reolink_aio)
+(MIT). The camera's web access (HTTP/HTTPS) and RTSP can stay off; on newer firmware they often
+can't be turned on from the app at all.
+
+1. In the Reolink app, add a **view-only (guest)** user on each camera: Settings → Advanced →
+   User Management → Add User.
+2. Register the camera, then enter that user's name and password (hidden input, stored in a
+   private file, never in the database):
    ```bash
-   export HOMEBASE_CAM_LIVING_USER=homebase HOMEBASE_CAM_LIVING_PASSWORD='...'
-   python -m homebase camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --secret-env HOMEBASE_CAM_LIVING --poll 30
+   python -m homebase camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --poll 30
+   python -m homebase camera secret living
+   python -m homebase camera test living      # one frame; reports size only, nothing is shown or saved
    ```
 
-This uses the camera's HTTP snapshot API (`cmd=Snap`), so RTSP can stay off.
+**Privacy mode:** if the camera's privacy switch is on, it won't give a picture. Homebase counts that as
+"blocked", not as an error, and doesn't index anything.
 
-**Untested against real Reolink hardware so far.** It's built from the published API and checked
-against a mock. A pan sweep or a lights-on change triggers one model call. The change tracker needs a
-change to persist across frames, so a 10-second sweep doesn't index as a real change.
+**Pan sweeps:** a sweep or a lights-on change triggers one model call. The change tracker needs a change
+to persist across frames, so a 10-second sweep doesn't index as a real change.
 
 ## Rules
 

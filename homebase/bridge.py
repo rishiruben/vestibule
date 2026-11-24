@@ -87,6 +87,10 @@ class CamStats:
 Analyzer = Callable[[str, bytes, datetime], Awaitable[FrameOutcome]]
 
 
+class PrivacyModeOn(Exception):
+    """The camera's own privacy switch is on: it won't give a picture, and Homebase won't ask."""
+
+
 class Bridge:
     def __init__(self, pipeline: Pipeline, *, analyze: Optional[Analyzer] = None,
                  gate_threshold: float = 6.0, heartbeat_s: float = 300.0,
@@ -107,6 +111,9 @@ class Bridge:
         self._wake = asyncio.Event()
         self._order: List[str] = []
         self._tasks: List[asyncio.Task] = []
+        self._reolink: Dict[str, object] = {}         # one logged-in session per Reolink camera
+        # Injectable for tests: async (host, user, password, camera_id) -> bytes | None (None = privacy mode)
+        self.reolink_snapshot = self._reolink_baichuan_snapshot
 
     def stat(self, cid: str) -> CamStats:
         return self.stats.setdefault(cid, CamStats())
@@ -204,17 +211,54 @@ class Bridge:
 
     def _snapshot_request(self, src: CameraSource) -> tuple[str, Optional[tuple], List[str]]:
         user, pwd = secrets_store.get(src.secret_env)
-        if src.source == "reolink":
-            # Reolink HTTP API snapshot. Use a view-only camera account.
-            base = src.url.rstrip("/")
-            q = urlencode({"cmd": "Snap", "channel": 0, "rs": f"hb{int(time.time())}", "user": user, "password": pwd})
-            return f"{base}/cgi-bin/api.cgi?{q}", None, [user, pwd]
         return src.url, ((user, pwd) if user else None), [user, pwd]
+
+    async def _reolink_baichuan_snapshot(self, host: str, user: str, pwd: str, camera_id: str) -> Optional[bytes]:
+        """Snapshot over Reolink's own protocol (port 9000), via reolink-aio (MIT; the library Home
+        Assistant uses). Works with the camera's web (HTTP/HTTPS) and RTSP access switched off."""
+        try:
+            from reolink_aio.api import Host
+        except ImportError:  # pragma: no cover
+            raise ValueError("Reolink support needs the reolink-aio package (pip install reolink-aio)") from None
+        h = self._reolink.get(camera_id)
+        if h is None:
+            h = Host(host, user, pwd, bc_only=True, timeout=15)
+            await h.get_host_data()
+            self._reolink[camera_id] = h
+        try:
+            return await h.get_snapshot(0, "main")
+        except Exception:
+            self._reolink.pop(camera_id, None)   # stale session: log in again next time
+            try:
+                await h.logout()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
 
     async def fetch_snapshot(self, src: CameraSource) -> bytes:
         """One JPEG from a snapshot/Reolink camera. Raises with a redacted, human message."""
         if not is_local_url(src.url):
             raise ValueError("refused: snapshot URL must be a loopback/LAN address")
+        if src.source == "reolink":
+            user, pwd = secrets_store.get(src.secret_env)
+            if not (user and pwd):
+                raise ValueError(f"no username/password yet: run python -m homebase camera secret {src.camera_id}")
+            from urllib.parse import urlparse
+            host = urlparse(src.url).hostname or ""
+            try:
+                img = await asyncio.wait_for(self.reolink_snapshot(host, user, pwd, src.camera_id), timeout=25)
+            except asyncio.TimeoutError:
+                raise ValueError("couldn't reach the camera: no answer on port 9000 (timed out)") from None
+            except ValueError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                msg = redact(f"{exc.__class__.__name__}: {exc}", [user, pwd])
+                if "login" in msg.lower() or "credential" in msg.lower() or "password" in msg.lower():
+                    raise ValueError("the camera refused the username or password") from None
+                raise ValueError(f"the camera didn't give a snapshot ({msg[:120]})") from None
+            if img is None:
+                raise PrivacyModeOn()
+            return img
         url, auth, secret_vals = self._snapshot_request(src)
         own = self.client is None
         # Cameras serve HTTPS with their own self-signed certificate. The URL is already confined to
@@ -255,6 +299,9 @@ class Bridge:
         t0 = time.monotonic()
         try:
             data = await self.fetch_snapshot(src)
+        except PrivacyModeOn:
+            return {"ok": False, "error": "the camera is in privacy mode, so it won't give a picture (that's respected)",
+                    "seconds": round(time.monotonic() - t0, 2)}
         except ValueError as exc:
             return {"ok": False, "error": str(exc), "seconds": round(time.monotonic() - t0, 2)}
         info: Dict[str, object] = {"ok": True, "bytes": len(data), "seconds": round(time.monotonic() - t0, 2)}
@@ -269,6 +316,10 @@ class Bridge:
         st = self.stat(src.camera_id)
         try:
             data = await self.fetch_snapshot(src)
+        except PrivacyModeOn:   # the camera's own privacy switch: honour it, not an error
+            st.blocked += 1
+            st.last_error = ""
+            return {"queued": False, "paused": True, "privacy_mode": True}
         except ValueError as exc:
             st.errors += 1
             st.last_error = f"snapshot failed: {exc}"[:200]
@@ -307,6 +358,12 @@ class Bridge:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        for h in list(self._reolink.values()):
+            try:
+                await h.logout()  # type: ignore[attr-defined]
+            except Exception:  # noqa: BLE001
+                pass
+        self._reolink.clear()
 
     def status(self) -> Dict[str, object]:
         cams = {c.id: c for c in self.memory.cameras()}

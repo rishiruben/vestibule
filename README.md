@@ -15,7 +15,7 @@ never leave the house.
 ## Try it (on this computer)
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install pydantic==2.11.7 httpx==0.27.2 pillow==11.0.0 mcp==1.30.0
+python3 -m venv .venv && .venv/bin/pip install pydantic==2.11.7 httpx==0.27.2 pillow==11.0.0 mcp==1.30.0 reolink-aio==0.23.2
 .venv/bin/python scripts/demo_app.py                 # a demo home, no cameras: open http://localhost:8090
 ```
 
@@ -47,6 +47,12 @@ middle: it sees the pixels, so nothing else has to.
 - **Connect:** an MCP server (`ask_home`, `where_is`, `who_is_home`, `recent_events`,
   `workout_summary`, event subscriptions) filtered through those rules.
 - **Flagship widgets:** rep coach, item finder, presence & pets, daily recap / ask-your-memory.
+
+## Third-party
+
+- [reolink-aio](https://github.com/starkillerOG/reolink_aio) (MIT) for Reolink cameras over port 9000; it pulls in
+  aiortsp (LGPL-3.0, used unmodified as a library).
+- MCP Python SDK (MIT).
 
 ## License
 
