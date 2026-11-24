@@ -217,7 +217,10 @@ class Bridge:
             raise ValueError("refused: snapshot URL must be a loopback/LAN address")
         url, auth, secret_vals = self._snapshot_request(src)
         own = self.client is None
-        http = self.client or httpx.AsyncClient(timeout=10, follow_redirects=False)
+        # Cameras serve HTTPS with their own self-signed certificate. The URL is already confined to
+        # loopback/LAN, so accept it: encryption on the LAN is still better than plain HTTP.
+        http = self.client or httpx.AsyncClient(timeout=10, follow_redirects=False,
+                                                verify=not url.startswith("https://"))
         try:
             r = await http.get(url, auth=auth)
             ctype = r.headers.get("content-type", "")
