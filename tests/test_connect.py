@@ -72,7 +72,7 @@ def test_installer_adds_entry_to_new_or_existing_config(tmp_path, with_hermes):
     backups = list(cfg.parent.glob("config.yaml.bak-homebase-*"))
     assert len(backups) == 1 and backups[0].read_text() == existing
     if with_hermes:
-        assert "merged with python3" in r.stdout
+        assert "(merged with python" in r.stdout
         assert "hermes mcp test homebase" in r.stdout and "Connected" in r.stdout
 
 
@@ -91,3 +91,20 @@ def test_installer_reports_a_failed_connection(tmp_path):
     r, cfg = run_script(tmp_path, "", with_hermes=True, hermes_ok=False)
     assert r.returncode == 1 and "couldn't connect" in r.stdout
     assert entry(cfg)[1]["url"] == URL  # the entry is still written; only the test failed
+
+
+def test_installer_finds_hermes_outside_the_ssh_path(tmp_path):
+    """A non-interactive ssh session lacks ~/.local/bin; the installer must still find Hermes there."""
+    home = tmp_path / "home"
+    (home / ".hermes").mkdir(parents=True)
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    h = local_bin / "hermes"
+    h.write_text("#!/bin/sh\necho hermes \"$@\"\nexit 0\n")
+    h.chmod(0o755)
+    script = tmp_path / "connect.sh"
+    script.write_text(hermes_script(URL, TOKEN))
+    r = subprocess.run(["/bin/sh", str(script)], env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert "hermes mcp test homebase" in r.stdout and "Connected" in r.stdout

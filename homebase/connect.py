@@ -75,6 +75,17 @@ BAK="$CFG.bak-homebase-$(date +%Y%m%d%H%M%S)"
 cp "$CFG" "$BAK"
 TMP="$CFG.tmp-homebase"
 
+# A one-off `ssh host "cmd"` doesn't load the login shell's PATH, so look where Hermes usually lives,
+# then ask the login shell itself.
+for d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.hermes/bin" "$HOME/.hermes/venv/bin" "$HOME/.cargo/bin" /usr/local/bin /opt/homebrew/bin; do
+  [ -d "$d" ] && PATH="$PATH:$d"
+done
+if ! command -v hermes >/dev/null 2>&1 && [ -n "${{SHELL:-}}" ]; then
+  HP="$("$SHELL" -lc 'command -v hermes' 2>/dev/null || true)"
+  [ -n "$HP" ] && PATH="$PATH:$(dirname "$HP")"
+fi
+export PATH
+
 # Find a Python that can read YAML (Hermes's own environment first) to merge without breaking the file.
 PY=""
 if command -v hermes >/dev/null 2>&1; then
@@ -85,21 +96,35 @@ fi
 
 if [ -n "$PY" ]; then
   NAME="$NAME" URL="$URL" TOKEN="$TOKEN" CFG="$CFG" TMP="$TMP" "$PY" - <<'PYEOF'
-import os, yaml
+import os, sys, yaml
 cfg, tmp = os.environ["CFG"], os.environ["TMP"]
-with open(cfg) as f:
-    data = yaml.safe_load(f) or {{}}
-if not isinstance(data, dict):
-    raise SystemExit("Hermes config isn't a YAML mapping; left untouched")
-servers = data.get("mcp_servers") or {{}}
-servers[os.environ["NAME"]] = {{"url": os.environ["URL"],
-                               "headers": {{"Authorization": "Bearer " + os.environ["TOKEN"]}}}}
-data["mcp_servers"] = servers
-with open(tmp, "w") as f:
-    yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False)
+entry = {{"url": os.environ["URL"], "headers": {{"Authorization": "Bearer " + os.environ["TOKEN"]}}}}
+try:  # ruamel.yaml keeps the file's comments and layout
+    from ruamel.yaml import YAML
+    y = YAML()
+    y.preserve_quotes = True
+    with open(cfg) as f:
+        data = y.load(f) or {{}}
+    if "mcp_servers" not in data or not data["mcp_servers"]:
+        data["mcp_servers"] = {{}}
+    data["mcp_servers"][os.environ["NAME"]] = entry
+    with open(tmp, "w") as f:
+        y.dump(data, f)
+    how = "kept comments"
+except ImportError:
+    with open(cfg) as f:
+        data = yaml.safe_load(f) or {{}}
+    if not isinstance(data, dict):
+        raise SystemExit("Hermes config isn't a YAML mapping; left untouched")
+    servers = data.get("mcp_servers") or {{}}
+    servers[os.environ["NAME"]] = entry
+    data["mcp_servers"] = servers
+    with open(tmp, "w") as f:
+        yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False)
+    how = "comments are in the backup"
 yaml.safe_load(open(tmp))  # must still parse
+print("(merged with " + sys.executable.rsplit("/", 1)[-1] + "; " + how + ")")
 PYEOF
-  echo "(merged with $PY; comments in the old file are kept in the backup)"
 else
   # No YAML library: line-based edit for the common 2-space layout.
   awk -v name="$NAME" -v url="$URL" -v tok="$TOKEN" '
