@@ -430,7 +430,7 @@ views.agents = async (main) => {
         const cfg = JSON.stringify(r.config, null, 2);
         $("#agentResult").innerHTML = `<div class="ok-notice" style="margin-top:14px">Access created. Copy the token now: it's shown only once.</div>
           <div class="field" style="margin-top:10px"><span>MCP config for the agent</span><pre id="cfg">${esc(cfg)}</pre><div class="row" style="margin-top:6px"><button class="btn sm" id="copyCfg">Copy config</button><button class="btn sm" id="copyCC">Copy Claude Code command</button></div></div>
-          <p class="faint small">Start the agent server with <code>python -m homebase serve --http</code>. For an agent on another machine, see docs/AGENTS.md.</p>`;
+          <p class="faint small">The agent server must be running: <code>python -m homebase serve --http --host 0.0.0.0</code>. Hermes: paste the URL and header into <code>~/.hermes/config.yaml</code> under <code>mcp_servers</code> (see docs/AGENTS.md).</p>`;
         $("#copyCfg").onclick = () => copy(cfg, "Config copied");
         $("#copyCC").onclick = () => copy(r.claude_code, "Command copied");
         $("#createAgent").disabled = true;

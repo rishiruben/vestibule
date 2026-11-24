@@ -56,6 +56,31 @@ Any MCP client that supports Streamable HTTP with a custom header works. Generic
 
 Claude Code: `claude mcp add --transport http homebase http://127.0.0.1:8765/mcp --header "Authorization: Bearer hb_..."`
 
+## Hermes (Nous Research Hermes Agent)
+
+Hermes supports HTTP MCP servers with custom headers
+([docs](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)).
+
+1. In the Homebase app: **Agents → Connect an agent**, name it "Hermes", and choose rooms, kinds and
+   detail. Copy the token. It's shown once.
+2. On this Mac, run the agent server so the home server can reach it:
+   `python -m homebase serve --http --host 0.0.0.0 --port 8765 --public-url http://<this Mac's IP>:8765`
+3. On the machine running Hermes, add to `~/.hermes/config.yaml`:
+   ```yaml
+   mcp_servers:
+     homebase:
+       url: "http://<this Mac's IP>:8765/mcp"
+       headers:
+         Authorization: "Bearer hb_..."
+   ```
+   Then check it with `hermes mcp test homebase`, and run `/reload-mcp` in a session (or start a new one).
+   Its tools appear as `mcp_homebase_who_is_home`, `mcp_homebase_ask_home`, and so on.
+4. **Notes:**
+   - The token sits in plain text in Hermes's config file, so keep that file private (`chmod 600`).
+   - The connection is plain HTTP on your home network. TLS is on the roadmap.
+   - If the Mac's IP changes, update the URL. A DHCP reservation in the router avoids that.
+   - If Hermes uses a proxy, add the Mac's IP to `NO_PROXY`.
+
 ## Tools
 
 | Tool | Needs | Returns |

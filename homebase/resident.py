@@ -42,6 +42,17 @@ MODULES = [
 ]
 
 
+def _lan_ip() -> str:
+    """This computer's address on the home network (no packets are sent)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("10.255.255.255", 1))
+            return sk.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
 def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
                     llm: Optional[LLMConfig] = None,
                     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> List[Route]:
@@ -187,8 +198,10 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             kinds=b.get("kinds") or ["presence"], detail=b.get("detail", "summary"),
             history_hours=None if hist in (None, "all") else float(hist),
             expires_at=clock() + timedelta(days=float(exp_days)) if exp_days else None)
-        host = request.url.hostname or "127.0.0.1"
-        mcp_url = f"http://{host}:8765/mcp"
+        # Agents usually run on another machine (Hermes on a home server), so give this computer's LAN
+        # address, not "localhost". Override with HOMEBASE_MCP_URL if the agent server runs elsewhere.
+        import os
+        mcp_url = os.environ.get("HOMEBASE_MCP_URL") or f"http://{_lan_ip()}:8765/mcp"
         return JSONResponse({"id": g.id, "token": token, "mcp_url": mcp_url,
                              "config": {"mcpServers": {"homebase": {"type": "http", "url": mcp_url,
                                                                     "headers": {"Authorization": f"Bearer {token}"}}}},
