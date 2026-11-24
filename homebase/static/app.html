@@ -460,10 +460,21 @@ views.cameras = async (main) => {
       <div class="row" style="margin-top:10px">
         <button class="btn sm" data-toggle="${esc(c.camera)}" data-on="${c.enabled ? 1 : 0}">${c.enabled ? "Turn off" : "Turn on"}</button>
         ${c.source === "browser" ? `<a class="btn sm primary" href="/cam" target="_blank" rel="noopener" style="text-decoration:none">Use this device as the camera</a>
-          <button class="btn sm" data-pair="${esc(c.camera)}">Pairing link for another device</button>` : ""}
+          <button class="btn sm" data-pair="${esc(c.camera)}">Pairing link for another device</button>`
+          : `<button class="btn sm" data-test="${esc(c.camera)}">Test connection</button>
+             ${c.password_set ? "" : `<span class="faint small">No password set: run <code>python -m homebase camera secret ${esc(c.camera)}</code></span>`}`}
       </div><div class="pair"></div></div>`).join("") || `<div class="card empty">No cameras yet.</div>`;
   document.querySelectorAll("[data-toggle]").forEach((b) => b.onclick = async () => {
     await api(`/api/cameras/${b.dataset.toggle}/${b.dataset.on === "1" ? "disable" : "enable"}`, { method: "POST" }); route();
+  });
+  document.querySelectorAll("[data-test]").forEach((b) => b.onclick = async () => {
+    const box = b.closest(".card").querySelector(".pair");
+    box.innerHTML = `<p class="muted small">Asking the camera for one frame…</p>`;
+    try {
+      const r = await api(`/api/cameras/${b.dataset.test}/test`, { method: "POST" });
+      box.innerHTML = r.ok ? `<div class="ok-notice" style="margin-top:10px">Connected: a ${esc(r.resolution || "")} frame in ${r.seconds}s. It was discarded, not shown or saved.</div>`
+                           : `<div class="notice" style="margin-top:10px">${esc(r.error)}</div>`;
+    } catch (e) { box.innerHTML = `<div class="notice" style="margin-top:10px">${esc(e.message)}</div>`; }
   });
   document.querySelectorAll("[data-pair]").forEach((b) => b.onclick = async () => {
     if (!confirm("Create a new pairing link? Any device paired before stops working.")) return;

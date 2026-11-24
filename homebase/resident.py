@@ -211,9 +211,12 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         now = clock()
         st = bridge.status()
         state = {s["camera_id"]: s for s in mem.now(None, now)}
+        from . import secrets as secrets_store
         for c in st["cameras"]:
             s = state.get(c["camera"], {})
             c["online"] = s.get("online", False)
+            src = mem.source(c["camera"])
+            c["password_set"] = bool(src and src.secret_env and secrets_store.has(src.secret_env))
             c["last_seen"] = local_when(s["updated"], tz, now) if s.get("updated") else None
         return JSONResponse(st)
 
@@ -241,6 +244,14 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         mem.set_enabled(cid, on)
         return JSONResponse({"camera": cid, "enabled": on})
 
+    async def test_camera(request: Request):
+        src = mem.source(request.path_params["camera_id"])
+        if src is None:
+            raise ValueError("unknown camera")
+        if src.source == "browser":
+            raise ValueError("phone/browser cameras push frames; there's nothing to test from here")
+        return JSONResponse(await bridge.test_camera(src))
+
     async def modules(request: Request):
         return JSONResponse({"modules": MODULES})
 
@@ -256,6 +267,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/agents/{agent_id}/revoke", revoke_agent, ("POST",)), R("/api/audit", audit),
         R("/api/cameras", cameras), R("/api/cameras", add_camera, ("POST",)),
         R("/api/cameras/{camera_id}/pair", pair_camera, ("POST",)),
+        R("/api/cameras/{camera_id}/test", test_camera, ("POST",)),
         R("/api/cameras/{camera_id}/enable", toggle_camera, ("POST",)),
         R("/api/cameras/{camera_id}/disable", toggle_camera, ("POST",)),
         R("/api/modules", modules),

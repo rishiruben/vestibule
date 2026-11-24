@@ -147,7 +147,7 @@ def test_snapshot_polling_local_only_and_secrets_redacted(setup, monkeypatch):
     src = m.set_source("living", "reolink", url="http://192.168.1.50/fail", secret_env="HOMEBASE_CAM_LIVING")
     asyncio.run(b.poll_once(src))
     err = b.stat("living").last_error
-    assert "500" in err and "s3cret-pw" not in err and "password=***" in err and "user=***" in err
+    assert err == "snapshot failed: the camera returned HTTP 500" and "s3cret-pw" not in err
     assert "s3cret-pw" not in str(b.status())
     src = m.set_source("living", "snapshot", url="http://cams.example.com/shot.jpg")
     assert "loopback/LAN" in asyncio.run(b.poll_once(src))["error"]
@@ -165,3 +165,32 @@ def test_camera_source_validation_and_ingest_tokens(setup):
     tok = m.issue_ingest_token("phone")
     assert m.check_ingest_token("phone", tok) and not m.check_ingest_token("living", tok)
     assert not m.check_ingest_token("phone", "cam_wrong") and tok not in str(m.db.execute("SELECT * FROM cameras").fetchall())
+
+
+def test_secrets_file_and_connection_test(setup, tmp_path, monkeypatch):
+    import os, stat
+    from homebase import secrets
+    m, _, b, _ = setup
+    monkeypatch.setenv("HOMEBASE_SECRETS", str(tmp_path / "s" / "secrets.json"))
+    monkeypatch.delenv("HOMEBASE_CAM_X_USER", raising=False)
+    monkeypatch.delenv("HOMEBASE_CAM_X_PASSWORD", raising=False)
+    p = secrets.put("HOMEBASE_CAM_X", "homebase", "pw-123")
+    assert stat.S_IMODE(os.stat(p).st_mode) == 0o600 and stat.S_IMODE(os.stat(p.parent).st_mode) == 0o700
+    assert secrets.get("HOMEBASE_CAM_X") == ("homebase", "pw-123") and secrets.has("HOMEBASE_CAM_X")
+    calls = []
+
+    def handler(req):
+        calls.append(str(req.url))
+        if "password=pw-123" not in str(req.url):
+            return httpx.Response(200, json=[{"cmd": "Snap", "code": 1, "error": {"detail": "login failed"}}])
+        return httpx.Response(200, content=jpeg(), headers={"content-type": "image/jpeg"})
+
+    b.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    src = m.set_source("living", "reolink", url="http://192.168.1.50", secret_env="HOMEBASE_CAM_X")
+    ok = asyncio.run(b.test_camera(src))
+    assert ok["ok"] and ok["resolution"] == "320x240" and ok["bytes"] > 0
+    secrets.put("HOMEBASE_CAM_X", "homebase", "wrong")
+    bad = asyncio.run(b.test_camera(src))
+    assert not bad["ok"] and "login failed" in bad["error"] and "check the username and password" in bad["error"]
+    assert "wrong" not in bad["error"]
+    assert b.stat("living").polled == 0  # a connection test never feeds the pipeline

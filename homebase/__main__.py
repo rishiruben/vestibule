@@ -48,6 +48,10 @@ def main(argv=None) -> int:
     cp.add_argument("id"); cp.add_argument("--base-url", default="http://localhost:8080")
     for verb in ("enable", "disable"):
         cam.add_parser(verb).add_argument("id")
+    cs = cam.add_parser("secret", help="enter a camera's username and password (hidden; stored in a private file)")
+    cs.add_argument("id")
+    ct = cam.add_parser("test", help="grab one frame to check the connection (reports size only)")
+    ct.add_argument("id")
 
     gr = sub.add_parser("grant").add_subparsers(dest="action", required=True)
     ga = gr.add_parser("add")
@@ -96,6 +100,34 @@ def main(argv=None) -> int:
                 return 2
             print("Open this link on the phone (it replaces any earlier pairing for this camera):")
             print(f"{a.base_url.rstrip('/')}/cam#cam={a.id}&token={token}")
+        elif a.action == "secret":
+            import getpass
+            from . import secrets as secrets_store
+            src = mem.source(a.id)
+            if src is None:
+                print(f"error: unknown camera {a.id}", file=sys.stderr)
+                return 2
+            name = src.secret_env or "HOMEBASE_CAM_" + "".join(ch if ch.isalnum() else "_" for ch in a.id.upper())
+            if not src.secret_env:
+                mem.set_source(a.id, src.source, url=src.url, secret_env=name, poll_s=src.poll_s, enabled=src.enabled)
+            user = input(f"Username for {a.id} (a view-only camera account): ").strip()
+            pwd = getpass.getpass("Password (hidden): ")
+            p = secrets_store.put(name, user, pwd)
+            print(f"Saved for {a.id} in {p} (only you can read it). Check it with: python -m homebase camera test {a.id}")
+        elif a.action == "test":
+            from .bridge import Bridge
+            from .ingest import Pipeline
+            src = mem.source(a.id)
+            if src is None or src.source == "browser":
+                print("error: test works for snapshot and Reolink cameras", file=sys.stderr)
+                return 2
+            r = asyncio.run(Bridge(Pipeline(mem)).test_camera(src))
+            if r["ok"]:
+                print(f"OK: got a {r.get('resolution', '?')} frame ({r['bytes'] // 1024} KB) in {r['seconds']} s. "
+                      "It was discarded, not shown or saved.")
+            else:
+                print(f"Failed after {r['seconds']} s: {r['error']}")
+                return 1
         elif a.action in ("enable", "disable"):
             mem.set_enabled(a.id, a.action == "enable"); print(f"camera {a.id} {a.action}d")
         else:

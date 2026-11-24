@@ -37,6 +37,7 @@ from .ingest import FrameOutcome, Pipeline
 from .memory import CameraSource
 from .privacy import PrivacyError, is_local_url
 from .scene import Scene
+from . import secrets as secrets_store
 
 THUMB = (64, 48)
 
@@ -202,8 +203,7 @@ class Bridge:
     # ---------------------------------------------------------------- polling
 
     def _snapshot_request(self, src: CameraSource) -> tuple[str, Optional[tuple], List[str]]:
-        user = os.environ.get(f"{src.secret_env}_USER", "") if src.secret_env else ""
-        pwd = os.environ.get(f"{src.secret_env}_PASSWORD", "") if src.secret_env else ""
+        user, pwd = secrets_store.get(src.secret_env)
         if src.source == "reolink":
             # Reolink HTTP API snapshot. Use a view-only camera account.
             base = src.url.rstrip("/")
@@ -211,28 +211,66 @@ class Bridge:
             return f"{base}/cgi-bin/api.cgi?{q}", None, [user, pwd]
         return src.url, ((user, pwd) if user else None), [user, pwd]
 
-    async def poll_once(self, src: CameraSource) -> Dict[str, object]:
-        st = self.stat(src.camera_id)
+    async def fetch_snapshot(self, src: CameraSource) -> bytes:
+        """One JPEG from a snapshot/Reolink camera. Raises with a redacted, human message."""
         if not is_local_url(src.url):
-            st.errors += 1
-            st.last_error = "refused: snapshot URL must be a loopback/LAN address"
-            return {"error": st.last_error}
+            raise ValueError("refused: snapshot URL must be a loopback/LAN address")
         url, auth, secret_vals = self._snapshot_request(src)
         own = self.client is None
         http = self.client or httpx.AsyncClient(timeout=10, follow_redirects=False)
         try:
             r = await http.get(url, auth=auth)
-            r.raise_for_status()
-            if not r.headers.get("content-type", "").startswith("image/"):
-                raise ValueError(f"not an image ({r.headers.get('content-type', '?')})")
-            return self.submit(src.camera_id, r.content)
+            ctype = r.headers.get("content-type", "")
+            if r.status_code == 401:
+                raise ValueError("the camera refused the username or password (HTTP 401)")
+            if r.status_code >= 400:  # no URL in the message: it would carry the credentials
+                raise ValueError(f"the camera returned HTTP {r.status_code}")
+            if not ctype.startswith("image/"):
+                detail = ""
+                try:  # Reolink answers JSON on errors, e.g. [{"error": {"detail": "login failed"}}]
+                    body = r.json()
+                    item = body[0] if isinstance(body, list) and body else body
+                    detail = (item.get("error") or {}).get("detail", "") if isinstance(item, dict) else ""
+                except Exception:  # noqa: BLE001
+                    pass
+                raise ValueError(f"the camera answered, but not with an image ({detail or ctype or 'unknown'})"
+                                 + (": check the username and password" if "login" in detail.lower() else ""))
+            return r.content
+        except ValueError as exc:
+            raise ValueError(redact(str(exc), secret_vals)[:200]) from None
         except Exception as exc:  # noqa: BLE001
-            st.errors += 1
-            st.last_error = redact(f"snapshot failed: {exc}", secret_vals)[:200]
-            return {"error": st.last_error}
+            reason = {"ConnectTimeout": "no answer (timed out)", "ConnectError": "connection refused or no route",
+                      "ReadTimeout": "it stopped answering (timed out)"}.get(exc.__class__.__name__, exc.__class__.__name__)
+            raise ValueError(f"couldn't reach the camera: {reason}") from None
         finally:
             if own:
                 await http.aclose()
+
+    async def test_camera(self, src: CameraSource) -> Dict[str, object]:
+        """Grab one frame to check the connection. Reports size and timing only; the image is
+        discarded immediately and never shown or stored."""
+        t0 = time.monotonic()
+        try:
+            data = await self.fetch_snapshot(src)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "seconds": round(time.monotonic() - t0, 2)}
+        info: Dict[str, object] = {"ok": True, "bytes": len(data), "seconds": round(time.monotonic() - t0, 2)}
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                info["resolution"] = f"{im.width}x{im.height}"
+        except Exception:  # noqa: BLE001
+            info.update(ok=False, error="the camera sent something that isn't a readable image")
+        return info
+
+    async def poll_once(self, src: CameraSource) -> Dict[str, object]:
+        st = self.stat(src.camera_id)
+        try:
+            data = await self.fetch_snapshot(src)
+        except ValueError as exc:
+            st.errors += 1
+            st.last_error = f"snapshot failed: {exc}"[:200]
+            return {"error": st.last_error}
+        return self.submit(src.camera_id, data)
 
     async def _poller(self, camera_id: str) -> None:
         while True:
