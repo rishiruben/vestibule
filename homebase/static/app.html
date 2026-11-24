@@ -232,7 +232,8 @@ function roomHTML(r) {
       <div class="chips">${r.activities.map((a) => `<span class="chip">${esc(a)}</span>`).join("")}
       ${r.pets.map((p) => `<span class="chip info">${esc(p.kind)}${p.doing ? " · " + esc(p.doing) : ""}</span>`).join("")}
       ${r.objects.map((o) => `<span class="chip">${esc(o.name)}${o.where ? " · " + esc(o.where) : ""}</span>`).join("")}</div>`
-    : `<p class="muted small" style="margin:10px 0 0">${r.last_seen ? `Last heard from ${esc(r.last_seen)}. Its last view isn't treated as current.` : "No frames yet."}</p>`;
+    : `<p class="muted small" style="margin:10px 0 0">${r.last_seen ? `Last heard from ${esc(r.last_seen)}. Its last view isn't treated as current.` : "No frames yet."}
+       <a href="#cameras">Start it</a></p>`;
   return `<div class="card room"><div class="row between"><div><h3>${esc(r.room)}</h3><div class="faint small">${esc(r.camera)}</div></div>${status}</div>
     ${body}${r.private ? `<div class="faint small" style="margin-top:10px">Private room · never shared with agents</div>` : ""}</div>`;
 }
@@ -458,7 +459,8 @@ views.cameras = async (main) => {
       </table>
       <div class="row" style="margin-top:10px">
         <button class="btn sm" data-toggle="${esc(c.camera)}" data-on="${c.enabled ? 1 : 0}">${c.enabled ? "Turn off" : "Turn on"}</button>
-        ${c.source === "browser" ? `<button class="btn sm" data-pair="${esc(c.camera)}">Pairing link</button>` : ""}
+        ${c.source === "browser" ? `<a class="btn sm primary" href="/cam" target="_blank" rel="noopener" style="text-decoration:none">Use this device as the camera</a>
+          <button class="btn sm" data-pair="${esc(c.camera)}">Pairing link for another device</button>` : ""}
       </div><div class="pair"></div></div>`).join("") || `<div class="card empty">No cameras yet.</div>`;
   document.querySelectorAll("[data-toggle]").forEach((b) => b.onclick = async () => {
     await api(`/api/cameras/${b.dataset.toggle}/${b.dataset.on === "1" ? "disable" : "enable"}`, { method: "POST" }); route();
