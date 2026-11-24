@@ -112,6 +112,8 @@ class Bridge:
         self._order: List[str] = []
         self._tasks: List[asyncio.Task] = []
         self._reolink: Dict[str, object] = {}         # one logged-in session per Reolink camera
+        self._login_failed: Dict[str, tuple] = {}     # camera -> (monotonic time, credential fingerprint)
+        self.login_backoff_s = 600.0                   # don't hammer a camera with a wrong password
         # Injectable for tests: async (host, user, password, camera_id) -> bytes | None (None = privacy mode)
         self.reolink_snapshot = self._reolink_baichuan_snapshot
 
@@ -223,7 +225,14 @@ class Bridge:
         h = self._reolink.get(camera_id)
         if h is None:
             h = Host(host, user, pwd, bc_only=True, timeout=15)
-            await h.get_host_data()
+            try:
+                await h.get_host_data()
+            except BaseException:
+                try:
+                    await h.logout()   # close the half-open connection
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
             self._reolink[camera_id] = h
         try:
             return await h.get_snapshot(0, "main")
@@ -244,18 +253,32 @@ class Bridge:
             if not (user and pwd):
                 raise ValueError(f"no username/password yet: run python -m homebase camera secret {src.camera_id}")
             from urllib.parse import urlparse
+            import hashlib
             host = urlparse(src.url).hostname or ""
+            fp = hashlib.sha256(f"{user}\0{pwd}".encode()).hexdigest()
+            failed = self._login_failed.get(src.camera_id)
+            if failed and failed[1] == fp and time.monotonic() - failed[0] < self.login_backoff_s:
+                wait = int(self.login_backoff_s - (time.monotonic() - failed[0]))
+                raise ValueError(f"waiting {wait // 60 + 1} min before retrying after a failed login, so the camera "
+                                 "doesn't lock the account (entering a new password retries right away)")
+            fresh = src.camera_id not in self._reolink
             try:
                 img = await asyncio.wait_for(self.reolink_snapshot(host, user, pwd, src.camera_id), timeout=25)
             except asyncio.TimeoutError:
+                if fresh:  # Reolinks reject a wrong login by silently dropping the connection
+                    self._login_failed[src.camera_id] = (time.monotonic(), fp)
+                    raise ValueError("the camera didn't accept the login: usually a wrong username or password, "
+                                     "or the account isn't allowed to view") from None
                 raise ValueError("couldn't reach the camera: no answer on port 9000 (timed out)") from None
             except ValueError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 msg = redact(f"{exc.__class__.__name__}: {exc}", [user, pwd])
                 if "login" in msg.lower() or "credential" in msg.lower() or "password" in msg.lower():
+                    self._login_failed[src.camera_id] = (time.monotonic(), fp)
                     raise ValueError("the camera refused the username or password") from None
                 raise ValueError(f"the camera didn't give a snapshot ({msg[:120]})") from None
+            self._login_failed.pop(src.camera_id, None)
             if img is None:
                 raise PrivacyModeOn()
             return img

@@ -175,12 +175,34 @@ def test_reolink_over_port_9000_login_errors_and_privacy_mode(setup, monkeypatch
     state["mode"] = "login"
     bad = asyncio.run(b.test_camera(src))
     assert bad == {"ok": False, "error": "the camera refused the username or password", "seconds": bad["seconds"]}
+    # Same wrong password again: Homebase backs off instead of risking an account lockout.
+    n = len(state["calls"])
+    again = asyncio.run(b.test_camera(src))
+    assert "waiting" in again["error"] and len(state["calls"]) == n
+    monkeypatch.setenv("HOMEBASE_CAM_R_PASSWORD", "pw-new")        # a new password retries at once
     state["mode"] = "privacy"
     r = asyncio.run(b.poll_once(src))
     assert r["privacy_mode"] and b.stat("living").blocked == 1 and b.stat("living").last_error == ""
     assert "privacy mode" in asyncio.run(b.test_camera(src))["error"]
     monkeypatch.delenv("HOMEBASE_CAM_R_PASSWORD")
     assert "camera secret living" in asyncio.run(b.test_camera(src))["error"]
+
+
+def test_reolink_silent_login_rejection_is_explained(setup, monkeypatch):
+    m, _, b, _ = setup
+    monkeypatch.setenv("HOMEBASE_CAM_S_USER", "homebase")
+    monkeypatch.setenv("HOMEBASE_CAM_S_PASSWORD", "wrong")
+
+    async def hang(host, user, pwd, camera_id):
+        await asyncio.sleep(60)
+
+    b.reolink_snapshot = hang
+    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="HOMEBASE_CAM_S")
+    import homebase.bridge as bridge_mod
+    real_wait_for = asyncio.wait_for
+    monkeypatch.setattr(bridge_mod.asyncio, "wait_for", lambda aw, timeout: real_wait_for(aw, 0.05))
+    r = asyncio.run(b.test_camera(src))
+    assert "didn't accept the login" in r["error"] and "living" in b._login_failed
 
 
 def test_camera_source_validation_and_ingest_tokens(setup):
