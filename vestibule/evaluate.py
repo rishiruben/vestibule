@@ -88,3 +88,32 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "p50_s": pct(0.5),
         "p95_s": pct(0.95),
     }
+
+
+# ---------------------------------------------------------------- the home test set (checked frames)
+
+def is_night(data: bytes) -> bool:
+    """Infrared night vision is grayscale: almost no colour saturation anywhere in the frame."""
+    with Image.open(io.BytesIO(data)) as im:
+        sat = im.convert("RGB").convert("HSV").getchannel("S").resize((64, 36))
+        return sum(sat.getdata()) / (64 * 36) < 12
+
+
+def score_check(scene: Optional[Scene], category: str, said: str, truth: str) -> bool:
+    """Does this scene agree with the resident's answer for one checked frame?
+
+    truth == said: it was right, so the model should report it again.
+    truth != said: the model should report the real thing (if any) and not the wrong one.
+    """
+    if scene is None:
+        return False
+    from .changes import canon_name
+    if category == "pet":
+        seen = {p.kind for p in scene.pets}
+        found = lambda name: name in seen  # noqa: E731
+    else:
+        seen = {canon_name(o.name) for o in scene.objects}
+        found = lambda name: any(name == n or name in n or n in name for n in seen if n)  # noqa: E731
+    if truth and not found(truth):
+        return False
+    return truth == said or not found(said)

@@ -261,6 +261,7 @@ function openPanel(li, e, act, events) {
   const fix = e.fixable ? `
       <div class="small muted" style="margin-bottom:6px">Wrong? This fixes every “${esc(e.subject)}” from ${esc(e.camera)}, in the past and from now on.</div>
       <div class="row">
+        ${e.frame && e.checkable && act === "view" ? `<button class="btn sm primary" data-ok>Looks right</button>` : ""}
         ${isPet ? `<span class="small">It was really a</span>${["dog", "cat", "other"].filter((k) => k !== e.subject).map((k) => `<button class="btn sm" data-right="${k}">${k === "other" ? "different animal" : k}</button>`).join("")}`
                 : `<input type="text" id="rightName" placeholder="What it really was" style="width:200px"><button class="btn sm" data-right="">Save</button>`}
         <button class="btn sm danger" data-nothing>Nothing was there</button>
@@ -285,6 +286,49 @@ function openPanel(li, e, act, events) {
   panel.querySelector("[data-remove]").onclick = async () => {
     try { await api(`/api/events/${e.id}/remove`, { method: "POST" }); done("Entry removed"); } catch (err) { toast(err.message); }
   };
+  panel.querySelector("[data-ok]")?.addEventListener("click", async () => {
+    try { await api(`/api/events/${e.id}/confirm`, { method: "POST" }); toast("Thanks, marked as right"); close(); } catch (err) { toast(err.message); }
+  });
+}
+
+/* ------------------------------------------------------------------ checking frames, one at a time */
+function checksLine(c) {
+  if (!c || !c.checked) return "Nothing checked yet.";
+  const pct = Math.round((100 * c.right) / c.checked);
+  return `You've checked ${c.checked} frame${c.checked > 1 ? "s" : ""}: ${c.right} ${c.right === 1 ? "was" : "were"} right (${pct}%).`;
+}
+async function runReview(box) {
+  let q;
+  try { q = await api("/api/review"); } catch (err) { box.innerHTML = `<p class="notice">${esc(err.message)}</p>`; return; }
+  const items = q.items; let i = 0;
+  const show = (checks) => {
+    if (checks) $("#checksLine").textContent = checksLine(checks);
+    if (i >= items.length) { box.innerHTML = `<p class="ok-notice" style="margin:0">All caught up. New frames show up here as Vestibule notices changes.</p>`; return; }
+    const e = items[i]; const isPet = e.kind.startsWith("pet_");
+    box.innerHTML = `<img class="frame" alt="What the camera saw at ${esc(e.time)}" src="/api/frames/${e.frame}">
+      <p style="margin:8px 0 2px"><b>${esc(e.text)}</b></p>
+      <p class="small muted" style="margin:0 0 10px">${esc(e.camera)} · ${esc(e.when || e.time)} · ${items.length - i} to check</p>
+      <div class="row">
+        <button class="btn sm primary" data-ok>Right</button>
+        ${isPet ? ["dog", "cat", "other"].filter((k) => k !== e.subject).map((k) => `<button class="btn sm" data-right="${k}">It was ${k === "other" ? "a different animal" : "a " + k}</button>`).join("")
+                : `<input type="text" id="revName" placeholder="What it really was" style="width:170px"><button class="btn sm" data-right="">Save</button>`}
+        <button class="btn sm danger" data-nothing>Nothing there</button>
+        <button class="btn sm" data-skip>Skip</button></div>
+      <p class="faint small" style="margin:8px 0 0">A fix applies to every “${esc(e.subject)}” from ${esc(e.camera)}, like Fix on the timeline.</p>`;
+    const next = (c) => { i++; show(c); };
+    box.querySelector("[data-skip]").onclick = () => next();
+    box.querySelector("[data-ok]").onclick = async () => { try { const r = await api(`/api/events/${e.id}/confirm`, { method: "POST" }); next(r.checks); } catch (err) { toast(err.message); } };
+    box.querySelectorAll("[data-right]").forEach((b) => b.onclick = async () => {
+      const right = b.dataset.right || ($("#revName")?.value || "").trim();
+      if (!right) return toast("Type what it really was");
+      try { const r = await api(`/api/events/${e.id}/correct`, { method: "POST", body: { right } }); toast(`Fixed: ${r.wrong} → ${r.right}`); runReview(box); } catch (err) { toast(err.message); }
+    });
+    box.querySelector("[data-nothing]").onclick = async () => {
+      if (!confirm(`Remove every “${e.subject}” entry from ${e.camera} and ignore it there from now on?`)) return;
+      try { await api(`/api/events/${e.id}/correct`, { method: "POST", body: { nothing: true } }); toast("Removed and ignored from now on"); runReview(box); } catch (err) { toast(err.message); }
+    };
+  };
+  show(q.checks);
 }
 
 function roomHTML(r) {
@@ -631,6 +675,11 @@ views.household = async (main) => {
     <p class="lead">Tell Vestibule what it's looking at. Your local model uses this to label things correctly. It stays on this computer and never goes to an agent.</p>
     <div class="bgrid">
       <div class="stack">
+        ${fr ? `<div class="card stack">
+          <div class="row between"><h2 style="margin:0">Check what it saw</h2><button class="btn sm" id="startReview">Start checking</button></div>
+          <p class="small muted" style="margin:0" id="checksLine">${esc(checksLine(h.checks))}</p>
+          <div id="review"><p class="faint small" style="margin:0">Go through saved frames one at a time and say whether the label was right. Fixes make labels better; every answer helps measure how accurate Vestibule is on your cameras.</p></div>
+        </div>` : ""}
         <div class="card stack">
           <h2 style="margin:0">Pets</h2>
           <div id="pets">${petRows()}</div>
@@ -662,6 +711,8 @@ views.household = async (main) => {
               <li>Never saved for private rooms, or when a house rule applied.</li></ul>
             <div class="row"><label class="field">Keep for<select id="frDays">${[1, 3, 7, 14, 30].map((d) => `<option value="${d}"${fr.retention_days === d ? " selected" : ""}>${d} day${d > 1 ? "s" : ""}</option>`).join("")}</select></label>
               <div class="small muted" style="align-self:end">${fr.saved} saved now</div></div>
+            <label class="row small" style="gap:8px;margin-top:10px;align-items:flex-start"><input type="checkbox" id="frKeep"${fr.keep_checked ? " checked" : ""} style="margin-top:3px">
+              <span>Keep frames I've checked as a private test set, so accuracy can be measured on my cameras. Still encrypted here, never shared. <span class="faint">(${fr.checked} kept)</span></span></label>
             <div class="row" style="margin-top:10px"><button class="btn sm danger" id="frDel">Delete all saved frames</button></div>`
             : `<p class="muted small">Not available in this setup.</p>`}
         </div>
@@ -695,6 +746,9 @@ views.household = async (main) => {
   document.querySelectorAll("[data-undo]").forEach((b) => b.onclick = async () => { await api(`/api/corrections/${b.dataset.undo}`, { method: "DELETE" }); toast("Fix no longer applied"); route(); });
   if (fr) {
     $("#frOn").onchange = async () => { await api("/api/frames/settings", { method: "PUT", body: { enabled: $("#frOn").checked } }); toast($("#frOn").checked ? "Saving frames" : "Not saving new frames"); };
+    $("#frKeep").onchange = async () => { await api("/api/frames/settings", { method: "PUT", body: { keep_checked: $("#frKeep").checked } });
+      toast($("#frKeep").checked ? "Checked frames will be kept" : "Checked frames expire like the rest"); };
+    $("#startReview").onclick = () => { $("#startReview").remove(); runReview($("#review")); };
     $("#frDays").onchange = async () => { await api("/api/frames/settings", { method: "PUT", body: { retention_days: Number($("#frDays").value) } }); toast("Retention updated"); route(); };
     $("#frDel").onclick = async () => { if (!confirm("Delete every saved frame? This can't be undone.")) return;
       const r = await api("/api/frames/delete-all", { method: "POST" }); toast(`Deleted ${r.deleted} frames`); route(); };

@@ -11,6 +11,11 @@ resident can check what the model saw and fix a wrong label. It is not a video r
   (private rooms included). If in doubt, no frame.
 - Only the resident app on this machine can open them. Agents can't: no MCP tool, grant or
   setting reaches this store.
+
+Checked frames: when the resident marks what a frame really showed ("Looks right", "it was the
+dog", "nothing was there"), that answer is stored as a label. If they turn on `keep_checked`, the
+checked frames are kept past the retention window as a private test set, so accuracy can be
+measured on this home's own cameras (scripts/eval_home.py). Turning it off lets them expire again.
 """
 from __future__ import annotations
 
@@ -19,7 +24,7 @@ import os
 import secrets as pysecrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -33,10 +38,15 @@ CREATE TABLE IF NOT EXISTS frames (
 );
 CREATE INDEX IF NOT EXISTS frames_ts ON frames(ts);
 CREATE TABLE IF NOT EXISTS frame_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS frame_labels (
+  observation_id INTEGER NOT NULL REFERENCES observations(id) ON DELETE CASCADE,
+  camera_id TEXT NOT NULL, category TEXT NOT NULL, said TEXT NOT NULL, truth TEXT NOT NULL,
+  created TEXT NOT NULL, PRIMARY KEY (observation_id, category, said)
+);
 """
 KEY_NAME = "VESTIBULE_FRAME_KEY"
 OLD_KEY_NAME = "HOMEBASE_FRAME_KEY"
-DEFAULTS = {"enabled": True, "retention_days": 3}
+DEFAULTS = {"enabled": True, "retention_days": 3, "keep_checked": False}
 MAX_RETENTION = 30
 
 
@@ -79,11 +89,15 @@ class FrameStore:
         for r in self.db.execute("SELECT key, value FROM frame_settings"):
             s[r["key"]] = json.loads(r["value"])
         s["saved"] = self.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+        s["checked"] = self.db.execute(f"SELECT COUNT(*) FROM frames WHERE {self._CHECKED}").fetchone()[0]
         return s
 
-    def set_settings(self, enabled: Optional[bool] = None, retention_days: Optional[int] = None) -> Dict[str, Any]:
+    def set_settings(self, enabled: Optional[bool] = None, retention_days: Optional[int] = None,
+                     keep_checked: Optional[bool] = None) -> Dict[str, Any]:
         if enabled is not None:
             self._set("enabled", bool(enabled))
+        if keep_checked is not None:
+            self._set("keep_checked", bool(keep_checked))
         if retention_days is not None:
             try:
                 days = int(retention_days)
@@ -126,7 +140,7 @@ class FrameStore:
 
     def load(self, observation_id: int) -> Optional[bytes]:
         r = self.db.execute("SELECT file, ts FROM frames WHERE observation_id=?", (observation_id,)).fetchone()
-        if r is None or r["ts"] < self._cutoff():
+        if r is None or (r["ts"] < self._cutoff() and not self._kept(observation_id)):
             return None  # past retention: treat as gone even if the hourly purge hasn't run yet
         try:
             return self.fernet.decrypt((self.dir / r["file"]).read_bytes())
@@ -138,8 +152,9 @@ class FrameStore:
         now = now or datetime.now(timezone.utc)
         self._purged_at = now
         cutoff = self._cutoff(now)
-        old = [r["file"] for r in self.db.execute("SELECT file FROM frames WHERE ts < ?", (cutoff,))]
-        self.db.execute("DELETE FROM frames WHERE ts < ?", (cutoff,))
+        spare = f" AND NOT ({self._CHECKED})" if self.settings()["keep_checked"] else ""
+        old = [r["file"] for r in self.db.execute(f"SELECT file FROM frames WHERE ts < ?{spare}", (cutoff,))]
+        self.db.execute(f"DELETE FROM frames WHERE ts < ?{spare}", (cutoff,))
         self.db.commit()
         keep = {r["file"] for r in self.db.execute("SELECT file FROM frames")}
         n = 0
@@ -162,6 +177,43 @@ class FrameStore:
             for p in self.dir.glob("*.hbf"):
                 p.unlink(missing_ok=True)
         return n
+
+    # ---------------------------------------------------------------- checked frames (labels)
+
+    _CHECKED = "observation_id IN (SELECT observation_id FROM frame_labels)"
+
+    def _kept(self, observation_id: int) -> bool:
+        return bool(self.settings()["keep_checked"]) and self.db.execute(
+            "SELECT 1 FROM frame_labels WHERE observation_id=?", (observation_id,)).fetchone() is not None
+
+    def label(self, observation_id: int, camera_id: str, category: str, said: str, truth: str,
+              now: Optional[datetime] = None) -> None:
+        """The resident's answer for what this frame really showed (truth "" = nothing was there)."""
+        self.db.execute("INSERT INTO frame_labels(observation_id, camera_id, category, said, truth, created) "
+                        "VALUES (?,?,?,?,?,?) ON CONFLICT(observation_id, category, said) DO UPDATE SET "
+                        "truth=excluded.truth, created=excluded.created",
+                        (observation_id, camera_id, category, said, truth, utc_iso(now or datetime.now(timezone.utc))))
+        self.db.commit()
+
+    def is_checked(self, observation_id: int, category: str) -> bool:
+        """Any answer for this frame and category (a fix renames the entry, so match the frame, not the label)."""
+        return self.db.execute("SELECT 1 FROM frame_labels WHERE observation_id=? AND category=?",
+                               (observation_id, category)).fetchone() is not None
+
+    def labels(self) -> List[Dict[str, Any]]:
+        """Checked frames whose picture is still here: the home test set."""
+        q = ("SELECT l.*, f.ts FROM frame_labels l JOIN frames f ON f.observation_id = l.observation_id "
+             "ORDER BY f.ts")
+        return [dict(r) for r in self.db.execute(q)]
+
+    def label_stats(self) -> Dict[str, Any]:
+        """How often what was logged matched what the resident says was there."""
+        out: Dict[str, Any] = {"checked": 0, "right": 0, "by_category": {}}
+        for r in self.db.execute("SELECT category, COUNT(*) n, SUM(said = truth) ok FROM frame_labels GROUP BY category"):
+            out["by_category"][r["category"]] = {"checked": r["n"], "right": r["ok"] or 0}
+            out["checked"] += r["n"]
+            out["right"] += r["ok"] or 0
+        return out
 
     def oldest(self) -> Optional[datetime]:
         r = self.db.execute("SELECT MIN(ts) FROM frames").fetchone()[0]

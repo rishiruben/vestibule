@@ -76,6 +76,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     household = pipe.household
     frames = getattr(pipe, "frames", None)
     fixable = {k for kinds in CATEGORIES.values() for k in kinds}
+    checkable = fixable - {"pet_left", "object_gone"}  # the thing is in the frame (not a frame of it missing)
 
     def local(fn):
         async def wrapped(request: Request):
@@ -90,7 +91,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     def ev(e: Dict[str, Any], now: datetime) -> Dict[str, Any]:
         return {"id": e["id"], "time": local_time(e["ts"], tz), "when": local_when(e["ts"], tz, now),
                 "room": e["room"], "camera": e["camera"], "kind": e["kind"], "text": e["text"],
-                "subject": e["subject"], "fixable": e["kind"] in fixable,
+                "subject": e["subject"], "fixable": e["kind"] in fixable, "checkable": e["kind"] in checkable,
                 "frame": e["observation_id"] if frames is not None and frames.has(e["observation_id"]) else None}
 
     # ------------------------------------------------------------------ home
@@ -197,7 +198,23 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
                 "cameras": [{"id": c.id, "name": c.name, "room": c.room,
                              "private": boundaries._camera_blocked(c.id, "share", None) is not None}
                             for c in mem.cameras()],
-                "frames": frames.settings() if frames is not None else None}
+                "frames": frames.settings() if frames is not None else None,
+                "checks": frames.label_stats() if frames is not None else None}
+
+    def category_of(kind: str) -> Optional[str]:
+        return next((c for c, kinds in CATEGORIES.items() if kind in kinds), None)
+
+    def event_row(event_id: int):
+        e = mem.db.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+        if e is None:
+            raise ValueError("that event no longer exists")
+        return e
+
+    def record_check(e, truth: str) -> None:
+        """Remember what the resident says this event's frame really showed (for the home test set)."""
+        cat = category_of(e["kind"])
+        if frames is not None and cat and e["kind"] in checkable and frames.has(e["observation_id"]):
+            frames.label(e["observation_id"], e["camera_id"], cat, e["subject"], truth, now=clock())
 
     async def get_household(request: Request):
         return JSONResponse(household_state())
@@ -213,8 +230,31 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     async def correct_event(request: Request):
         body = await request.json()
         right = None if body.get("nothing") else str(body.get("right") or "")
-        r = household.correct_event(int(request.path_params["event_id"]), right, pipeline=pipe, now=clock())
+        e = event_row(int(request.path_params["event_id"]))
+        r = household.correct_event(e["id"], right, pipeline=pipe, now=clock())
+        record_check(e, r["right"])
         return JSONResponse(r)
+
+    async def confirm_event(request: Request):
+        e = event_row(int(request.path_params["event_id"]))
+        if e["kind"] not in checkable:
+            raise ValueError("only entries where something appeared, moved or was doing something can be checked")
+        record_check(e, e["subject"])
+        return JSONResponse({"ok": True, "checks": frames.label_stats() if frames is not None else None})
+
+    async def review_queue(request: Request):
+        """Pet and object entries with a saved frame that the resident hasn't checked yet, newest first."""
+        if frames is None:
+            return JSONResponse({"items": [], "checks": None})
+        now = clock()
+        kinds = sorted(checkable)
+        rows = mem.db.execute(
+            f"SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id=e.camera_id "
+            f"JOIN frames f ON f.observation_id=e.observation_id WHERE e.kind IN ({','.join('?' * len(kinds))}) "
+            f"ORDER BY e.ts DESC LIMIT 500", kinds).fetchall()
+        items = [ev(dict(e), now) for e in rows
+                 if not frames.is_checked(e["observation_id"], category_of(e["kind"]))][:50]
+        return JSONResponse({"items": items, "checks": frames.label_stats()})
 
     async def remove_event(request: Request):
         cur = mem.db.execute("DELETE FROM events WHERE id=?", (int(request.path_params["event_id"]),))
@@ -232,7 +272,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         if frames is None:
             raise ValueError("saved frames aren't available in this setup")
         body = await request.json()
-        frames.set_settings(body.get("enabled"), body.get("retention_days"))
+        frames.set_settings(body.get("enabled"), body.get("retention_days"), body.get("keep_checked"))
         return JSONResponse(household_state())
 
     async def frames_delete_all(request: Request):
@@ -377,6 +417,8 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/corrections/{cid}", delete_correction, ("DELETE",)),
         R("/api/events/{event_id}/correct", correct_event, ("POST",)),
         R("/api/events/{event_id}/remove", remove_event, ("POST",)),
+        R("/api/events/{event_id}/confirm", confirm_event, ("POST",)),
+        R("/api/review", review_queue),
         R("/api/frames/settings", frame_settings, ("PUT",)),
         R("/api/frames/delete-all", frames_delete_all, ("POST",)),
         R("/api/frames/{obs_id}", frame_image),
