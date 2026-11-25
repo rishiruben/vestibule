@@ -123,7 +123,7 @@ well as the originals on people and pets.
 - **Recaps from small models get some times wrong.** The 8B model moved the dog's first appearance
   to 8:20 (the keys' time; it was 9:00). The 4B model put the dog's waiting at 11:30 (the
   package's time) and omitted the package arriving. Keyword grading missed both, so I added a
-  sentence-level grounding check (`grounding_issues` in [`ask.py`](../homebase/ask.py)): a time
+  sentence-level grounding check (`grounding_issues` in [`ask.py`](../vestibule/ask.py)): a time
   must match the facts its own sentence cites. It catches the 8B and 2B slips. Every model answer
   now carries those findings as `warnings`, so the app can show the cited timeline next to the
   narrative or fall back.
@@ -232,7 +232,7 @@ status/pause) and tracker regressions for all three bugs.
   (standing on/off), objects dropped by the model counted as gone too quickly, and a stopped
   camera still reporting "1 person".
 
-**Boundaries (the owner's protection 2)** — [`homebase/boundaries.py`](../homebase/boundaries.py):
+**Boundaries (the owner's protection 2)** — [`vestibule/boundaries.py`](../vestibule/boundaries.py):
 - **What they are:** house rules that apply to every agent on top of each agent's access.
   - Scopes: *never share* or *never record*.
   - Guarantees, labelled honestly: *guaranteed* (rooms, cameras, quiet hours, whether anyone is
@@ -246,7 +246,7 @@ status/pause) and tracker regressions for all three bugs.
 - **One over-withholding bug found in the demo and fixed:** a later, unrelated arrival inherited
   the children tag.
 
-**Resident app** — [`homebase/static/app.html`](../homebase/static/app.html), served only to this
+**Resident app** — [`vestibule/static/app.html`](../vestibule/static/app.html), served only to this
 machine:
 - **Five screens:**
   - *Home:* rooms live or offline, today's timeline, ask, recap.

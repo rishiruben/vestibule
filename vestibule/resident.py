@@ -1,6 +1,6 @@
-"""Resident API: what the Homebase app (served at /) uses. Only reachable from this machine.
+"""Resident API: what the Vestibule app (served at /) uses. Only reachable from this machine.
 
-The resident sees everything Homebase recorded. Agents see what their grant allows, minus the
+The resident sees everything Vestibule recorded. Agents see what their grant allows, minus the
 house rules. The preview endpoint shows the resident exactly what a given agent would get.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from .bridge import Bridge
 from .household import CATEGORIES, Household
 from .llm import LLMConfig
 from .memory import parse_iso
+from .names import env
 from .policy import DETAILS, KINDS, Grant, Policy
 
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -79,7 +80,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     def local(fn):
         async def wrapped(request: Request):
             if (request.client.host if request.client else "") not in LOCAL_CLIENTS or not local_host(request):
-                return JSONResponse({"error": "the Homebase app is only available on this machine"}, status_code=403)
+                return JSONResponse({"error": "the Vestibule app is only available on this machine"}, status_code=403)
             try:
                 return await fn(request)
             except ValueError as exc:
@@ -268,13 +269,13 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             history_hours=None if hist in (None, "all") else float(hist),
             expires_at=clock() + timedelta(days=float(exp_days)) if exp_days else None)
         # Agents usually run on another machine (Hermes on a home server), so give this computer's LAN
-        # address, not "localhost". Override with HOMEBASE_MCP_URL if the agent server runs elsewhere.
+        # address, not "localhost". Override with VESTIBULE_MCP_URL if the agent server runs elsewhere.
         import os
-        mcp_url = os.environ.get("HOMEBASE_MCP_URL") or f"http://{_lan_ip()}:8765/mcp"
+        mcp_url = env("MCP_URL") or f"http://{_lan_ip()}:8765/mcp"
         return JSONResponse({"id": g.id, "token": token, "mcp_url": mcp_url,
-                             "config": {"mcpServers": {"homebase": {"type": "http", "url": mcp_url,
+                             "config": {"mcpServers": {"vestibule": {"type": "http", "url": mcp_url,
                                                                     "headers": {"Authorization": f"Bearer {token}"}}}},
-                             "claude_code": f'claude mcp add --transport http homebase {mcp_url} '
+                             "claude_code": f'claude mcp add --transport http vestibule {mcp_url} '
                                             f'--header "Authorization: Bearer {token}"'})
 
     async def connect_hermes(request: Request):
@@ -287,7 +288,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             str(b.get("name", "")).strip() or "Hermes", cameras=b.get("cameras") or ["*"],
             kinds=b.get("kinds") or ["presence", "activities", "pets", "objects"],
             detail=b.get("detail", "full"), history_hours=None if hist in (None, "all") else float(hist))
-        base = (os.environ.get("HOMEBASE_MCP_URL") or f"http://{_lan_ip()}:8765/mcp").removesuffix("/mcp")
+        base = (env("MCP_URL") or f"http://{_lan_ip()}:8765/mcp").removesuffix("/mcp")
         code = ConnectCodes(mem).issue(g.name, token, f"{base}/mcp")
         fetch = f"curl -fsS {base}/connect/{code} | sh"
         login = str(b.get("server_login", "")).strip()

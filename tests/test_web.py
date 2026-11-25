@@ -3,11 +3,11 @@ import io
 from PIL import Image
 from starlette.testclient import TestClient
 
-from homebase.bridge import Bridge
-from homebase.ingest import FrameOutcome, Pipeline
-from homebase.memory import Memory
-from homebase.scene import normalize
-from homebase.web import build_app
+from vestibule.bridge import Bridge
+from vestibule.ingest import FrameOutcome, Pipeline
+from vestibule.memory import Memory
+from vestibule.scene import normalize
+from vestibule.web import build_app
 
 
 def jpeg(shade=120):
@@ -63,5 +63,5 @@ def test_status_and_pause_are_local_only_and_page_is_served():
     remote = TestClient(build_app(b, start_bridge=False), client=("192.168.1.77", 5000))
     assert remote.get("/api/status").status_code == 403 and remote.post("/api/pause").status_code == 403
     page = c.get("/cam")
-    assert page.status_code == 200 and "Homebase Camera" in page.text and "synthetic" in page.text
+    assert page.status_code == 200 and "Vestibule Camera" in page.text and "synthetic" in page.text
     assert page.headers["cache-control"] == "no-store"

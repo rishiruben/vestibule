@@ -1,14 +1,14 @@
 """One-command agent connection: the resident never sees, copies or pastes a token.
 
 Flow:
-1. In the app, the resident clicks "Connect Hermes" and picks the access. Homebase creates the grant
+1. In the app, the resident clicks "Connect Hermes" and picks the access. Vestibule creates the grant
    and a one-time code (single use, 10 minutes), stored in the shared database.
 2. The app shows ONE command to paste on the Mac, e.g.
      ssh me@10.0.0.86 "curl -fsS http://10.0.0.174:8765/connect/K7Q2M9XD | sh"
-3. On the agent's machine, that fetches a small script from the Homebase agent server. Fetching it
+3. On the agent's machine, that fetches a small script from the Vestibule agent server. Fetching it
    uses up the code, and the script carries the token. It backs up Hermes's config, adds (or
-   replaces) the `homebase` MCP entry, checks that the file still parses, locks it down, and runs
-   `hermes mcp test homebase`.
+   replaces) the `vestibule` MCP entry, checks that the file still parses, locks it down, and runs
+   `hermes mcp test vestibule`.
 """
 from __future__ import annotations
 
@@ -59,11 +59,11 @@ class ConnectCodes:
         return {"agent": r["agent"], "token": r["token"], "mcp_url": r["mcp_url"]}
 
 
-def hermes_script(mcp_url: str, token: str, server_name: str = "homebase") -> str:
-    """POSIX sh that adds Homebase to Hermes's ~/.hermes/config.yaml safely and tests it."""
+def hermes_script(mcp_url: str, token: str, server_name: str = "vestibule") -> str:
+    """POSIX sh that adds Vestibule to Hermes's ~/.hermes/config.yaml safely and tests it."""
     q = shlex.quote
     return f"""#!/bin/sh
-# Homebase -> Hermes connector. Generated once; the link that served it no longer works.
+# Vestibule -> Hermes connector. Generated once; the link that served it no longer works.
 set -eu
 CFG="${{HERMES_HOME:-$HOME/.hermes}}/config.yaml"
 NAME={q(server_name)}
@@ -71,9 +71,9 @@ URL={q(mcp_url)}
 TOKEN={q(token)}
 mkdir -p "$(dirname "$CFG")"
 [ -f "$CFG" ] || : > "$CFG"
-BAK="$CFG.bak-homebase-$(date +%Y%m%d%H%M%S)"
+BAK="$CFG.bak-vestibule-$(date +%Y%m%d%H%M%S)"
 cp "$CFG" "$BAK"
-TMP="$CFG.tmp-homebase"
+TMP="$CFG.tmp-vestibule"
 
 # A one-off `ssh host "cmd"` doesn't load the login shell's PATH, so look where Hermes usually lives,
 # then ask the login shell itself.
@@ -140,15 +140,15 @@ fi
 
 mv "$TMP" "$CFG"
 chmod 600 "$CFG"
-echo "Homebase added to Hermes: $CFG (backup: $BAK)"
+echo "Vestibule added to Hermes: $CFG (backup: $BAK)"
 if command -v hermes >/dev/null 2>&1; then
   if hermes mcp test "$NAME"; then
     echo "Connected. In Hermes, run /reload-mcp or start a new session, then ask: is anyone in the living room?"
   else
-    echo "Hermes couldn't connect yet. Is the Homebase agent server running on the Mac, and is port 8765 allowed?"
+    echo "Hermes couldn't connect yet. Is the Vestibule agent server running on the Mac, and is port 8765 allowed?"
     exit 1
   fi
 else
-  echo "Hermes CLI not found on PATH here; start a new Hermes session to load Homebase."
+  echo "Hermes CLI not found on PATH here; start a new Hermes session to load Vestibule."
 fi
 """

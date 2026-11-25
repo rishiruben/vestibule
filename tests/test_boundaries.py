@@ -5,15 +5,15 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-import homebase.ask as ask_mod
-import homebase.ingest as ingest_mod
-from homebase.agent_api import AgentAPI
-from homebase.boundaries import DEFAULT_PROFILE, Boundaries, Rule
-from homebase.ingest import Pipeline
-from homebase.llm import LLMReply
-from homebase.memory import Memory
-from homebase.policy import Policy
-from homebase.scene import normalize
+import vestibule.ask as ask_mod
+import vestibule.ingest as ingest_mod
+from vestibule.agent_api import AgentAPI
+from vestibule.boundaries import DEFAULT_PROFILE, Boundaries, Rule
+from vestibule.ingest import Pipeline
+from vestibule.llm import LLMReply
+from vestibule.memory import Memory
+from vestibule.policy import Policy
+from vestibule.scene import normalize
 
 TZ = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 23, 20, 0, tzinfo=TZ).astimezone(timezone.utc)

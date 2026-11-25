@@ -6,8 +6,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from homebase.privacy import PrivacyError, Provenance, check_frame_destination, is_local_url
-from homebase.vlm import VLMConfig, describe, prepare_image
+from vestibule.privacy import PrivacyError, Provenance, check_frame_destination, is_local_url
+from vestibule.vlm import VLMConfig, describe, prepare_image
 
 
 def _jpeg(w=1600, h=900, exif_gps=False) -> bytes:

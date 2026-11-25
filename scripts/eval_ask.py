@@ -21,11 +21,11 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from homebase.ask import ask, recap  # noqa: E402
-from homebase.ingest import Pipeline  # noqa: E402
-from homebase.llm import LLMConfig  # noqa: E402
-from homebase.memory import Memory  # noqa: E402
-from homebase.scene import normalize  # noqa: E402
+from vestibule.ask import ask, recap  # noqa: E402
+from vestibule.ingest import Pipeline  # noqa: E402
+from vestibule.llm import LLMConfig  # noqa: E402
+from vestibule.memory import Memory  # noqa: E402
+from vestibule.scene import normalize  # noqa: E402
 
 REWORD_LOC = {"kitchen counter": ["on the kitchen counter", "counter", "the counter by the sink"],
               "coffee table": ["on the coffee table", "coffee table in front of the sofa"],

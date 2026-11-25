@@ -1,13 +1,13 @@
 # Connecting an agent
 
-Homebase exposes the home to other agents (Hermes, Muse, Claude, any MCP client) through an MCP
+Vestibule exposes the home to other agents (Hermes, Muse, Claude, any MCP client) through an MCP
 server. Each agent gets its own **grant** and token. Only text crosses the boundary, and only the
 text that grant allows. Every call, allowed or denied, is written to the audit log.
 
 ## 1. Give the agent access
 
 ```bash
-python -m homebase grant add Hermes --cameras living,porch --kinds presence,activities,pets,objects --detail full --history 24
+python -m vestibule grant add Hermes --cameras living,porch --kinds presence,activities,pets,objects --detail full --history 24
 ```
 
 | Option | Values | Meaning |
@@ -21,13 +21,13 @@ python -m homebase grant add Hermes --cameras living,porch --kinds presence,acti
 | `--expires-days` | number | Optional expiry |
 
 The token (`hb_...`) is printed **once**; only its hash is stored. Revoke at any time with
-`python -m homebase grant revoke hermes`, which takes effect on the agent's next call. Review what each
-agent asked with `python -m homebase audit --agent hermes`.
+`python -m vestibule grant revoke hermes`, which takes effect on the agent's next call. Review what each
+agent asked with `python -m vestibule audit --agent hermes`.
 
 ## 2. Start the server
 
 ```bash
-python -m homebase serve --http --port 8765          # http://127.0.0.1:8765/mcp
+python -m vestibule serve --http --port 8765          # http://127.0.0.1:8765/mcp
 ```
 
 It listens on localhost by default. To reach it from another machine (for example Hermes on the home
@@ -35,7 +35,7 @@ server), use `--host <this machine's LAN IP>`, and put it behind TLS or keep it 
 The tokens are bearer tokens. For an agent on the same machine, stdio needs no network at all:
 
 ```bash
-HOMEBASE_AGENT_TOKEN=hb_... python -m homebase serve --stdio
+VESTIBULE_AGENT_TOKEN=hb_... python -m vestibule serve --stdio
 ```
 
 ## 3. Point the agent at it
@@ -45,7 +45,7 @@ Any MCP client that supports Streamable HTTP with a custom header works. Generic
 ```json
 {
   "mcpServers": {
-    "homebase": {
+    "vestibule": {
       "type": "http",
       "url": "http://127.0.0.1:8765/mcp",
       "headers": { "Authorization": "Bearer hb_..." }
@@ -54,27 +54,27 @@ Any MCP client that supports Streamable HTTP with a custom header works. Generic
 }
 ```
 
-Claude Code: `claude mcp add --transport http homebase http://127.0.0.1:8765/mcp --header "Authorization: Bearer hb_..."`
+Claude Code: `claude mcp add --transport http vestibule http://127.0.0.1:8765/mcp --header "Authorization: Bearer hb_..."`
 
 ## Hermes (Nous Research Hermes Agent)
 
 Hermes supports HTTP MCP servers with custom headers
 ([docs](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)).
 
-1. In the Homebase app: **Agents → Connect an agent**, name it "Hermes", and choose rooms, kinds and
+1. In the Vestibule app: **Agents → Connect an agent**, name it "Hermes", and choose rooms, kinds and
    detail. Copy the token. It's shown once.
 2. On this Mac, run the agent server so the home server can reach it:
-   `python -m homebase serve --http --host 0.0.0.0 --port 8765 --public-url http://<this Mac's IP>:8765`
+   `python -m vestibule serve --http --host 0.0.0.0 --port 8765 --public-url http://<this Mac's IP>:8765`
 3. On the machine running Hermes, add to `~/.hermes/config.yaml`:
    ```yaml
    mcp_servers:
-     homebase:
+     vestibule:
        url: "http://<this Mac's IP>:8765/mcp"
        headers:
          Authorization: "Bearer hb_..."
    ```
-   Then check it with `hermes mcp test homebase`, and run `/reload-mcp` in a session (or start a new one).
-   Its tools appear as `mcp_homebase_who_is_home`, `mcp_homebase_ask_home`, and so on.
+   Then check it with `hermes mcp test vestibule`, and run `/reload-mcp` in a session (or start a new one).
+   Its tools appear as `mcp_vestibule_who_is_home`, `mcp_vestibule_ask_home`, and so on.
 4. **Notes:**
    - The token sits in plain text in Hermes's config file, so keep that file private (`chmod 600`).
    - The connection is plain HTTP on your home network. TLS is on the roadmap.

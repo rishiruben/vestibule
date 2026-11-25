@@ -3,14 +3,14 @@ from zoneinfo import ZoneInfo
 
 from starlette.testclient import TestClient
 
-from homebase.boundaries import Boundaries
-from homebase.bridge import Bridge
-from homebase.ingest import Pipeline
-from homebase.llm import LLMConfig
-from homebase.memory import Memory
-from homebase.policy import Policy
-from homebase.scene import normalize
-from homebase.web import build_app
+from vestibule.boundaries import Boundaries
+from vestibule.bridge import Bridge
+from vestibule.ingest import Pipeline
+from vestibule.llm import LLMConfig
+from vestibule.memory import Memory
+from vestibule.policy import Policy
+from vestibule.scene import normalize
+from vestibule.web import build_app
 
 TZ = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 23, 20, 0, tzinfo=TZ).astimezone(timezone.utc)

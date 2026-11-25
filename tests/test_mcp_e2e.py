@@ -13,11 +13,11 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
-from homebase.ingest import Pipeline
-from homebase.mcp_server import build_server
-from homebase.memory import Memory
-from homebase.policy import Policy
-from homebase.scene import normalize
+from vestibule.ingest import Pipeline
+from vestibule.mcp_server import build_server
+from vestibule.memory import Memory
+from vestibule.policy import Policy
+from vestibule.scene import normalize
 
 
 def S(people=0, acts=(), pets=(), objects=()):
@@ -43,8 +43,8 @@ def server():
     cloud, cloud_token = pol.add_grant("Cloud assistant", kinds=["presence"], detail="aggregate")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
-    from homebase.agent_api import AgentAPI
-    from homebase.boundaries import Boundaries
+    from vestibule.agent_api import AgentAPI
+    from vestibule.boundaries import Boundaries
     api = AgentAPI(m, pol, boundaries=Boundaries(m, seed_defaults=False))
     app = build_server(m, pol, port=port, api=api).streamable_http_app()
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
@@ -122,15 +122,15 @@ def test_revocation_takes_effect_immediately_and_everything_is_audited(server):
 
 def test_stdio_mode_via_the_real_cli(tmp_path):
     import os, sys
-    from homebase.policy import Policy as P
+    from vestibule.policy import Policy as P
     db = tmp_path / "home.db"
     m = Memory(db); m.add_camera("living", "Living room cam", "living room")
     p = Pipeline(m); t0 = datetime.now(timezone.utc) - timedelta(seconds=60)
     for i in range(3):
         p.process_scene("living", S(1, ["reading"]), t0 + timedelta(seconds=10 * i))
     _, token = P(m).add_grant("Local agent", kinds=["presence", "activities"])
-    params = StdioServerParameters(command=sys.executable, args=["-m", "homebase", "serve", "--stdio"],
-                                   env={**os.environ, "HOMEBASE_DB": str(db), "HOMEBASE_AGENT_TOKEN": token},
+    params = StdioServerParameters(command=sys.executable, args=["-m", "vestibule", "serve", "--stdio"],
+                                   env={**os.environ, "VESTIBULE_DB": str(db), "VESTIBULE_AGENT_TOKEN": token},
                                    cwd=str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 
     async def go():
@@ -145,7 +145,7 @@ def test_stdio_mode_via_the_real_cli(tmp_path):
 
 
 def test_one_time_connect_link_over_http(server):
-    from homebase.connect import ConnectCodes
+    from vestibule.connect import ConnectCodes
     pol = server["pol"]
     g, token = pol.add_grant("Hermes", kinds=["presence"])
     base = server["url"].removesuffix("/mcp")

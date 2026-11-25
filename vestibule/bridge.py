@@ -1,4 +1,4 @@
-"""Camera bridge: gets frames into Homebase without a browser tab open, on modest hardware.
+"""Camera bridge: gets frames into Vestibule without a browser tab open, on modest hardware.
 
 Frames arrive two ways and take the same path:
 - polled: snapshot cameras (any URL that returns a JPEG: Reolink, IP Webcam, go2rtc, Frigate...)
@@ -88,7 +88,7 @@ Analyzer = Callable[[str, bytes, datetime], Awaitable[FrameOutcome]]
 
 
 class PrivacyModeOn(Exception):
-    """The camera's own privacy switch is on: it won't give a picture, and Homebase won't ask."""
+    """The camera's own privacy switch is on: it won't give a picture, and Vestibule won't ask."""
 
 
 class Bridge:
@@ -251,7 +251,7 @@ class Bridge:
         if src.source == "reolink":
             user, pwd = secrets_store.get(src.secret_env)
             if not (user and pwd):
-                raise ValueError(f"no username/password yet: run python -m homebase camera secret {src.camera_id}")
+                raise ValueError(f"no username/password yet: run python -m vestibule camera secret {src.camera_id}")
             from urllib.parse import urlparse
             import hashlib
             host = urlparse(src.url).hostname or ""

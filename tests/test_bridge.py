@@ -6,11 +6,11 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw
 
-from homebase.bridge import Bridge, frame_diff, redact, thumbnail
-from homebase.ingest import FrameOutcome, Pipeline
-from homebase.memory import Memory
-from homebase.privacy import PrivacyError
-from homebase.scene import normalize
+from vestibule.bridge import Bridge, frame_diff, redact, thumbnail
+from vestibule.ingest import FrameOutcome, Pipeline
+from vestibule.memory import Memory
+from vestibule.privacy import PrivacyError
+from vestibule.scene import normalize
 
 T0 = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
 
@@ -139,11 +139,11 @@ def test_snapshot_polling_local_only_and_secrets_redacted(setup, monkeypatch):
         return httpx.Response(200, content=jpeg(), headers={"content-type": "image/jpeg"})
 
     b.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setenv("HOMEBASE_CAM_PORCH_USER", "homebase")
-    monkeypatch.setenv("HOMEBASE_CAM_PORCH_PASSWORD", "s3cret-pw")
-    src = m.set_source("living", "snapshot", url="http://192.168.1.50/shot.jpg", secret_env="HOMEBASE_CAM_PORCH")
+    monkeypatch.setenv("VESTIBULE_CAM_PORCH_USER", "vestibule")
+    monkeypatch.setenv("VESTIBULE_CAM_PORCH_PASSWORD", "s3cret-pw")
+    src = m.set_source("living", "snapshot", url="http://192.168.1.50/shot.jpg", secret_env="VESTIBULE_CAM_PORCH")
     assert asyncio.run(b.poll_once(src))["queued"] and seen["auth"].startswith("Basic ")
-    src = m.set_source("living", "snapshot", url="http://192.168.1.50/fail", secret_env="HOMEBASE_CAM_PORCH")
+    src = m.set_source("living", "snapshot", url="http://192.168.1.50/fail", secret_env="VESTIBULE_CAM_PORCH")
     asyncio.run(b.poll_once(src))
     err = b.stat("living").last_error
     assert err == "snapshot failed: the camera returned HTTP 500" and "s3cret-pw" not in err
@@ -155,8 +155,8 @@ def test_snapshot_polling_local_only_and_secrets_redacted(setup, monkeypatch):
 
 def test_reolink_over_port_9000_login_errors_and_privacy_mode(setup, monkeypatch):
     m, _, b, _ = setup
-    monkeypatch.setenv("HOMEBASE_CAM_R_USER", "homebase")
-    monkeypatch.setenv("HOMEBASE_CAM_R_PASSWORD", "pw-9000")
+    monkeypatch.setenv("VESTIBULE_CAM_R_USER", "vestibule")
+    monkeypatch.setenv("VESTIBULE_CAM_R_PASSWORD", "pw-9000")
     state = {"mode": "ok", "calls": []}
 
     async def fake(host, user, pwd, camera_id):
@@ -168,37 +168,37 @@ def test_reolink_over_port_9000_login_errors_and_privacy_mode(setup, monkeypatch
         return jpeg()
 
     b.reolink_snapshot = fake
-    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="HOMEBASE_CAM_R")
+    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="VESTIBULE_CAM_R")
     ok = asyncio.run(b.test_camera(src))
-    assert ok["ok"] and ok["resolution"] == "320x240" and state["calls"][-1] == ("10.0.0.45", "homebase", "living")
+    assert ok["ok"] and ok["resolution"] == "320x240" and state["calls"][-1] == ("10.0.0.45", "vestibule", "living")
     assert asyncio.run(b.poll_once(src))["queued"]
     state["mode"] = "login"
     bad = asyncio.run(b.test_camera(src))
     assert bad == {"ok": False, "error": "the camera refused the username or password", "seconds": bad["seconds"]}
-    # Same wrong password again: Homebase backs off instead of risking an account lockout.
+    # Same wrong password again: Vestibule backs off instead of risking an account lockout.
     n = len(state["calls"])
     again = asyncio.run(b.test_camera(src))
     assert "waiting" in again["error"] and len(state["calls"]) == n
-    monkeypatch.setenv("HOMEBASE_CAM_R_PASSWORD", "pw-new")        # a new password retries at once
+    monkeypatch.setenv("VESTIBULE_CAM_R_PASSWORD", "pw-new")        # a new password retries at once
     state["mode"] = "privacy"
     r = asyncio.run(b.poll_once(src))
     assert r["privacy_mode"] and b.stat("living").blocked == 1 and b.stat("living").last_error == ""
     assert "privacy mode" in asyncio.run(b.test_camera(src))["error"]
-    monkeypatch.delenv("HOMEBASE_CAM_R_PASSWORD")
+    monkeypatch.delenv("VESTIBULE_CAM_R_PASSWORD")
     assert "camera secret living" in asyncio.run(b.test_camera(src))["error"]
 
 
 def test_reolink_silent_login_rejection_is_explained(setup, monkeypatch):
     m, _, b, _ = setup
-    monkeypatch.setenv("HOMEBASE_CAM_S_USER", "homebase")
-    monkeypatch.setenv("HOMEBASE_CAM_S_PASSWORD", "wrong")
+    monkeypatch.setenv("VESTIBULE_CAM_S_USER", "vestibule")
+    monkeypatch.setenv("VESTIBULE_CAM_S_PASSWORD", "wrong")
 
     async def hang(host, user, pwd, camera_id):
         await asyncio.sleep(60)
 
     b.reolink_snapshot = hang
-    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="HOMEBASE_CAM_S")
-    import homebase.bridge as bridge_mod
+    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="VESTIBULE_CAM_S")
+    import vestibule.bridge as bridge_mod
     real_wait_for = asyncio.wait_for
     monkeypatch.setattr(bridge_mod.asyncio, "wait_for", lambda aw, timeout: real_wait_for(aw, 0.05))
     r = asyncio.run(b.test_camera(src))
@@ -220,13 +220,13 @@ def test_camera_source_validation_and_ingest_tokens(setup):
 
 def test_secrets_file(tmp_path, monkeypatch):
     import os, stat
-    from homebase import secrets
-    monkeypatch.setenv("HOMEBASE_SECRETS", str(tmp_path / "s" / "secrets.json"))
-    monkeypatch.delenv("HOMEBASE_CAM_X_USER", raising=False)
-    monkeypatch.delenv("HOMEBASE_CAM_X_PASSWORD", raising=False)
-    p = secrets.put("HOMEBASE_CAM_X", "homebase", "pw-123")
+    from vestibule import secrets
+    monkeypatch.setenv("VESTIBULE_SECRETS", str(tmp_path / "s" / "secrets.json"))
+    monkeypatch.delenv("VESTIBULE_CAM_X_USER", raising=False)
+    monkeypatch.delenv("VESTIBULE_CAM_X_PASSWORD", raising=False)
+    p = secrets.put("VESTIBULE_CAM_X", "vestibule", "pw-123")
     assert stat.S_IMODE(os.stat(p).st_mode) == 0o600 and stat.S_IMODE(os.stat(p.parent).st_mode) == 0o700
-    assert secrets.get("HOMEBASE_CAM_X") == ("homebase", "pw-123") and secrets.has("HOMEBASE_CAM_X")
-    monkeypatch.setenv("HOMEBASE_CAM_X_USER", "env-user")   # environment wins over the file
-    monkeypatch.setenv("HOMEBASE_CAM_X_PASSWORD", "env-pw")
-    assert secrets.get("HOMEBASE_CAM_X") == ("env-user", "env-pw")
+    assert secrets.get("VESTIBULE_CAM_X") == ("vestibule", "pw-123") and secrets.has("VESTIBULE_CAM_X")
+    monkeypatch.setenv("VESTIBULE_CAM_X_USER", "env-user")   # environment wins over the file
+    monkeypatch.setenv("VESTIBULE_CAM_X_PASSWORD", "env-pw")
+    assert secrets.get("VESTIBULE_CAM_X") == ("env-user", "env-pw")

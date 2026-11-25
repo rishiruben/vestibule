@@ -4,13 +4,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-import homebase.ask as ask_mod
-from homebase.ask import ask, gather, object_query, parse_window, recap
-from homebase.ingest import Pipeline
-from homebase.llm import LLMConfig, LLMReply
-from homebase.memory import Memory
-from homebase.privacy import PrivacyError
-from homebase.scene import normalize
+import vestibule.ask as ask_mod
+from vestibule.ask import ask, gather, object_query, parse_window, recap
+from vestibule.ingest import Pipeline
+from vestibule.llm import LLMConfig, LLMReply
+from vestibule.memory import Memory
+from vestibule.privacy import PrivacyError
+from vestibule.scene import normalize
 
 TZ = ZoneInfo("America/Chicago")
 NOW = datetime(2026, 11, 20, 20, 0, tzinfo=TZ).astimezone(timezone.utc)  # 8 pm local
@@ -121,7 +121,7 @@ def test_recap_fallback_has_exact_totals(mem, monkeypatch):
 
 
 def test_unsupported_times_flags_shifted_times():
-    from homebase.ask import Fact, unsupported_times
+    from vestibule.ask import Fact, unsupported_times
     facts = [Fact("E1", "today at 9:00 am, Living room cam: dog appeared"),
              Fact("E2", "today at 12:30 pm, Living room cam: dog went from sleeping to waiting")]
     assert unsupported_times("The dog appeared at 9 am and waited at 12:30 PM.", facts) == []
@@ -129,7 +129,7 @@ def test_unsupported_times_flags_shifted_times():
 
 
 def test_grounding_issues_catches_time_moved_to_another_event():
-    from homebase.ask import Fact, grounding_issues
+    from vestibule.ask import Fact, grounding_issues
     facts = [Fact("E13", "today at 8:20 am, Kitchen cam: keys no longer seen"),
              Fact("E14", "today at 9:00 am, Living room cam: dog appeared, sleeping")]
     assert grounding_issues("The dog appeared at 9 am [E14].", facts) == []

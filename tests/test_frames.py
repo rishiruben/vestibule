@@ -10,15 +10,15 @@ from cryptography.fernet import Fernet
 from PIL import Image
 from starlette.testclient import TestClient
 
-from homebase.boundaries import Boundaries
-from homebase.bridge import Bridge
-from homebase.frames import FrameStore
-from homebase.household import Household
-from homebase.ingest import Pipeline
-from homebase.memory import Memory
-from homebase.policy import Policy
-from homebase.scene import normalize
-from homebase.web import build_app
+from vestibule.boundaries import Boundaries
+from vestibule.bridge import Bridge
+from vestibule.frames import FrameStore
+from vestibule.household import Household
+from vestibule.ingest import Pipeline
+from vestibule.memory import Memory
+from vestibule.policy import Policy
+from vestibule.scene import normalize
+from vestibule.web import build_app
 
 TZ = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
@@ -91,14 +91,14 @@ def test_retention_disable_and_delete_all(tmp_path):
 
 
 def test_key_lives_in_the_secrets_file(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOMEBASE_SECRETS", str(tmp_path / "s" / "secrets.json"))
+    monkeypatch.setenv("VESTIBULE_SECRETS", str(tmp_path / "s" / "secrets.json"))
     m = Memory()
     m.add_camera("living", "Living", "living room")
     fs = FrameStore(m)
     o = obs(m)
     fs.save(o, "living", NOW, jpeg())
     assert (tmp_path / "s" / "frames").is_dir()
-    assert "HOMEBASE_FRAME_KEY" in (tmp_path / "s" / "secrets.json").read_text()
+    assert "VESTIBULE_FRAME_KEY" in (tmp_path / "s" / "secrets.json").read_text()
     assert FrameStore(m).load(o) == jpeg()  # a restart reads the same key
 
 
@@ -112,8 +112,8 @@ def pipeline(tmp_path):
 
 
 def run_frames(pipe, monkeypatch, cam, scenes, start=NOW):
-    from homebase import ingest
-    from homebase.vlm import SceneResult
+    from vestibule import ingest
+    from vestibule.vlm import SceneResult
     it = iter(scenes)
 
     async def fake(image, *, provenance, config, prompt):
@@ -177,6 +177,6 @@ def test_resident_api_serves_frames_locally_and_fixes_labels(tmp_path, monkeypat
 def test_agents_have_no_way_to_frames():
     """No MCP tool or agent API method touches the frame store."""
     import inspect
-    from homebase import agent_api, mcp_server
+    from vestibule import agent_api, mcp_server
     for mod in (agent_api, mcp_server):
         assert "frames" not in inspect.getsource(mod).replace("frames_", "")

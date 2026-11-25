@@ -1,3 +1,1 @@
-"""Homebase Gateway: home cameras -> local VLM -> indexed text, shared with agents on the resident's terms."""
-
-__version__ = "0.1.0"
+"""Homebase is now Vestibule. This shim keeps `python -m homebase ...` working for older setups."""

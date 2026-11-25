@@ -22,9 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from homebase.evaluate import degrade, score, summarize  # noqa: E402
-from homebase.privacy import Provenance  # noqa: E402
-from homebase.vlm import VLMConfig, describe  # noqa: E402
+from vestibule.evaluate import degrade, score, summarize  # noqa: E402
+from vestibule.privacy import Provenance  # noqa: E402
+from vestibule.vlm import VLMConfig, describe  # noqa: E402
 
 EVAL = ROOT / "eval"
 
@@ -82,7 +82,7 @@ def write_markdown(results: list, path: Path) -> None:
 
 def rescore(path: Path) -> int:
     """Re-apply the current normalizer and scorer to saved answers, without calling any model."""
-    from homebase.scene import normalize
+    from vestibule.scene import normalize
     labels = json.loads((EVAL / "labels.json").read_text())
     results = json.loads(path.read_text())
     for r in results:

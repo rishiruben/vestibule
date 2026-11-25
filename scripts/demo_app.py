@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Run the Homebase app on a synthetic demo home (no cameras, no real footage).
+"""Run the Vestibule app on a synthetic demo home (no cameras, no real footage).
 
 Replays the scripted day from eval/ask_day.json, shifted so it ends right now, adds a moment with
 a baby (so the children rule has something to hold back), connects two agents and makes a few
 requests so the audit log has entries. Then it serves the app.
 
-  .venv/bin/python scripts/demo_app.py [--port 8090] [--db /tmp/homebase-demo.db] [--model LFM3-VL-2B-GGUF]
+  .venv/bin/python scripts/demo_app.py [--port 8090] [--db /tmp/vestibule-demo.db] [--model LFM3-VL-2B-GGUF]
 """
 from __future__ import annotations
 
@@ -24,17 +24,17 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from eval_ask import noisy  # noqa: E402
-from homebase.agent_api import AgentAPI  # noqa: E402
-from homebase.boundaries import Boundaries  # noqa: E402
-from homebase.bridge import Bridge  # noqa: E402
-from homebase.ingest import Pipeline  # noqa: E402
-from homebase.llm import LLMConfig  # noqa: E402
-from homebase.memory import Memory  # noqa: E402
-from homebase.policy import Policy  # noqa: E402
-from homebase.scene import normalize  # noqa: E402
-from homebase.web import build_app  # noqa: E402
-from homebase.frames import FrameStore  # noqa: E402
-from homebase.household import Household  # noqa: E402
+from vestibule.agent_api import AgentAPI  # noqa: E402
+from vestibule.boundaries import Boundaries  # noqa: E402
+from vestibule.bridge import Bridge  # noqa: E402
+from vestibule.ingest import Pipeline  # noqa: E402
+from vestibule.llm import LLMConfig  # noqa: E402
+from vestibule.memory import Memory  # noqa: E402
+from vestibule.policy import Policy  # noqa: E402
+from vestibule.scene import normalize  # noqa: E402
+from vestibule.web import build_app  # noqa: E402
+from vestibule.frames import FrameStore  # noqa: E402
+from vestibule.household import Household  # noqa: E402
 
 DEMO_KEY = b"ZGVtby1rZXktbm90LXNlY3JldC0wMTIzNDU2Nzg5YWI="  # demo only: synthetic pictures
 
@@ -114,7 +114,7 @@ def build(db: Path) -> Memory:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8090)
-    ap.add_argument("--db", default=str(Path(os.environ.get("TMPDIR", "/tmp")) / "homebase-demo.db"))
+    ap.add_argument("--db", default=str(Path(os.environ.get("TMPDIR", "/tmp")) / "vestibule-demo.db"))
     ap.add_argument("--model", default="LFM3-VL-2B-GGUF")
     a = ap.parse_args()
     mem = build(Path(a.db))

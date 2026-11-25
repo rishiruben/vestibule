@@ -1,4 +1,4 @@
-"""Boundaries: the resident's house rules about what may never leave Homebase, or never be kept.
+"""Boundaries: the resident's house rules about what may never leave Vestibule, or never be kept.
 
 Protection 1 is that images become text locally. Protection 2 is this: rules that apply to every
 agent, on top of each agent's own access, and that no grant can override.

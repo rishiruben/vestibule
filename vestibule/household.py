@@ -1,10 +1,10 @@
-"""What the resident tells Homebase about the home, and the label fixes they make.
+"""What the resident tells Vestibule about the home, and the label fixes they make.
 
 A small model looking at a dark 640x360 frame can't tell a dog from a cat. The resident can. Two
 kinds of knowledge go in here, and both make labels better without changing what's private:
 
 - The household profile: which pets live here (or none), how many people, what each camera
-  usually shows, and what the resident wants Homebase to keep an eye on. It is used twice:
+  usually shows, and what the resident wants Vestibule to keep an eye on. It is used twice:
     1. as a few lines of context in the local model's prompt, and
     2. after the model answers: an animal kind that doesn't live here becomes the one that does
        (one kind of pet), or is dropped (no pets).

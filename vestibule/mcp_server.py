@@ -4,7 +4,7 @@ Two transports:
 - Streamable HTTP (remote or other-machine agents): each request carries
   `Authorization: Bearer <grant token>`. The token is checked against the grant store on every
   request *and* every tool call, so revoking a grant cuts the agent off immediately.
-- stdio (an agent on this machine): the token comes from HOMEBASE_AGENT_TOKEN when the process starts,
+- stdio (an agent on this machine): the token comes from VESTIBULE_AGENT_TOKEN when the process starts,
   and is re-checked on every call.
 
 Only text ever crosses this boundary, and only the text the agent's grant allows.
@@ -24,7 +24,7 @@ from .memory import Memory
 from .policy import Grant, Policy
 
 INSTRUCTIONS = (
-    "Homebase is a private gateway to what the cameras in one home have seen, turned into text "
+    "Vestibule is a private gateway to what the cameras in one home have seen, turned into text "
     "locally. You only receive what the resident shared with you; call what_can_i_see first to "
     "learn your rooms, kinds of facts, detail level and history window. Answers cite the home's "
     "own records. If a tool says something isn't shared, don't try to infer it another way."
@@ -45,7 +45,7 @@ class GrantTokenVerifier:
         if g.id not in self._seen:  # first connection since start: shows as "Connected" in the app
             self._seen.add(g.id)
             self.policy.log(g.id, "connected", {}, "allowed", "agent connected", 0)
-        return AccessToken(token=token, client_id=g.id, scopes=["homebase"])
+        return AccessToken(token=token, client_id=g.id, scopes=["vestibule"])
 
 
 def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
@@ -57,8 +57,8 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         url = (public_url or f"http://{host}:{port}").rstrip("/")
         kwargs = {"token_verifier": GrantTokenVerifier(policy),
                   "auth": AuthSettings(issuer_url=url, resource_server_url=f"{url}/mcp",
-                                       validate_token_resource=False, required_scopes=["homebase"])}
-    mcp = FastMCP("homebase", instructions=INSTRUCTIONS, host=host, port=port, **kwargs)
+                                       validate_token_resource=False, required_scopes=["vestibule"])}
+    mcp = FastMCP("vestibule", instructions=INSTRUCTIONS, host=host, port=port, **kwargs)
 
     def current() -> Optional[Grant]:
         if stdio_token is not None:
@@ -83,8 +83,8 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         got = codes.redeem(request.path_params["code"])
         if got is None:
             misses.append(now)
-            return PlainTextResponse("echo 'This Homebase link has expired or was already used. "
-                                     "Make a new one in Homebase: Agents, Connect Hermes.' >&2; exit 1\n",
+            return PlainTextResponse("echo 'This Vestibule link has expired or was already used. "
+                                     "Make a new one in Vestibule: Agents, Connect Hermes.' >&2; exit 1\n",
                                      status_code=404)
         return PlainTextResponse(hermes_script(got["mcp_url"], got["token"]), media_type="text/x-shellscript")
 

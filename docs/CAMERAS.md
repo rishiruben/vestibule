@@ -1,6 +1,6 @@
 # Connecting cameras
 
-Homebase takes frames two ways. Both go through the same bridge:
+Vestibule takes frames two ways. Both go through the same bridge:
 1. A **change gate:** when nothing moved, no model call is made.
 2. **Latest frame wins:** there's never a backlog on a slow model.
 3. The **local** vision model, then change tracking, then memory.
@@ -8,22 +8,22 @@ Homebase takes frames two ways. Both go through the same bridge:
 Frames are never written to disk.
 
 ```bash
-python -m homebase run --port 8080          # the bridge + ingest app; leave it running
-python -m homebase serve --http --port 8765 # (separately) the MCP server for your agents
+python -m vestibule run --port 8080          # the bridge + ingest app; leave it running
+python -m vestibule serve --http --port 8765 # (separately) the MCP server for your agents
 ```
 
-Both read the same database (`HOMEBASE_DB`, default `./homebase.db`).
+Both read the same database (`VESTIBULE_DB`, default `./vestibule.db`).
 
 ## A phone as a camera (browser, no app)
 
 1. Register it and get its pairing link:
    ```bash
-   python -m homebase camera add phone "Phone" gym
-   python -m homebase camera pair phone --base-url https://192.168.1.20:8080
+   python -m vestibule camera add phone "Phone" gym
+   python -m vestibule camera pair phone --base-url https://192.168.1.20:8080
    ```
 2. Phone browsers only allow the camera on HTTPS (or `localhost`). Either:
    - create a certificate with `bash scripts/make_cert.sh 192.168.1.20`, then run
-     `python -m homebase run --host 0.0.0.0 --tls-cert certs/cert.pem --tls-key certs/key.pem`,
+     `python -m vestibule run --host 0.0.0.0 --tls-cert certs/cert.pem --tls-key certs/key.pem`,
      and accept the certificate warning once on the phone; or
    - in Chrome on Android, open `chrome://flags`, find "Insecure origins treated as secure", and add
      `http://192.168.1.20:8080` (for testing only).
@@ -45,17 +45,17 @@ This covers IP Webcam on an old Android phone (`http://<phone-ip>:8080/shot.jpg`
 and Home Assistant's camera proxy:
 
 ```bash
-python -m homebase camera add porch "Porch" porch --source snapshot --url http://192.168.1.31:8080/shot.jpg --poll 15
+python -m vestibule camera add porch "Porch" porch --source snapshot --url http://192.168.1.31:8080/shot.jpg --poll 15
 ```
 
-If it needs a username and password, add `--secret-env HOMEBASE_CAM_PORCH` and set
-`HOMEBASE_CAM_PORCH_USER` / `HOMEBASE_CAM_PORCH_PASSWORD` in the environment (for example in a
+If it needs a username and password, add `--secret-env VESTIBULE_CAM_PORCH` and set
+`VESTIBULE_CAM_PORCH_USER` / `VESTIBULE_CAM_PORCH_PASSWORD` in the environment (for example in a
 `chmod 600` `.env`). Secrets are never stored in the database, and they're redacted from errors and
 status.
 
 ## Reolink cameras
 
-Homebase talks to Reolink cameras over **Reolink's own protocol on port 9000**, the one the Reolink
+Vestibule talks to Reolink cameras over **Reolink's own protocol on port 9000**, the one the Reolink
 app and Home Assistant use. It does this through [reolink-aio](https://github.com/starkillerOG/reolink_aio)
 (MIT). The camera's web access (HTTP/HTTPS) and RTSP can stay off; on newer firmware they often
 can't be turned on from the app at all.
@@ -65,12 +65,12 @@ can't be turned on from the app at all.
 2. Register the camera, then enter that user's name and password (hidden input, stored in a
    private file, never in the database):
    ```bash
-   python -m homebase camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --poll 30
-   python -m homebase camera secret living
-   python -m homebase camera test living      # one frame; reports size only, nothing is shown or saved
+   python -m vestibule camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --poll 30
+   python -m vestibule camera secret living
+   python -m vestibule camera test living      # one frame; reports size only, nothing is shown or saved
    ```
 
-**Privacy mode:** if the camera's privacy switch is on, it won't give a picture. Homebase counts that as
+**Privacy mode:** if the camera's privacy switch is on, it won't give a picture. Vestibule counts that as
 "blocked", not as an error, and doesn't index anything.
 
 **Pan sweeps:** a sweep or a lights-on change triggers one model call. The change tracker needs a change
@@ -85,4 +85,4 @@ to persist across frames, so a 10-second sweep doesn't index as a real change.
 - **Status.** Per-camera counters (polled, unchanged, described, dropped, errors, model p50/p95):
   `curl localhost:8080/api/status`. Only this machine can see them.
 - **Pause everything.** `curl -X POST localhost:8080/api/pause` (`/api/resume` to restart), or turn
-  off one camera with `python -m homebase camera disable <id>`.
+  off one camera with `python -m vestibule camera disable <id>`.

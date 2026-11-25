@@ -2,9 +2,10 @@
 
 Lookup order for a camera whose `secret_env` is NAME:
 1. environment variables NAME_USER / NAME_PASSWORD
-2. the private secrets file (HOMEBASE_SECRETS, default ~/.homebase/secrets.json, mode 600)
+2. the private secrets file (VESTIBULE_SECRETS, default ~/.vestibule/secrets.json, mode 600;
+   an existing ~/.homebase/secrets.json from before the rename is still used)
 
-The resident writes the file with `python -m homebase camera secret <camera>`, which prompts
+The resident writes the file with `python -m vestibule camera secret <camera>`, which prompts
 with hidden input, so nobody else (including a coding agent) ever sees the password.
 """
 from __future__ import annotations
@@ -14,9 +15,12 @@ import os
 from pathlib import Path
 from typing import Dict, Tuple
 
+from .names import env, home_dir
+
 
 def path() -> Path:
-    return Path(os.environ.get("HOMEBASE_SECRETS", Path.home() / ".homebase" / "secrets.json"))
+    override = env("SECRETS")
+    return Path(override) if override else home_dir() / "secrets.json"
 
 
 def _load() -> Dict[str, Dict[str, str]]:

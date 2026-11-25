@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from .llm import LLMConfig, chat
 from .memory import Memory, parse_iso
+from .names import env
 
 PET_WORDS = ("dog", "cat", "pet", "puppy", "kitten")
 NOW_WORDS = ("right now", "anyone home", "anybody home", "who is home", "who's home", "is anyone",
@@ -26,7 +27,7 @@ ROOM_ALIASES = {"lounge": "living room", "family room": "living room", "den": "l
 
 
 def home_tz() -> tzinfo:
-    name = os.environ.get("HOMEBASE_TZ")
+    name = env("TZ")
     if name:
         return ZoneInfo(name)
     return datetime.now().astimezone().tzinfo or timezone.utc

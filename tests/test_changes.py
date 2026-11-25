@@ -1,5 +1,5 @@
-from homebase.changes import Tracker, canon_activity, canon_location, canon_name, facts
-from homebase.scene import normalize
+from vestibule.changes import Tracker, canon_activity, canon_location, canon_name, facts
+from vestibule.scene import normalize
 
 
 def S(people=0, acts=(), pets=(), objects=(), food=()):
@@ -109,7 +109,7 @@ def test_facts_shape():
 
 
 def test_fixtures_never_become_facts_and_locations_keep_first_clause():
-    from homebase.changes import is_fixture
+    from vestibule.changes import is_fixture
     f = facts(S(objects=[("sofa", "living room"), ("dining chair", "table"), ("table lamp", "side table"),
                          ("keys", "coffee table"), ("TV remote", "sofa"), ("coffee mug", "desk")]))
     assert {x[1] for x in f if x[0] == "object"} == {"keys", "tv remote", "coffee mug"}

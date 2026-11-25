@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from homebase.connect import ConnectCodes, hermes_script
-from homebase.memory import Memory
+from vestibule.connect import ConnectCodes, hermes_script
+from vestibule.memory import Memory
 
 URL = "http://10.0.0.174:8765/mcp"
 TOKEN = "hb_test-token-123"
@@ -57,7 +57,7 @@ def run_script(tmp_path, config_text=None, with_hermes=False, hermes_ok=True):
 
 def entry(cfg):
     data = yaml.safe_load(cfg.read_text())
-    return data, data["mcp_servers"]["homebase"]
+    return data, data["mcp_servers"]["vestibule"]
 
 
 @pytest.mark.parametrize("with_hermes", [False, True], ids=["line-edit", "yaml-merge"])
@@ -69,16 +69,16 @@ def test_installer_adds_entry_to_new_or_existing_config(tmp_path, with_hermes):
     assert hb == {"url": URL, "headers": {"Authorization": f"Bearer {TOKEN}"}}
     assert data["mcp_servers"]["github"]["command"] == "npx" and data["model"] == "nous/qwen" and data["toolsets"] == ["web"]
     assert stat.S_IMODE(os.stat(cfg).st_mode) == 0o600
-    backups = list(cfg.parent.glob("config.yaml.bak-homebase-*"))
+    backups = list(cfg.parent.glob("config.yaml.bak-vestibule-*"))
     assert len(backups) == 1 and backups[0].read_text() == existing
     if with_hermes:
         assert "(merged with python" in r.stdout
-        assert "hermes mcp test homebase" in r.stdout and "Connected" in r.stdout
+        assert "hermes mcp test vestibule" in r.stdout and "Connected" in r.stdout
 
 
 @pytest.mark.parametrize("with_hermes", [False, True], ids=["line-edit", "yaml-merge"])
-def test_installer_replaces_an_old_homebase_entry_and_handles_empty_config(tmp_path, with_hermes):
-    old = 'mcp_servers:\n  homebase:\n    url: "http://old:8765/mcp"\n    headers:\n      Authorization: "Bearer hb_old"\n  other:\n    url: "http://x/mcp"\n'
+def test_installer_replaces_an_old_vestibule_entry_and_handles_empty_config(tmp_path, with_hermes):
+    old = 'mcp_servers:\n  vestibule:\n    url: "http://old:8765/mcp"\n    headers:\n      Authorization: "Bearer hb_old"\n  other:\n    url: "http://x/mcp"\n'
     r, cfg = run_script(tmp_path, old, with_hermes=with_hermes)
     assert r.returncode == 0, r.stderr
     data, hb = entry(cfg)
@@ -107,4 +107,4 @@ def test_installer_finds_hermes_outside_the_ssh_path(tmp_path):
     r = subprocess.run(["/bin/sh", str(script)], env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
-    assert "hermes mcp test homebase" in r.stdout and "Connected" in r.stdout
+    assert "hermes mcp test vestibule" in r.stdout and "Connected" in r.stdout

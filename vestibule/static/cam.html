@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Homebase Camera</title>
+<title>Vestibule Camera</title>
 <style>
   :root { --bg:#f6f5f2; --fg:#1d1d1b; --muted:#6b6a65; --card:#fff; --line:#e4e2dc; --accent:#2f6f4f; --warn:#a4501d; }
   @media (prefers-color-scheme: dark) { :root { --bg:#151514; --fg:#ecebe6; --muted:#9a9890; --card:#1f1f1d; --line:#30302d; --accent:#6fbf93; --warn:#e39a63; } }
@@ -25,11 +25,11 @@
 </head>
 <body>
 <main>
-  <h1>Homebase Camera</h1>
+  <h1>Vestibule Camera</h1>
   <p class="sub" id="who">Not paired yet.</p>
 
   <div class="card" id="pairCard">
-    <p>Open the pairing link from <code>python -m homebase camera pair &lt;camera&gt;</code> on this device.
+    <p>Open the pairing link from <code>python -m vestibule camera pair &lt;camera&gt;</code> on this device.
        The link carries this camera's token; it's stored only in this browser.</p>
   </div>
 
@@ -52,7 +52,7 @@
       <dt>Last description</dt><dd id="summary">–</dd>
     </dl>
   </div>
-  <p class="privacy">Frames go only to your Homebase server on your home network, where a local model turns
+  <p class="privacy">Frames go only to your Vestibule server on your home network, where a local model turns
     them into text. Frames are never stored. When nothing changes, no image is uploaded at all.</p>
 </main>
 <script>

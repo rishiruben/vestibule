@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / "eval" / "images"
-UA = {"User-Agent": "homebase-eval-builder/0.1 (open-source research script)"}
+UA = {"User-Agent": "vestibule-eval-builder/0.1 (open-source research script)"}
 ALLOWED = ("cc0", "public domain", "pdm", "cc by 2.0", "cc by 3.0", "cc by 4.0")
 
 

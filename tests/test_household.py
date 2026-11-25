@@ -4,10 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from homebase.household import Household
-from homebase.ingest import Pipeline
-from homebase.memory import Memory
-from homebase.scene import normalize
+from vestibule.household import Household
+from vestibule.ingest import Pipeline
+from vestibule.memory import Memory
+from vestibule.scene import normalize
 
 T0 = datetime(2026, 11, 24, 4, 50, tzinfo=timezone.utc)
 
@@ -126,8 +126,8 @@ def test_object_relabel_and_bad_requests():
 
 def test_household_context_reaches_the_local_model(monkeypatch):
     import asyncio
-    from homebase import ingest
-    from homebase.vlm import SceneResult
+    from vestibule import ingest
+    from vestibule.vlm import SceneResult
     seen = {}
 
     async def fake_describe(image, *, provenance, config, prompt):

@@ -1,11 +1,11 @@
 """Saved key frames: the picture behind an event, for the resident's eyes only.
 
-When something changes (the dog appeared, the keys moved), Homebase keeps that one frame so the
+When something changes (the dog appeared, the keys moved), Vestibule keeps that one frame so the
 resident can check what the model saw and fix a wrong label. It is not a video recorder:
 
 - One frame per change, the same downscaled, metadata-free JPEG the local model saw.
 - Encrypted on disk (Fernet: AES-128-CBC + HMAC). The key lives in the private secrets file
-  (~/.homebase/secrets.json, mode 600), not next to the frames or in the database.
+  (~/.vestibule/secrets.json, mode 600), not next to the frames or in the database.
 - Deleted after `retention_days` (default 3), or all at once from the app.
 - Never saved when a house rule touched the moment, or for a camera or room under a house rule
   (private rooms included). If in doubt, no frame.
@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS frames (
 CREATE INDEX IF NOT EXISTS frames_ts ON frames(ts);
 CREATE TABLE IF NOT EXISTS frame_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-KEY_NAME = "HOMEBASE_FRAME_KEY"
+KEY_NAME = "VESTIBULE_FRAME_KEY"
+OLD_KEY_NAME = "HOMEBASE_FRAME_KEY"
 DEFAULTS = {"enabled": True, "retention_days": 3}
 MAX_RETENTION = 30
 
@@ -45,6 +46,8 @@ def _default_dir() -> Path:
 
 def _load_or_make_key() -> bytes:
     _, key = secret_store.get(KEY_NAME)
+    if not key:
+        _, key = secret_store.get(OLD_KEY_NAME)  # saved before the rename
     if not key:
         key = Fernet.generate_key().decode()
         secret_store.put(KEY_NAME, "", key)

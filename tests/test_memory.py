@@ -3,11 +3,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from homebase.ingest import Pipeline
-from homebase.memory import Memory
-from homebase.privacy import PrivacyError
-from homebase.scene import normalize
-from homebase.vlm import VLMConfig
+from vestibule.ingest import Pipeline
+from vestibule.memory import Memory
+from vestibule.privacy import PrivacyError
+from vestibule.scene import normalize
+from vestibule.vlm import VLMConfig
 
 T0 = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
 

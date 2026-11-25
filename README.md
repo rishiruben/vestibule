@@ -1,8 +1,8 @@
-# Homebase Gateway
+# Vestibule
 
 **Your home's cameras, turned into text your agents can use, on your terms.**
 
-Homebase Gateway runs on hardware in your home. Local vision models watch your cameras and turn what
+Vestibule runs on hardware in your home. Local vision models watch your cameras and turn what
 they see into an indexed text timeline: who's home, where the keys are, what the dog is doing, how
 your workout went. Your other AI agents (Hermes, Muse, or any MCP client, even cloud-based ones) can
 then ask about your world in real time, but they only ever receive the **text you allow**. Pixels
@@ -22,8 +22,8 @@ python3 -m venv .venv && .venv/bin/pip install pydantic==2.11.7 httpx==0.27.2 pi
 With a real camera (needs [Lemonade](https://lemonade-server.ai/) running a vision model):
 
 ```bash
-.venv/bin/python -m homebase camera add laptop "MacBook camera" "living room"
-.venv/bin/python -m homebase run --vlm-model LFM3-VL-2B-GGUF   # app at http://localhost:8080
+.venv/bin/python -m vestibule camera add laptop "MacBook camera" "living room"
+.venv/bin/python -m vestibule run --vlm-model LFM3-VL-2B-GGUF   # app at http://localhost:8080
 ```
 
 Then pair the camera from **Cameras → Pairing link** and open the link on the device. More:

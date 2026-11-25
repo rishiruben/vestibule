@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Homebase</title>
+<title>Vestibule</title>
 <style>
 :root {
   --bg: #f5f4f0; --panel: #ffffff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #6a6963; --faint: #9a9890;
@@ -138,7 +138,7 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 <body>
 <div class="app">
   <nav class="side" aria-label="Sections">
-    <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div><span>Homebase</span></div>
+    <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div><span>Vestibule</span></div>
     <a class="tab" href="#home" data-tab="home">Home</a>
     <a class="tab" href="#household" data-tab="household">Household</a>
     <a class="tab" href="#boundaries" data-tab="boundaries">Boundaries</a>
@@ -166,7 +166,7 @@ const copy = async (text, what = "Copied") => { try { await navigator.clipboard.
 const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food" };
 const DETAIL_LABEL = { aggregate: "Yes/no only", summary: "Room by room", full: "Full, in plain language" };
 const DETAIL_HELP = { aggregate: "“Someone is home.” No rooms, times rounded to the hour.",
-                      summary: "Room-by-room facts with exact times. Worded by Homebase, no model.",
+                      summary: "Room-by-room facts with exact times. Worded by Vestibule, no model.",
                       full: "Everything above, plus answers and recaps written by your local model." };
 let refreshTimer = null;
 
@@ -206,12 +206,12 @@ views.home = async (main) => {
     e.preventDefault();
     const q = $("#q").value.trim(); if (!q) return;
     $("#answer").innerHTML = `<div class="answer muted">Thinking on this computer…</div>`;
-    try { const a = await api("/api/ask", { method: "POST", body: { question: q } }); $("#answer").innerHTML = answerHTML(a.answer, a.facts, a.citations, a.warnings, a.source === "model" ? a.model : "Homebase (no model)"); }
+    try { const a = await api("/api/ask", { method: "POST", body: { question: q } }); $("#answer").innerHTML = answerHTML(a.answer, a.facts, a.citations, a.warnings, a.source === "model" ? a.model : "Vestibule (no model)"); }
     catch (err) { $("#answer").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
   };
   $("#recapBtn").onclick = async () => {
     $("#recap").innerHTML = `<div class="answer muted" style="margin-top:10px">Writing on this computer…</div>`;
-    try { const r = await api("/api/recap"); $("#recap").innerHTML = `<div style="margin-top:10px">${answerHTML(r.answer, r.facts, r.citations, r.warnings, r.source === "model" ? r.model : "Homebase (no model)")}</div>`; }
+    try { const r = await api("/api/recap"); $("#recap").innerHTML = `<div style="margin-top:10px">${answerHTML(r.answer, r.facts, r.citations, r.warnings, r.source === "model" ? r.model : "Vestibule (no model)")}</div>`; }
     catch (err) { $("#recap").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
   };
   const draw = async () => {
@@ -228,7 +228,7 @@ views.home = async (main) => {
     $("#rooms").innerHTML = o.rooms.length ? o.rooms.map(roomHTML).join("") :
       `<div class="card empty">No cameras yet. <a href="#cameras">Add one</a>.</div>`;
     $("#setupNudge").innerHTML = o.household_set ? "" : `<div class="ok-notice row between" style="margin-bottom:14px">
-      <span>Tell Homebase about your home (pets, what each camera sees). It fixes labels like a dog being called a cat.</span>
+      <span>Tell Vestibule about your home (pets, what each camera sees). It fixes labels like a dog being called a cat.</span>
       <a class="btn sm" href="#household">Set up · 1 min</a></div>`;
     if (openEvent === null) drawTimeline(o.events);   // don't redraw under an open review panel
   };
@@ -318,7 +318,7 @@ views.boundaries = async (main) => {
     <p class="lead">Your house rules. They apply to every agent, and no agent's access can override them.</p>
     <div class="protections">
       <div class="card prot"><div class="n">1</div><div><strong>Pictures never leave this computer</strong><div class="muted small">Cameras are turned into text by a model running here. Agents, apps and cloud services never receive an image.</div></div></div>
-      <div class="card prot"><div class="n">2</div><div><strong>You decide what the text can say</strong><div class="muted small">Rules below withhold topics, rooms or times from every agent, or stop Homebase from keeping them at all.</div></div></div>
+      <div class="card prot"><div class="n">2</div><div><strong>You decide what the text can say</strong><div class="muted small">Rules below withhold topics, rooms or times from every agent, or stop Vestibule from keeping them at all.</div></div></div>
     </div>
     <div class="bgrid">
       <div class="stack">
@@ -353,7 +353,7 @@ views.boundaries = async (main) => {
       const save = async (patch) => { try { await api(`/api/boundaries/${r.id}`, { method: "PUT", body: { ...r, ...patch } }); toast("Saved"); await reload(); } catch (e) { toast(e.message); } };
       el.querySelector("input[type=checkbox]").onchange = (e) => save({ enabled: e.target.checked });
       el.querySelectorAll("[data-scope]").forEach((btn) => btn.onclick = () => {
-        if (btn.dataset.scope === "record" && !confirm("Never record: Homebase won't keep anything this rule matches, even for you. Continue?")) return;
+        if (btn.dataset.scope === "record" && !confirm("Never record: Vestibule won't keep anything this rule matches, even for you. Continue?")) return;
         save({ scope: btn.dataset.scope });
       });
       el.querySelector("[data-del]").onclick = async () => { if (!confirm(`Delete “${r.label}”?`)) return; await api(`/api/boundaries/${r.id}`, { method: "DELETE" }); toast("Deleted"); reload(); };
@@ -479,7 +479,7 @@ views.agents = async (main) => {
         $("#hResult").innerHTML = `
           <div class="field" style="margin-top:12px"><span>Paste this into Terminal on this Mac and press Return</span><pre id="hCmd">${esc(r.mac_command)}</pre>
           <div class="row" style="margin-top:6px"><button class="btn sm primary" id="hCopy">Copy command</button>
-          <span class="faint small">Works once, for ${r.expires_minutes} minutes. It logs in to that machine, adds Homebase to Hermes and tests it.</span></div></div>
+          <span class="faint small">Works once, for ${r.expires_minutes} minutes. It logs in to that machine, adds Vestibule to Hermes and tests it.</span></div></div>
           <p class="small" id="hStatus" style="margin-top:10px"><span class="chip warn">Waiting for Hermes…</span></p>
           <details class="small muted" style="margin-top:6px"><summary>Already on that machine?</summary><pre>${esc(r.server_command)}</pre></details>`;
         $("#hCopy").onclick = () => copy(r.mac_command, "Command copied: paste it into Terminal");
@@ -535,7 +535,7 @@ views.agents = async (main) => {
         const cfg = JSON.stringify(r.config, null, 2);
         $("#agentResult").innerHTML = `<div class="ok-notice" style="margin-top:14px">Access created. Copy the token now: it's shown only once.</div>
           <div class="field" style="margin-top:10px"><span>MCP config for the agent</span><pre id="cfg">${esc(cfg)}</pre><div class="row" style="margin-top:6px"><button class="btn sm" id="copyCfg">Copy config</button><button class="btn sm" id="copyCC">Copy Claude Code command</button></div></div>
-          <p class="faint small">The agent server must be running: <code>python -m homebase serve --http --host 0.0.0.0</code>. Hermes: paste the URL and header into <code>~/.hermes/config.yaml</code> under <code>mcp_servers</code> (see docs/AGENTS.md).</p>`;
+          <p class="faint small">The agent server must be running: <code>python -m vestibule serve --http --host 0.0.0.0</code>. Hermes: paste the URL and header into <code>~/.hermes/config.yaml</code> under <code>mcp_servers</code> (see docs/AGENTS.md).</p>`;
         $("#copyCfg").onclick = () => copy(cfg, "Config copied");
         $("#copyCC").onclick = () => copy(r.claude_code, "Command copied");
         $("#createAgent").disabled = true;
@@ -567,7 +567,7 @@ views.cameras = async (main) => {
         ${c.source === "browser" ? `<a class="btn sm primary" href="/cam" target="_blank" rel="noopener" style="text-decoration:none">Use this device as the camera</a>
           <button class="btn sm" data-pair="${esc(c.camera)}">Pairing link for another device</button>`
           : `<button class="btn sm" data-test="${esc(c.camera)}">Test connection</button>
-             ${c.password_set ? "" : `<span class="faint small">No password set: run <code>python -m homebase camera secret ${esc(c.camera)}</code></span>`}`}
+             ${c.password_set ? "" : `<span class="faint small">No password set: run <code>python -m vestibule camera secret ${esc(c.camera)}</code></span>`}`}
       </div><div class="pair"></div></div>`).join("") || `<div class="card empty">No cameras yet.</div>`;
   document.querySelectorAll("[data-toggle]").forEach((b) => b.onclick = async () => {
     await api(`/api/cameras/${b.dataset.toggle}/${b.dataset.on === "1" ? "disable" : "enable"}`, { method: "POST" }); route();
@@ -597,12 +597,12 @@ views.cameras = async (main) => {
       <label class="field">Type<select id="cSrc"><option value="browser">Phone or browser</option><option value="snapshot">Snapshot URL (IP Webcam, go2rtc…)</option><option value="reolink">Reolink</option></select></label></div>
       <div id="cExtra" class="grid g3 hidden" style="margin-top:10px">
         <label class="field">Address on your network<input type="text" id="cUrl" placeholder="http://192.168.1.50"></label>
-        <label class="field">Password variable (optional)<input type="text" id="cSecret" placeholder="HOMEBASE_CAM_KITCHEN"></label>
+        <label class="field">Password variable (optional)<input type="text" id="cSecret" placeholder="VESTIBULE_CAM_KITCHEN"></label>
         <label class="field">Check every (seconds)<input type="number" id="cPoll" value="30" min="2"></label></div>
       <p class="faint small" id="cHint">You'll get a pairing link to open on the device.</p>
       <div class="row"><button class="btn primary" id="cAdd">Add</button><button class="btn" id="cCancel">Cancel</button></div>`;
     $("#cSrc").onchange = () => { const b = $("#cSrc").value === "browser"; $("#cExtra").classList.toggle("hidden", b);
-      $("#cHint").textContent = b ? "You'll get a pairing link to open on the device." : "The address must be on your home network. Passwords live in environment variables, never in Homebase."; };
+      $("#cHint").textContent = b ? "You'll get a pairing link to open on the device." : "The address must be on your home network. Passwords live in environment variables, never in Vestibule."; };
     $("#cCancel").onclick = () => box.classList.add("hidden");
     $("#cAdd").onclick = async () => {
       const name = $("#cName").value.trim(); if (!name) return toast("Give it a name");
@@ -628,7 +628,7 @@ views.household = async (main) => {
   const fr = h.frames;
   main.innerHTML = `
     <h1>Household</h1>
-    <p class="lead">Tell Homebase what it's looking at. Your local model uses this to label things correctly. It stays on this computer and never goes to an agent.</p>
+    <p class="lead">Tell Vestibule what it's looking at. Your local model uses this to label things correctly. It stays on this computer and never goes to an agent.</p>
     <div class="bgrid">
       <div class="stack">
         <div class="card stack">
@@ -655,7 +655,7 @@ views.household = async (main) => {
         <div class="card">
           <div class="row between"><h2 style="margin:0">Saved frames</h2>
             ${fr ? `<label class="switch" title="Save frames"><input type="checkbox" id="frOn"${fr.enabled ? " checked" : ""}><span></span></label>` : ""}</div>
-          ${fr ? `<p class="small muted" style="margin:8px 0">When something changes, Homebase keeps that one frame so you can check it and fix wrong labels. Tap <b>View</b> on the Home timeline.</p>
+          ${fr ? `<p class="small muted" style="margin:8px 0">When something changes, Vestibule keeps that one frame so you can check it and fix wrong labels. Tap <b>View</b> on the Home timeline.</p>
             <ul class="small muted" style="margin:0 0 10px;padding-left:18px">
               <li>Encrypted on this computer. Only this app can open them.</li>
               <li>Never shared with agents. No grant or setting can change that.</li>
@@ -670,7 +670,7 @@ views.household = async (main) => {
           ${h.corrections.length ? `<table><tr><th>Camera</th><th>Fix</th><th></th></tr>${h.corrections.map((c) => `<tr><td>${esc(c.camera || c.camera_id)}</td>
               <td>${esc(c.wrong)} → ${c.right ? esc(c.right) : "<i>ignored</i>"}</td><td><button class="linkbtn" data-undo="${c.id}">Stop applying</button></td></tr>`).join("")}</table>
               <p class="faint small" style="margin:8px 0 0">Stopping a fix affects new frames only; past entries stay as fixed.</p>`
-            : `<p class="empty" style="padding:0">None yet. Use <b>Fix</b> on a timeline entry when Homebase gets something wrong.</p>`}
+            : `<p class="empty" style="padding:0">None yet. Use <b>Fix</b> on a timeline entry when Vestibule gets something wrong.</p>`}
         </div>
       </div>
     </div>`;
@@ -689,7 +689,7 @@ views.household = async (main) => {
       await api("/api/household", { method: "PUT", body: { pets, no_pets: $("#noPets").checked, cameras,
         people: $("#people").value === "" ? null : Number($("#people").value),
         watch: $("#watch").value.split("\n").map((x) => x.trim()).filter(Boolean) } });
-      toast("Saved. Homebase uses this from the next frame."); route();
+      toast("Saved. Vestibule uses this from the next frame."); route();
     } catch (e) { toast(e.message); }
   };
   document.querySelectorAll("[data-undo]").forEach((b) => b.onclick = async () => { await api(`/api/corrections/${b.dataset.undo}`, { method: "DELETE" }); toast("Fix no longer applied"); route(); });

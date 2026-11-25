@@ -73,7 +73,7 @@ SOURCES = ("browser", "snapshot", "reolink")
 
 @dataclass
 class CameraSource:
-    """How frames reach Homebase from one camera. Secrets are never stored: `secret_env` names
+    """How frames reach Vestibule from one camera. Secrets are never stored: `secret_env` names
     environment variables (<NAME>_USER / <NAME>_PASSWORD) that hold them."""
     camera_id: str
     source: str = "browser"      # browser: pushed by a phone/browser page · snapshot: poll a JPEG URL · reolink: Reolink HTTP API
@@ -115,7 +115,7 @@ class Memory:
         if source != "browser" and not url:
             raise ValueError(f"a {source} camera needs a url")
         if secret_env and not re.fullmatch(r"[A-Z][A-Z0-9_]*", secret_env):
-            raise ValueError("secret_env must be an environment variable name like HOMEBASE_CAM_LIVING")
+            raise ValueError("secret_env must be an environment variable name like VESTIBULE_CAM_LIVING")
         cur = self.db.execute("UPDATE cameras SET source=?, url=?, secret_env=?, poll_s=?, enabled=? WHERE id=?",
                               (source, url, secret_env, max(2.0, float(poll_s)), int(enabled), camera_id))
         if cur.rowcount == 0:

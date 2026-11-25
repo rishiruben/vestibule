@@ -1,7 +1,7 @@
 """Ingest app: where phones push frames, and where the resident checks the bridge.
 
 - GET  /cam                         phone/browser capture page (pair it with the link from
-                                    `python -m homebase camera pair <id>`)
+                                    `python -m vestibule camera pair <id>`)
 - POST /api/cameras/{id}/frame      one JPEG from that camera (header X-Camera-Token)
 - POST /api/cameras/{id}/same       "view unchanged" ping from the page (no image)
 - GET  /api/status                  bridge counters per camera            (this machine only)
@@ -79,7 +79,7 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
 
     async def app_page(request: Request):
         if not _local(request):
-            return Response("The Homebase app is only available on this machine.", status_code=403)
+            return Response("The Vestibule app is only available on this machine.", status_code=403)
         return FileResponse(STATIC / "app.html", headers={"Cache-Control": "no-store"})
 
     async def cam_page(request: Request):

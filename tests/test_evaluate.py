@@ -2,8 +2,8 @@ import io
 
 from PIL import Image
 
-from homebase.evaluate import degrade, score, summarize
-from homebase.scene import normalize
+from vestibule.evaluate import degrade, score, summarize
+from vestibule.scene import normalize
 
 LABEL = {"people": [1, 1], "pets": [], "rooms": ["kitchen"],
          "objects": [["pot", "pan"], ["spoon"]], "activity": ["cook", "stir"]}

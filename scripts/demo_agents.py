@@ -31,10 +31,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from eval_ask import build_memory  # noqa: E402
-from homebase.agent_api import AgentAPI  # noqa: E402
-from homebase.llm import LLMConfig  # noqa: E402
-from homebase.mcp_server import build_server  # noqa: E402
-from homebase.policy import Policy  # noqa: E402
+from vestibule.agent_api import AgentAPI  # noqa: E402
+from vestibule.llm import LLMConfig  # noqa: E402
+from vestibule.mcp_server import build_server  # noqa: E402
+from vestibule.policy import Policy  # noqa: E402
 
 SCRIPT = {
     "hermes": [("what_can_i_see", {}), ("who_is_home", {}), ("where_is", {"item": "keys"}),

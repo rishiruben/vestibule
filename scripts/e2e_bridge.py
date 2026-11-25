@@ -23,11 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from homebase.ask import home_tz, local_time  # noqa: E402
-from homebase.bridge import Bridge  # noqa: E402
-from homebase.ingest import Pipeline  # noqa: E402
-from homebase.memory import Memory  # noqa: E402
-from homebase.vlm import VLMConfig  # noqa: E402
+from vestibule.ask import home_tz, local_time  # noqa: E402
+from vestibule.bridge import Bridge  # noqa: E402
+from vestibule.ingest import Pipeline  # noqa: E402
+from vestibule.memory import Memory  # noqa: E402
+from vestibule.vlm import VLMConfig  # noqa: E402
 
 IMG = ROOT / "eval" / "images"
 SCRIPT = {  # (seconds from start, image) — the camera shows that image from then on
@@ -79,7 +79,7 @@ async def run(model: str, seconds: float) -> dict:
         await bridge.stop()
         srv.shutdown()
     tz = home_tz()
-    events = [{"t": round((e_ts := __import__('homebase.memory', fromlist=['parse_iso']).parse_iso(e["ts"]).timestamp())
+    events = [{"t": round((e_ts := __import__('vestibule.memory', fromlist=['parse_iso']).parse_iso(e["ts"]).timestamp())
                           - (time.time() - (time.monotonic() - t0)), 0),
                "camera": e["camera_id"], "event": e["text"]} for e in mem.events()]
     return {"model": model, "seconds": seconds, "status": bridge.status(), "events": events}

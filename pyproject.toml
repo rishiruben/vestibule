@@ -1,5 +1,5 @@
 [project]
-name = "homebase-gateway"
+name = "vestibule"
 version = "0.1.0"
 description = "Private on-device perception gateway: home cameras -> local VLM -> policy-filtered text for your agents."
 requires-python = ">=3.11"
@@ -16,7 +16,7 @@ dependencies = [
 dev = ["pytest==8.3.3"]
 
 [tool.setuptools]
-packages = ["homebase"]
+packages = ["vestibule"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

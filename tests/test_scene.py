@@ -1,4 +1,4 @@
-from homebase.scene import extract_json, normalize
+from vestibule.scene import extract_json, normalize
 
 
 def test_extract_json_handles_fences_and_chatter():
