@@ -230,3 +230,119 @@ def test_secrets_file(tmp_path, monkeypatch):
     monkeypatch.setenv("VESTIBULE_CAM_X_USER", "env-user")   # environment wins over the file
     monkeypatch.setenv("VESTIBULE_CAM_X_PASSWORD", "env-pw")
     assert secrets.get("VESTIBULE_CAM_X") == ("env-user", "env-pw")
+
+
+def test_adaptive_polling_burst_and_heartbeat_behavior():
+    now = [1000.0]
+    m = Memory()
+    m.add_camera("porch", "Porch cam", "porch")
+    src = m.set_source("porch", "snapshot", url="http://192.168.1.50/shot.jpg", poll_s=30.0)
+    pipe = Pipeline(m)
+    calls = []
+    b = Bridge(pipe, analyze=fake_analyzer(pipe, calls), burst_poll_s=3.0, burst_window_s=18.0,
+               heartbeat_s=300.0, monotonic=lambda: now[0])
+
+    assert b.next_poll_delay(src) == 30.0 and not b.is_bursting("porch")
+    r = b.submit("porch", jpeg(person=True), T0)
+    assert r["queued"] and r["bursting"]
+    assert b.is_bursting("porch") and b.stat("porch").bursts == 1
+    assert b.next_poll_delay(src) == 3.0
+    cam_status = next(x for x in b.status()["cameras"] if x["camera"] == "porch")
+    assert cam_status["bursting"] is True and cam_status["effective_poll_s"] == 3.0 and cam_status["bursts"] == 1
+
+    asyncio.run(b.process_next())
+    # Advance past burst window: returns to idle poll_s.
+    now[0] += 19.0
+    assert not b.is_bursting("porch") and b.next_poll_delay(src) == 30.0
+
+    # Heartbeat-only refresh (stale > 300s, diff == 0) queues a frame without triggering a burst.
+    now[0] += 305.0
+    hb = b.submit("porch", jpeg(person=True), T0 + timedelta(minutes=6))
+    assert hb["queued"] and not hb["bursting"]
+    assert not b.is_bursting("porch") and b.stat("porch").bursts == 1
+
+
+def test_adaptive_polling_floor_and_disabled_flag():
+    now = [1000.0]
+    m = Memory()
+    m.add_camera("porch", "Porch cam", "porch")
+    src = m.set_source("porch", "snapshot", url="http://192.168.1.50/shot.jpg", poll_s=2.0)
+    pipe = Pipeline(m)
+    b = Bridge(pipe, burst_poll_s=3.0, burst_window_s=15.0, monotonic=lambda: now[0])
+    b.trigger_burst("porch")
+    assert b.next_poll_delay(src) == 2.0  # never slows down a faster-configured camera
+
+    b_off = Bridge(pipe, burst_poll_s=3.0, burst_window_s=15.0, adaptive_polling=False, monotonic=lambda: now[0])
+    b_off.trigger_burst("porch")
+    assert not b_off.is_bursting("porch") and b_off.next_poll_delay(src) == 2.0 and b_off.stat("porch").bursts == 0
+
+
+def test_adaptive_polling_error_and_privacy_clear_burst(monkeypatch):
+    now = [1000.0]
+    m = Memory()
+    m.add_camera("porch", "Porch cam", "porch")
+    src = m.set_source("porch", "reolink", url="http://10.0.0.45", secret_env="VESTIBULE_CAM_B")
+    monkeypatch.setenv("VESTIBULE_CAM_B_USER", "vestibule")
+    monkeypatch.setenv("VESTIBULE_CAM_B_PASSWORD", "pw")
+    pipe = Pipeline(m)
+    b = Bridge(pipe, burst_poll_s=3.0, burst_window_s=18.0, monotonic=lambda: now[0])
+
+    mode = ["ok"]
+
+    async def fake_reolink(host, user, pwd, cid):
+        if mode[0] == "privacy":
+            return None
+        if mode[0] == "error":
+            raise RuntimeError("network hiccup")
+        return jpeg(person=True)
+
+    b.reolink_snapshot = fake_reolink
+    b.trigger_burst("porch")
+    assert b.next_poll_delay(src) == 3.0
+    mode[0] = "privacy"
+    asyncio.run(b.poll_once(src))
+    assert not b.is_bursting("porch") and b.next_poll_delay(src) == 30.0
+
+    b.trigger_burst("porch")
+    assert b.next_poll_delay(src) == 3.0
+    mode[0] = "error"
+    asyncio.run(b.poll_once(src))
+    assert not b.is_bursting("porch") and b.next_poll_delay(src) == 30.0
+
+
+def test_adaptive_poller_fast_confirmation_and_external_wakeup():
+    m = Memory()
+    m.add_camera("porch", "Porch cam", "porch")
+    m.set_source("porch", "snapshot", url="http://192.168.1.50/shot.jpg", poll_s=2.0)
+    pipe = Pipeline(m)
+    calls = []
+    frame_state = {"person": False, "polls": 0}
+
+    def handler(req):
+        frame_state["polls"] += 1
+        return httpx.Response(200, content=jpeg(person=frame_state["person"]), headers={"content-type": "image/jpeg"})
+
+    b = Bridge(pipe, analyze=fake_analyzer(pipe, calls), burst_poll_s=0.05, burst_window_s=0.35,
+               client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+    async def go():
+        b.start()
+        try:
+            # Let initial empty frame poll & process, then wait out the initial burst window.
+            await asyncio.sleep(0.45)
+            calls_before = len(calls)
+            polls_before = frame_state["polls"]
+
+            # Motion starts (person arrives) and external wakeup wakes the 2.0s sleeping poller immediately.
+            frame_state["person"] = True
+            b.trigger_burst("porch")
+            await asyncio.sleep(0.25)
+
+            # Burst polls confirm the arrival rapidly (~0.25s, well under 2.0s) with only 1 new VLM call.
+            assert frame_state["polls"] >= polls_before + 2
+            assert len(calls) == calls_before + 1
+            assert any(e["kind"] == "arrived" for e in m.events())
+        finally:
+            await b.stop()
+
+    asyncio.run(go())

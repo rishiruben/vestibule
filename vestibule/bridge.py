@@ -70,6 +70,7 @@ class CamStats:
     errors: int = 0
     blocked: int = 0         # stopped by a never-record house rule (no model call, nothing stored)
     events: int = 0
+    bursts: int = 0          # adaptive polling burst episodes triggered by motion
     last_error: str = ""
     last_frame: Optional[str] = None
     last_summary: str = ""
@@ -79,8 +80,8 @@ class CamStats:
         lat = sorted(self.latencies)
         pct = lambda p: round(lat[min(len(lat) - 1, int(p * len(lat)))], 1) if lat else None  # noqa: E731
         return {"polled": self.polled, "unchanged": self.unchanged, "sent": self.sent, "dropped": self.dropped,
-                "errors": self.errors, "blocked": self.blocked, "events": self.events, "last_error": self.last_error,
-                "last_frame": self.last_frame, "last_summary": self.last_summary,
+                "errors": self.errors, "blocked": self.blocked, "events": self.events, "bursts": self.bursts,
+                "last_error": self.last_error, "last_frame": self.last_frame, "last_summary": self.last_summary,
                 "vlm_p50_s": pct(0.5), "vlm_p95_s": pct(0.95)}
 
 
@@ -94,18 +95,27 @@ class PrivacyModeOn(Exception):
 class Bridge:
     def __init__(self, pipeline: Pipeline, *, analyze: Optional[Analyzer] = None,
                  gate_threshold: float = 6.0, heartbeat_s: float = 300.0,
+                 burst_poll_s: float = 3.0, burst_window_s: float = 18.0,
+                 adaptive_polling: bool = True,
+                 monotonic: Callable[[], float] = time.monotonic,
                  client: Optional[httpx.AsyncClient] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.pipeline = pipeline
         self.memory = pipeline.memory
         self.analyze: Analyzer = analyze or pipeline.process_frame
         self.gate_threshold, self.heartbeat_s = gate_threshold, heartbeat_s
+        self.burst_poll_s = max(0.05, float(burst_poll_s))
+        self.burst_window_s = max(0.0, float(burst_window_s))
+        self.adaptive_polling = bool(adaptive_polling)
+        self._monotonic = monotonic
         self.client = client
         self.clock = clock
         self.stats: Dict[str, CamStats] = {}
         self.paused = False
         self._thumb: Dict[str, bytes] = {}            # thumbnail of the last frame the model saw
         self._sent_at: Dict[str, float] = {}
+        self._burst_until: Dict[str, float] = {}       # camera_id -> monotonic deadline for fast burst polling
+        self._poll_wake: Dict[str, asyncio.Event] = {} # per-camera wakeup event for immediate burst polling
         self._scene: Dict[str, Scene] = {}            # last scene per camera (reused when unchanged)
         self._slot: Dict[str, tuple] = {}             # latest pending frame per camera
         self._wake = asyncio.Event()
@@ -120,10 +130,34 @@ class Bridge:
     def stat(self, cid: str) -> CamStats:
         return self.stats.setdefault(cid, CamStats())
 
+    def is_bursting(self, camera_id: str) -> bool:
+        return self.adaptive_polling and self._monotonic() < self._burst_until.get(camera_id, 0.0)
+
+    def trigger_burst(self, camera_id: str, duration_s: Optional[float] = None) -> None:
+        if not self.adaptive_polling:
+            return
+        dur = self.burst_window_s if duration_s is None else max(0.0, float(duration_s))
+        if dur <= 0:
+            return
+        now = self._monotonic()
+        prev = self._burst_until.get(camera_id, 0.0)
+        if now >= prev:
+            self.stat(camera_id).bursts += 1
+        self._burst_until[camera_id] = max(prev, now + dur)
+        if camera_id in self._poll_wake:
+            self._poll_wake[camera_id].set()
+
+    def next_poll_delay(self, src: CameraSource) -> float:
+        if not self.adaptive_polling or not src.enabled or self.paused:
+            return src.poll_s
+        if self.is_bursting(src.camera_id):
+            return min(self.burst_poll_s, src.poll_s)
+        return src.poll_s
+
     # ---------------------------------------------------------------- frames in
 
     def submit(self, camera_id: str, jpeg: bytes, ts: Optional[datetime] = None) -> Dict[str, object]:
-        """Gate one frame. Returns {"queued": bool, "unchanged": bool, "paused": bool}."""
+        """Gate one frame. Returns {"queued": bool, "unchanged": bool, "paused": bool, "bursting": bool}."""
         st = self.stat(camera_id)
         ts = ts or self.clock()
         st.polled += 1
@@ -137,17 +171,20 @@ class Bridge:
             st.errors += 1
             st.last_error = f"unreadable frame: {exc.__class__.__name__}"
             return {"queued": False, "unchanged": False, "paused": False, "error": st.last_error}
-        stale = time.monotonic() - self._sent_at.get(camera_id, 0) > self.heartbeat_s
-        if camera_id in self._scene and frame_diff(self._thumb.get(camera_id), th) < self.gate_threshold and not stale:
+        diff = frame_diff(self._thumb.get(camera_id), th)
+        stale = self._monotonic() - self._sent_at.get(camera_id, 0.0) > self.heartbeat_s
+        if camera_id in self._scene and diff < self.gate_threshold and not stale:
             self.same(camera_id, ts)
-            return {"queued": False, "unchanged": True, "paused": False}
+            return {"queued": False, "unchanged": True, "paused": False, "bursting": self.is_bursting(camera_id)}
         if camera_id in self._slot:
             st.dropped += 1
         self._slot[camera_id] = (jpeg, th, ts)
         if camera_id not in self._order:
             self._order.append(camera_id)
+        if (camera_id not in self._scene) or (diff >= self.gate_threshold):
+            self.trigger_burst(camera_id)
         self._wake.set()
-        return {"queued": True, "unchanged": False, "paused": False}
+        return {"queued": True, "unchanged": False, "paused": False, "bursting": self.is_bursting(camera_id)}
 
     def same(self, camera_id: str, ts: Optional[datetime] = None) -> bool:
         """The view hasn't changed: feed the last scene again (no model call)."""
@@ -191,7 +228,7 @@ class Bridge:
                     st.last_summary = out.scene.summary[:200]
                     self._scene[cid] = out.scene
                     self._thumb[cid] = th
-                    self._sent_at[cid] = time.monotonic()
+                    self._sent_at[cid] = self._monotonic()
                     st.last_error = ""
                 else:
                     st.errors += 1
@@ -342,21 +379,32 @@ class Bridge:
         except PrivacyModeOn:   # the camera's own privacy switch: honour it, not an error
             st.blocked += 1
             st.last_error = ""
+            self._burst_until.pop(src.camera_id, None)
             return {"queued": False, "paused": True, "privacy_mode": True}
         except ValueError as exc:
             st.errors += 1
             st.last_error = f"snapshot failed: {exc}"[:200]
+            self._burst_until.pop(src.camera_id, None)
             return {"error": st.last_error}
         return self.submit(src.camera_id, data)
 
     async def _poller(self, camera_id: str) -> None:
+        ev = self._poll_wake.setdefault(camera_id, asyncio.Event())
         while True:
             src = self.memory.source(camera_id)
             if src is None:
+                self._poll_wake.pop(camera_id, None)
                 return
             if src.enabled and not self.paused:
                 await self.poll_once(src)
-            await asyncio.sleep(src.poll_s)
+            delay = self.next_poll_delay(src)
+            # Clear after poll_once so a burst triggered by this poll sleeps burst_poll_s instead of spinning,
+            # while external trigger_burst() calls during sleep wake the poller immediately.
+            ev.clear()
+            try:
+                await asyncio.wait_for(ev.wait(), timeout=delay)
+            except asyncio.TimeoutError:
+                pass
 
     # ---------------------------------------------------------------- lifecycle
 
@@ -394,5 +442,8 @@ class Bridge:
         for src in self.memory.sources():
             c = cams[src.camera_id]
             out.append({"camera": c.id, "name": c.name, "room": c.room, "source": src.source,
-                        "enabled": src.enabled, "poll_s": src.poll_s, **self.stat(c.id).as_dict()})
+                        "enabled": src.enabled, "poll_s": src.poll_s,
+                        "bursting": self.is_bursting(c.id),
+                        "effective_poll_s": round(self.next_poll_delay(src), 1),
+                        **self.stat(c.id).as_dict()})
         return {"paused": self.paused, "pending": sorted(self._slot), "cameras": out}
