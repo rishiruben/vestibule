@@ -180,3 +180,21 @@ test("no person in frame: nothing detected, coverage reported", () => {
   assert.equal(out.count, 0);
   assert.equal(out.pose_coverage, 0);
 });
+
+test("bending over to pick something up is not a squat rep (filmed from the front)", () => {
+  // From the front a forward bend shows as the torso looking much shorter than when standing.
+  const c = new RepCounter("squat");
+  let t = 0;
+  const feed = (knee, torso, n = 1) => { for (let i = 0; i < n; i++) c.push((t += 33), { ok: true, knee, torso, torsoLean: 10 }); };
+  feed(175, 0.23, 10);
+  for (let k = 175; k >= 75; k -= 5) feed(k, 0.23 - (175 - k) * 0.0011);   // knees bend while the torso folds to ~0.12
+  feed(75, 0.12, 5);
+  for (let k = 75; k <= 175; k += 5) feed(k, 0.23 - (175 - k) * 0.0011);
+  feed(175, 0.23, 10);
+  assert.equal(c.reps.length, 0);
+  for (let k = 175; k >= 80; k -= 5) feed(k, 0.23 - (175 - k) * 0.0005);   // a real squat: torso only shortens to ~0.18
+  feed(80, 0.18, 5);
+  for (let k = 80; k <= 175; k += 5) feed(k, 0.23 - (175 - k) * 0.0005);
+  feed(175, 0.23, 10);
+  assert.equal(c.reps.length, 1);
+});

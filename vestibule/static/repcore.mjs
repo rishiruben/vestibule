@@ -65,10 +65,18 @@ export function features(lm, aspect = 1) {
     f.hipSag = lineY - H.y;
   }
   const lA = lm[P.lAnkle], rA = lm[P.rAnkle], lS = lm[P.lShoulder], rS = lm[P.rShoulder], lH = lm[P.lHip], rH = lm[P.rHip];
-  if (seen(lA) && seen(rA) && seen(lH) && seen(rH)) {
-    const hipW = Math.hypot((lH.x - rH.x) * aspect, lH.y - rH.y) || 1e-3;
-    const torso = seen(lS) && seen(rS) ? Math.hypot(((lS.x + rS.x) - (lH.x + rH.x)) / 2 * aspect, ((lS.y + rS.y) - (lH.y + rH.y)) / 2) : hipW * 3;
-    f.feetSplit = Math.hypot((lA.x - rA.x) * aspect, lA.y - rA.y) / Math.max(torso, 1e-3);
+  if (seen(lS) && seen(rS) && seen(lH) && seen(rH)) {
+    const torso = Math.max(1e-3, Math.hypot(((lS.x + rS.x) - (lH.x + rH.x)) / 2 * aspect, ((lS.y + rS.y) - (lH.y + rH.y)) / 2));
+    f.torso = torso;
+    f.sideView = Math.abs(lS.x - rS.x) * aspect / torso < 0.35;   // shoulders overlap: filmed from the side
+    if (seen(lA) && seen(rA)) {
+      // Split stance: one foot ahead of the other. From the side that's horizontal distance; from the
+      // front it shows as one ankle lower in the picture (nearer the camera). A wide squat stance
+      // from the front is horizontal, so it doesn't count as a split.
+      f.split = (f.sideView ? Math.abs(lA.x - rA.x) * aspect : Math.abs(lA.y - rA.y)) / torso;
+      f.ankles = { lx: lA.x * aspect, ly: lA.y, rx: rA.x * aspect, ry: rA.y };  // image units; compare against the standing torso
+      f.feetSplit = f.split;
+    }
   }
   return f;
 }
@@ -76,9 +84,19 @@ export function features(lm, aspect = 1) {
 // Joints to highlight in the review for each kind of form problem (landmark indices per side).
 const J = (side, ...names) => names.map((n) => P[(side === "left" ? "l" : "r") + n]);
 
+// A squat or lunge keeps the torso fairly upright. Bending over to pick something up isn't a rep:
+// from the side the torso tilts past 65 degrees; from the front it looks much shorter than standing.
+function upright(rep) {
+  const b = rep.bottom;
+  if (b.torsoLean != null && b.torsoLean >= 65) return false;
+  if (b.torso != null && rep.refTorso && b.torso / rep.refTorso < 0.62) return false;
+  return true;
+}
+
 export const EXERCISES = {
   squat: {
     label: "Squat", signal: (f) => f.knee, down: 120, up: 158, minRom: 40,
+    valid: upright,
     checks(rep) {
       const out = [], b = rep.bottom;
       if (rep.min > 105) out.push({ id: "depth", say: "Go lower: aim for hips level with your knees", joints: J(b.side, "Hip", "Knee", "Ankle"), value: Math.round(rep.min) });
@@ -112,6 +130,7 @@ export const EXERCISES = {
   },
   lunge: {
     label: "Lunge", signal: (f) => f.kneeMin, down: 125, up: 158, minRom: 35,
+    valid: upright,
     checks(rep) {
       const out = [], b = rep.bottom;
       const bent = b.kneeL != null && b.kneeR != null ? (b.kneeL < b.kneeR ? "left" : "right") : b.side;
@@ -129,6 +148,7 @@ export class RepCounter {
     this.exercise = exercise; this.ex = EXERCISES[exercise];
     this.alpha = alpha; this.stable = stable; this.cooldownMs = cooldownMs;
     this.reps = []; this.state = "unknown"; this.s = null; this.n = 0; this.top = -Infinity; this.cur = null; this.lastRepT = -Infinity;
+    this.refTorso = 0;   // torso length while standing, for spotting a forward bend filmed from the front
   }
 
   /** Feed one frame. Returns { rep, newLow }: rep when one just completed, newLow when this frame is
@@ -146,6 +166,7 @@ export class RepCounter {
         return { rep: null, newLow: false };
       }
       this.top = Math.max(this.top, s);
+      if (f.torso != null) this.refTorso = Math.max(this.refTorso, f.torso);
       this.n = s < ex.down ? this.n + 1 : 0;
       if (this.n >= this.stable) {
         this.state = "bottom"; this.n = 0;
@@ -162,7 +183,8 @@ export class RepCounter {
       if (this.n >= this.stable) {
         this.state = "top"; this.n = 0; this.top = s;
         const rom = Math.max(c.start, s) - c.min;
-        if (rom >= ex.minRom && t - this.lastRepT >= this.cooldownMs) {
+        const candidate = { bottom: c.bottom, refTorso: this.refTorso };
+        if (rom >= ex.minRom && t - this.lastRepT >= this.cooldownMs && (!ex.valid || ex.valid(candidate))) {
           this.lastRepT = t;
           const rep = { n: this.reps.length + 1, t, startT: c.startT, bottomT: c.bottomT, start: c.start, min: c.min, end: s, rom,
                         bottom: c.bottom, worstLine: c.worstLine, worstSag: c.worstSag,
@@ -188,16 +210,18 @@ export function detectExercise(window) {
   const horiz = median("horizontal"), knee = range("kneeMin"), elbow = range("elbow");
   if (horiz != null && horiz < 35 && elbow > 35) return "pushup";
   if (horiz != null && horiz < 35) return null;
-  if (knee > 35) {
-    const low = window.filter((f) => f.kneeMin != null && f.kneeMin < 125);
-    const gap = low.map((f) => f.kneeGap).filter((v) => v != null).sort((a, b) => a - b);
-    const split = low.map((f) => f.feetSplit).filter((v) => v != null).sort((a, b) => a - b);
-    const mid = (a) => (a.length ? a[a.length >> 1] : null);
-    if ((mid(gap) ?? 0) > 25 || (mid(split) ?? 0) > 1.0) return "lunge";
-    return low.length >= 3 ? "squat" : null;
-  }
+  if (knee > 35) return null;   // squat or lunge: decided from the first real rep (Session.push)
   if (elbow > 60 && knee < 20) return "curl";
   return null;
+}
+
+function isLunge(rep, window, ref) {
+  if ((rep.bottom.split ?? 0) > 0.35) return true;
+  if (!ref) return false;
+  const feet = window.filter((f) => f._t >= rep.startT - 1500 && f._t <= rep.t && f.ankles).map((f) => f.ankles);
+  if (feet.length < 5) return false;
+  const moved = (kx, ky) => Math.max(...feet.map((p) => Math.hypot(p[kx] - feet[0][kx], p[ky] - feet[0][ky]))) / ref;
+  return Math.max(moved("lx", "ly"), moved("rx", "ry")) > 0.35;
 }
 
 /** One workout set: detection (unless the exercise was chosen), counting and the summary. */
@@ -228,6 +252,15 @@ export class Session {
     for (const [k, c] of Object.entries(this.counters)) {
       const r = c.push(t, f);
       if (k === this.chosen) out = r;
+    }
+    if (!this.chosen) {
+      // Squat or lunge? Look at the first rep that passed the rep checks (a bend to pick something
+      // up doesn't): a lunge has one foot ahead at the bottom, or a foot that stepped during the rep.
+      const first = this.counters.lunge.reps[0] || this.counters.squat.reps[0];
+      if (first) {
+        this.chosen = isLunge(first, this.window, this.counters.lunge.refTorso || this.counters.squat.refTorso) ? "lunge" : "squat";
+        out = { rep: first, newLow: false };
+      }
     }
     return { features: f, ...out };
   }

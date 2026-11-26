@@ -261,3 +261,45 @@ machine:
   answered by the local model with a citation; phone width has no horizontal scroll; there were no
   console errors.
 - **Tests:** 100 passing.
+
+## Rep coach on real footage — 2026-11-26
+
+**Setup:**
+- [`scripts/bench_reps.py`](../scripts/bench_reps.py) plays each clip through the real `/workout`
+  page in headless Chrome. That's the same MediaPipe Pose Landmarker (full, 0.10.35) and the same
+  [`static/repcore.mjs`](../vestibule/static/repcore.mjs) a live workout uses, at 1× speed.
+- Reps were counted by hand from 2 fps contact sheets.
+- The clips are public domain or Creative Commons. They're kept out of the repo (P6).
+
+| Clip | Source, license | View | Hand count | Counted | Exercise detected |
+|---|---|---|---|---|---|
+| Body-weight squat | DVIDS 548443, USMC (public domain) | front | 5 | **5** | squat |
+| Barbell back squat | Commons "Squat - exercise demonstration video" (CC BY 3.0) | from behind | 2 | **2** | squat |
+| Push-ups, slow, with holds | Commons "Interval Push-ups" (CC BY-SA 4.0) | side, silhouette | 6 | **6** | push-up |
+| Dumbbell lunges, alternating | DVIDS 549334, USMC (public domain) | three-quarter front, picks up dumbbells first | 6 | **6** | lunge |
+
+**Results:**
+- **4/4 exact,** both with the exercise detected automatically and with it chosen.
+- Rep times are within about 1 s of the hand-counted bottoms.
+- Pose coverage was 98–100%.
+- No form flags on these instructional clips, which matches what's in them.
+
+**Bugs found and fixed:**
+
+The first run on these clips (before the fixes) got 4/4 counts with the exercise chosen, but auto mode was wrong:
+
+| Clip | Counted | Labelled |
+|---|---|---|
+| Squat (front) | 5 | lunge |
+| Squat (from behind) | 2 | lunge |
+| Lunge | 7 | squat |
+
+Three fixes:
+- **Feet were measured by distance only.** From the front, a normal squat stance looked like a lunge split. Stance is now view-aware: side-on it's horizontal distance, front-on it's one ankle lower in the picture. A foot stepping during the rep also marks a lunge.
+- **Detection decided too early.** Squat versus lunge is now decided from the first rep that passes the rep checks, judged at that rep's bottom.
+- **The dumbbell pick-up was counted as a lunge.** From the front, bending forward makes the torso look shorter instead of tilted. A squat or lunge rep is now rejected when the torso drops below 62% of its standing length (side-on: when it tilts past 65°).
+
+**Not covered yet:**
+- **Curls.** The only public-domain curl clip found (CDC) has two people and camera cuts, so it isn't scored.
+- **Form flags on real bad reps.** These are checked only on synthetic skeletons so far.
+- **The resident's own sets** are the next test.

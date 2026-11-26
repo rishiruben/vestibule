@@ -79,6 +79,8 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const benchVideo = params.get("video");          // test mode: a recorded clip instead of the camera
 const benchSave = params.has("save");
+const trace = params.has("trace") ? (window.benchTrace = []) : null;   // test mode: per-frame features
+const r1 = (v) => (v == null ? null : Math.round(v)), r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } } };
 const cam = store.get("hb_cam"), token = store.get("hb_token");
 const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -154,6 +156,8 @@ function onFrame() {
     const res = pose.detectForVideo(video, t);
     const lm = res.landmarks && res.landmarks[0] ? res.landmarks[0] : null;
     const out = session.push(t, lm, video.videoWidth / video.videoHeight);
+    if (trace) { const f = out.features; trace.push(f.ok ? [Math.round(t), r1(f.kneeMin), r1(f.knee), r2(f.split), f.sideView ? 1 : 0, r2(f.torso), r1(f.torsoLean),
+                 f.ankles ? [r2(f.ankles.lx), r2(f.ankles.ly), r2(f.ankles.rx), r2(f.ankles.ry)] : null, session.exercise] : [Math.round(t), null]); }
     draw(lm);
     if (out.newLow && lm) {                       // the deepest point so far of this rep: worth a picture
       const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
