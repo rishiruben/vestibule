@@ -77,6 +77,7 @@ class Pipeline:
             rid = self.boundaries.record_blocked_by_tags(tags)
             if rid:  # never recorded: not stored, and the tracker doesn't see it either
                 return FrameOutcome(camera_id, ok=True, blocked_by=rid)
+            scene, _ = self.boundaries.filter_scene_for_record(camera_id, scene)
         t = self.tracker(camera_id)
         changes = t.update(scene)
         sticky = self.sticky.setdefault(camera_id, {})
@@ -101,7 +102,10 @@ class Pipeline:
         """Fail closed: no frame if a house rule touched this moment or covers this camera/room."""
         if self.frames is None or tags or any(sticky.get(_key(c)) for c in changes):
             return False
-        if self.boundaries is not None and self.boundaries._camera_blocked(camera_id, "share", None):
+        if self.boundaries is not None and (
+            self.boundaries._camera_blocked(camera_id, "share", None)
+            or self.boundaries.has_record_allowlist(camera_id)
+        ):
             return False
         return True
 

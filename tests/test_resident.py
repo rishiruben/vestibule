@@ -69,6 +69,17 @@ def test_boundaries_crud_and_preview():
     assert c.delete("/api/boundaries/empty-home").json() == {"deleted": True}
     assert len(c.post("/api/boundaries/reset").json()["rules"]) == 6
 
+    allow = c.put("/api/boundaries/living-only-keys", json={
+        "kind": "allowlist", "scope": "share", "enabled": True,
+        "params": {"rooms": ["living room"], "kinds": ["objects"], "subjects": ["keys"]},
+    })
+    assert allow.status_code == 200 and allow.json()["guarantee"] == "hard"
+    p2 = c.get("/api/boundaries/preview").json()
+    shared2 = " ".join(e["text"] for e in p2["events"])
+    held2 = " ".join(e["text"] for e in p2["held_back"])
+    assert "keys" in shared2 and "reading" not in shared2 and "reading" in held2
+    assert p2["withheld_by_rule"].get("living-only-keys")
+
 
 def test_agents_audit_cameras_modules_and_local_only():
     m, b, pol, c = make()

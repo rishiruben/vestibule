@@ -219,6 +219,8 @@ class AgentAPI:
                     continue
                 if self.boundaries._camera_blocked(cam or "", "share", ts):
                     continue
+                if v.filter is not None and not v.filter.allows_kind(cam or "", "workouts"):
+                    continue
                 s = _json.loads(r["summary"])
                 item = {"time": local_when(r["started"], self.tz, now), "exercise": s["label"], "reps": r["reps"],
                         "reps_without_form_problems": sum(1 for x in s["reps"] if not x["flags"]),

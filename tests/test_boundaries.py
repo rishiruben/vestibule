@@ -20,9 +20,12 @@ NOW = datetime(2026, 11, 23, 20, 0, tzinfo=TZ).astimezone(timezone.utc)
 ALL = ["presence", "activities", "pets", "objects", "food"]
 
 
-def S(people=0, acts=(), objects=(), summary=""):
+def S(people=0, acts=(), objects=(), pets=(), food=(), summary="", sensitive=()):
     return normalize({"summary": summary, "people": {"count": people, "activities": list(acts)},
-                      "objects": [{"name": n, "location": l} for n, l in objects]})
+                      "pets": [{"kind": k, "activity": a} for k, a in pets],
+                      "objects": [{"name": n, "location": l} for n, l in objects],
+                      "food": [{"name": f} for f in food],
+                      "sensitive": list(sensitive)})
 
 
 def at(h, m=0):
@@ -181,3 +184,145 @@ def test_a_sensitive_moment_does_not_taint_a_later_unrelated_arrival(home):
     feed("living", S(1, ["working on a laptop"]), at(15, 40))
     shared = [e["what"] for e in api.recent_events(g, hours=12)["events"]]
     assert "1 person arrived" in shared and not any("holding" in t for t in shared)
+
+
+def test_visual_sensitive_flags_protect_even_without_keywords(home):
+    m, b, pipe, pol, api, g, feed = home
+    b.save(Rule("health", "topic", "share", True, {"topic": "health"}))
+    # No keyword ("baby", "pill", "laptop") appears in the text, only the VLM's visual flag.
+    feed("living", S(1, ["resting"], summary="a small person in a blanket", sensitive=["children"]), at(17))
+    feed("kitchen", S(objects=[("orange plastic cylinder", "counter")], sensitive=["health"]), at(17, 20))
+    feed("living", S(objects=[("silver computer", "desk")], sensitive=["valuables"]), at(18))
+    feed("kitchen", S(1, ["cooking"], objects=[("keys", "hook")]), at(18, 30))
+
+    shared = " | ".join(e["what"] for e in api.recent_events(g, hours=12)["events"])
+    assert "resting" not in shared
+    assert "orange plastic cylinder" not in shared
+    assert "silver computer" not in shared
+    assert "cooking" in shared
+    assert api.where_is(g, "silver computer")["found"] is False
+    assert api.where_is(g, "keys")["found"] is True
+
+
+def test_visual_valuables_with_keyword_still_preserves_ordinary_objects(home):
+    m, b, pipe, pol, api, g, feed = home
+    feed("living", S(objects=[("jewelry box", "shelf"), ("keys", "coffee table")],
+                     sensitive=["valuables"]), at(19))
+    assert api.where_is(g, "jewelry")["found"] is False
+    assert api.where_is(g, "keys")["results"][0]["location"] == "coffee table"
+
+
+def test_visual_sensitive_flag_blocks_never_record(home):
+    m, b, pipe, *_ = home
+    b.save(Rule("children", "topic", "record", True, {"topic": "children"}))
+    out = pipe.process_scene("living", S(1, ["resting"], summary="a small person in a blanket",
+                                         sensitive=["children"]), at(18))
+    assert out.blocked_by == "children" and m.events() == []
+
+
+def test_allowlist_validation(home):
+    _, b, *_ = home
+    for bad in [
+        Rule("a1", "allowlist", "share", True, {"kinds": ["presence"]}),  # no cameras or rooms
+        Rule("a2", "allowlist", "share", True, {"cameras": ["living"], "kinds": []}),
+        Rule("a3", "allowlist", "share", True, {"cameras": ["living"], "kinds": ["passwords"]}),
+        Rule("a4", "allowlist", "share", True, {"cameras": ["living"], "kinds": ["objects"], "subjects": "keys"}),
+    ]:
+        with pytest.raises(ValueError):
+            b.save(bad)
+
+
+def test_allowlist_share_restricts_cameras_rooms_kinds_and_subjects(home):
+    m, b, pipe, pol, api, g, feed = home
+    m.add_camera("porch", "Porch cam", "porch")
+    b.save(Rule("porch-pkg", "allowlist", "share", True,
+                {"cameras": ["porch"], "kinds": ["presence", "objects"], "subjects": ["package"]}))
+    b.save(Rule("kitchen-pets", "allowlist", "share", True,
+                {"rooms": ["kitchen"], "kinds": ["pets"]}))
+
+    feed("porch", S(1, ["standing"], objects=[("package", "mat"), ("umbrella", "rack")],
+                    pets=[("dog", "sniffing")]), at(19, 59))
+    feed("kitchen", S(2, ["cooking"], pets=[("dog", "eating")], objects=[("keys", "counter")]), at(19, 59))
+    feed("living", S(1, ["reading"], objects=[("book", "table")]), at(19, 59))
+
+    who = {r["room"]: r for r in api.who_is_home(g)["rooms"]}
+    assert who["porch"]["people"] == 1 and who["porch"]["activities"] == []
+    assert who["kitchen"]["people"] == 0 and who["kitchen"]["activities"] == []
+    assert who["living room"]["people"] == 1 and who["living room"]["activities"] == ["reading"]
+
+    assert api.where_is(g, "package")["found"] is True
+    assert api.where_is(g, "umbrella")["found"] is False
+    assert api.where_is(g, "keys")["found"] is False
+    assert api.where_is(g, "book")["found"] is True
+
+    pets = api.pets_status(g)
+    assert [p["room"] for p in pets["now"]] == ["kitchen"]
+
+    shared = " | ".join(e["what"] for e in api.recent_events(g, hours=12)["events"])
+    assert "package" in shared and "umbrella" not in shared
+    assert "dog" in shared and "cooking" not in shared
+    log = pol.audit(limit=5)
+    assert "withheld by house rules:" in log[0]["reason"]
+
+
+def test_allowlist_multi_rule_intersection(home):
+    m, b, pipe, pol, api, g, feed = home
+    b.save(Rule("all-obj", "allowlist", "share", True,
+                {"cameras": ["*"], "kinds": ["presence", "objects"], "subjects": ["package", "keys"]}))
+    b.save(Rule("living-keys", "allowlist", "share", True,
+                {"cameras": ["living"], "kinds": ["objects"], "subjects": ["keys"]}))
+    feed("living", S(1, ["reading"], objects=[("keys", "table"), ("package", "chair")]), at(19, 58))
+    assert api.where_is(g, "keys")["found"] is True
+    assert api.where_is(g, "package")["found"] is False
+    who = {r["room"]: r for r in api.who_is_home(g)["rooms"]}
+    assert who["living room"]["people"] == 0
+
+
+def test_allowlist_record_filters_before_storage_and_skips_frames(home, tmp_path):
+    from cryptography.fernet import Fernet
+    from vestibule.frames import FrameStore
+
+    m, b, _, pol, api, g, _ = home
+    m.add_camera("porch", "Porch cam", "porch")
+    frames = FrameStore(m, tmp_path / "frames", key=Fernet.generate_key())
+    pipe = Pipeline(m, boundaries=b, frames=frames)
+    b.save(Rule("porch-rec", "allowlist", "record", True,
+                {"cameras": ["porch"], "kinds": ["objects"], "subjects": ["package"]}))
+
+    for i in range(3):
+        out = pipe.process_scene(
+            "porch",
+            S(1, ["delivering"], objects=[("package", "step"), ("bicycle", "porch")],
+              pets=[("cat", "walking")], food=[("pizza",)], summary="person delivering pizza and package"),
+            at(18) + timedelta(seconds=10 * i),
+            image=b"\xff\xd8\xff\xd9",
+        )
+        assert out.frame_saved is False
+
+    raw = [e["text"] for e in m.events()]
+    assert any("package" in t for t in raw)
+    assert not any("bicycle" in t or "arrived" in t or "cat" in t or "pizza" in t for t in raw)
+    obs_summary = m.db.execute("SELECT summary FROM observations ORDER BY id DESC LIMIT 1").fetchone()["summary"]
+    assert "pizza" not in obs_summary and "delivering" not in obs_summary and "package" in obs_summary
+    assert frames.settings()["saved"] == 0
+
+
+def test_allowlist_restricts_workout_summary(home, tmp_path):
+    from cryptography.fernet import Fernet
+    from vestibule.frames import FrameStore
+    from vestibule.workouts import WorkoutStore
+
+    m, b, _, pol, _, _, _ = home
+    frames = FrameStore(m, tmp_path / "frames", key=Fernet.generate_key())
+    ws = WorkoutStore(m, frames, boundaries=b)
+    payload = {"summary": {"exercise": "squat", "count": 1, "seconds": 10,
+                           "reps": [{"n": 1, "t": 1000, "bottom_t": 500, "depth": 80, "rom": 90, "flags": []}],
+                           "issues": []}}
+    ws.save(payload, camera_id="living", now=NOW)
+    ws.save(payload, camera_id="kitchen", now=NOW)
+    b.save(Rule("living-no-workouts", "allowlist", "share", True,
+                {"cameras": ["living"], "kinds": ["presence"]}))
+    g, _ = pol.add_grant("Coach", kinds=["presence", "workouts"], detail="summary", history_hours=24, now=NOW)
+    api = AgentAPI(m, pol, clock=lambda: NOW, tz=TZ, boundaries=b)
+    res = api.workout_summary(g)
+    assert res["ok"] and len(res["sets"]) == 1
