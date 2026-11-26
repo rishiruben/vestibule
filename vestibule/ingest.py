@@ -9,7 +9,7 @@ from .changes import Change, Tracker, facts
 from .memory import Memory
 from .privacy import Provenance
 from .scene import Scene
-from .vlm import SCENE_PROMPT, SceneResult, VLMConfig, describe, prepare_image
+from .vlm import SCENE_PROMPT, SceneResult, VLMConfig, describe, describe_tiered, prepare_image
 
 
 @dataclass
@@ -134,7 +134,12 @@ class Pipeline:
             if rid:  # camera/room/hours never-record rule: the frame never reaches the model
                 return FrameOutcome(camera_id, ok=True, blocked_by=rid)
         prompt = SCENE_PROMPT + (self.household.prompt_context(camera_id) if self.household is not None else "")
-        res: SceneResult = await describe(image, provenance=Provenance.HOME, config=self.vlm, prompt=prompt)
+        if self.vlm.escalation_model:
+            watch = self.household.profile().get("watch", []) if self.household is not None else ()
+            res: SceneResult = await describe_tiered(image, provenance=Provenance.HOME, config=self.vlm,
+                                                     prompt=prompt, watch_items=watch)
+        else:
+            res = await describe(image, provenance=Provenance.HOME, config=self.vlm, prompt=prompt)
         if not res.ok or res.scene is None:
             return FrameOutcome(camera_id, ok=False, seconds=res.seconds, error=res.error)
         keep = None
