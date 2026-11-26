@@ -55,7 +55,7 @@ TOPICS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-ALLOWLIST_KINDS = ("presence", "activities", "pets", "objects", "food", "workouts")
+ALLOWLIST_KINDS = ("presence", "activities", "pets", "objects", "food", "workouts", "audio")
 KINDS = ("topic", "words", "rooms", "cameras", "quiet_hours", "empty_home", "allowlist")
 HARD = {"rooms", "cameras", "quiet_hours", "empty_home", "allowlist"}
 
