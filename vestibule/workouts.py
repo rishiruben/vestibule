@@ -54,10 +54,16 @@ EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't k
 
 SEEN_PROMPT = ("Look at the person in this picture. Which exercise are they doing? Reply with exactly one of: "
                "squat, push-up, bicep curl, lunge, other.")
-COACH_SYSTEM = ("You are a friendly strength coach. Write 2 to 4 short sentences about one set, using ONLY the "
-                "measurements given. Say what went well, then the most important fix, with a concrete cue. "
-                "Don't invent numbers, body parts or problems that aren't in the measurements. No greetings, "
-                "no lists, no exclamation marks.")
+COACH_SYSTEM = ("You are a strength coach reviewing one set. Reply with exactly two sentences, using ONLY the "
+                "measurements. Sentence 1: what went well, with the numbers given. Sentence 2: the main form problem and "
+                "how to fix it, naming the reps; if there was no problem, a cue to keep doing. Never add plans, future "
+                "sets, benefits, feelings or numbers that aren't in the measurements.")
+COACH_EXAMPLE = [
+    {"role": "user", "content": "Measurements:\n- Exercise: Push-up\n- Reps counted: 10\n- Reps with no form problem: 7 of 10\n"
+                                "- Average time per rep: 1.6 seconds\n- Hips sagging: tighten your core: reps 4, 8, 9"},
+    {"role": "assistant", "content": "Seven of your ten push-ups were clean, at a steady 1.6 seconds each. Your hips sagged on reps 4, 8 "
+                                     "and 9, so brace your core and keep a straight line from shoulders to heels."},
+]
 
 
 def _jpeg(data: bytes, max_side: int = 640) -> tuple[bytes, int, int]:
@@ -246,11 +252,14 @@ class WorkoutStore:
         fallback = plain_summary(summary)
         if not cfg.model:
             return fallback, None
-        reply = await chat([{"role": "system", "content": COACH_SYSTEM},
+        cfg = LLMConfig(**{**cfg.__dict__, "temperature": 0.0, "max_tokens": 160})
+        reply = await chat([{"role": "system", "content": COACH_SYSTEM}, *COACH_EXAMPLE,
                             {"role": "user", "content": "Measurements:\n" + "\n".join(f"- {f}" for f in facts)}], cfg)
         if not reply.ok or not reply.text.strip():
             return fallback, None
         text = re.sub(r"\s+", " ", reply.text).strip()
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        text = " ".join(sentences[:2])  # two sentences asked for; small models sometimes keep going with plans
         return text, reply.model
 
 
