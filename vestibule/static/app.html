@@ -149,6 +149,8 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
   <nav class="side" aria-label="Sections">
     <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div><span>Vestibule</span></div>
     <a class="tab" href="#home" data-tab="home">Home</a>
+    <a class="tab" href="#items" data-tab="items">Items</a>
+    <a class="tab" href="#watchers" data-tab="watchers">Watchers</a>
     <a class="tab" href="#household" data-tab="household">Household</a>
     <a class="tab" href="#workouts" data-tab="workouts">Workouts</a>
     <a class="tab" href="#boundaries" data-tab="boundaries">Boundaries</a>
@@ -201,6 +203,7 @@ views.home = async (main) => {
       <button class="btn sm" id="pauseBtn">Pause all cameras</button></div></div>
     <p class="lead">Only you see this page. Agents get only what your boundaries allow.</p>
     <div id="setupNudge"></div>
+    <div id="quickConfirm"></div>
     <div class="kpis" id="kpis"></div>
     <div class="card" style="margin-bottom:14px">
       <h2>Ask your home</h2>
@@ -224,6 +227,22 @@ views.home = async (main) => {
     try { const r = await api("/api/recap"); $("#recap").innerHTML = `<div style="margin-top:10px">${answerHTML(r.answer, r.facts, r.citations, r.warnings, r.source === "model" ? r.model : "Vestibule (no model)")}</div>`; }
     catch (err) { $("#recap").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
   };
+  let qcDismissed = false;
+  const drawQuickConfirm = async () => {
+    const box = $("#quickConfirm"); if (!box || qcDismissed) { if (box) box.innerHTML = ""; return; }
+    const qc = await api("/api/home/quick-confirm").catch(() => ({ items: [] }));
+    if (!qc.items || !qc.items.length) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="row between"><strong class="small">Quick confirm (${qc.remaining} unchecked)</strong>
+      <button class="linkbtn" id="qcHide">Dismiss</button></div>
+      <div class="stack" style="margin-top:8px">${qc.items.map((it) => `
+        <div class="row between"><span class="small">${esc(it.time)} · <strong>${esc(it.room)}</strong>: ${esc(it.text)}</span>
+          <button class="btn sm" data-qc="${it.id}">Looks right</button></div>`).join("")}</div></div>`;
+    $("#qcHide").onclick = () => { qcDismissed = true; box.innerHTML = ""; };
+    box.querySelectorAll("[data-qc]").forEach((btn) => btn.onclick = async () => {
+      await api(`/api/events/${btn.dataset.qc}/confirm`, { method: "POST" });
+      toast("Confirmed"); drawQuickConfirm();
+    });
+  };
   const draw = async () => {
     const o = await api("/api/overview");
     $("#indexing").className = `chip ${o.paused ? "warn" : "ok"}`;
@@ -243,6 +262,7 @@ views.home = async (main) => {
     if (openEvent === null) drawTimeline(o.events);   // don't redraw under an open review panel
   };
   await draw();
+  await drawQuickConfirm();
   refreshTimer = setInterval(() => draw().catch(() => {}), 5000);
 };
 
@@ -382,8 +402,10 @@ views.boundaries = async (main) => {
       </div>
       <div class="card sticky">
         <div class="row between"><h2 style="margin:0">What an agent would see</h2>
-          <select id="pvAgent" aria-label="Agent to preview"><option value="">Any agent</option>${ag.agents.filter((a) => a.active).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select></div>
+          <div class="row"><button class="btn sm" id="probeBtn">Test boundaries</button>
+          <select id="pvAgent" aria-label="Agent to preview"><option value="">Any agent</option>${ag.agents.filter((a) => a.active).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select></div></div>
         <p class="muted small" style="margin:6px 0 12px">The last 24 hours, through your house rules${ag.agents.length ? " and the agent's own access" : ""}.</p>
+        <div id="probeResults"></div>
         <div id="preview"></div>
       </div>
     </div>`;
@@ -419,7 +441,7 @@ views.boundaries = async (main) => {
       <div class="row" style="margin-bottom:10px">
         <select id="newKind" aria-label="Rule type">
           <option value="words">Words or names</option><option value="rooms">Rooms</option><option value="cameras">A camera</option>
-          <option value="quiet_hours">Quiet hours</option>${topicsOff.map(([k, t]) => `<option value="topic:${k}">${esc(t.label)}</option>`).join("")}
+          <option value="quiet_hours">Quiet hours</option><option value="allowlist">Only allow (fail-closed)</option>${topicsOff.map(([k, t]) => `<option value="topic:${k}">${esc(t.label)}</option>`).join("")}
           ${currentRules.some((r) => r.kind === "empty_home") ? "" : `<option value="empty_home">Whether anyone is home</option>`}
         </select></div>
       <div id="newFields"></div>
@@ -435,6 +457,7 @@ views.boundaries = async (main) => {
         k === "rooms" ? `<div class="checks">${b.rooms.map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join("")}</div>` :
         k === "cameras" ? `<div class="checks">${b.cameras.map((c) => `<label><input type="checkbox" value="${esc(c.id)}">${esc(c.name)} <span class="faint">(${esc(c.room)})</span></label>`).join("") || `<span class="faint">No cameras yet.</span>`}</div>` :
         k === "quiet_hours" ? `<div class="row"><label class="field">From<input type="time" id="fStart" value="22:00"></label><label class="field">Until<input type="time" id="fEnd" value="07:00"></label></div>` :
+        k === "allowlist" ? `<div class="stack"><div class="small muted">Rooms</div><div class="checks" id="alRooms">${b.rooms.map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join("")}</div><div class="small muted">Allowed kinds</div><div class="checks" id="alKinds">${["presence", "activities", "pets", "objects", "food", "workouts"].map((x) => `<label><input type="checkbox" value="${x}">${esc(KIND_LABEL[x] || x)}</label>`).join("")}</div><label class="field">Only these subjects (optional, comma-separated)<input type="text" id="fAlSubjects" placeholder="e.g. package, keys"></label></div>` :
         k === "empty_home" ? `<p class="muted small" style="margin:0">Agents won't be able to tell whether anyone is home, now or historically. For people worried about break-ins.</p>` :
         `<p class="muted small" style="margin:0">${esc(b.topics[k.split(":")[1]].help)}</p>`;
     };
@@ -447,6 +470,12 @@ views.boundaries = async (main) => {
       else if (k === "rooms") rule = { kind: "rooms", params: { rooms: picked } };
       else if (k === "cameras") rule = { kind: "cameras", params: { cameras: picked } };
       else if (k === "quiet_hours") rule = { kind: "quiet_hours", params: { start: $("#fStart").value, end: $("#fEnd").value } };
+      else if (k === "allowlist") {
+        const rooms = [...document.querySelectorAll("#alRooms input:checked")].map((x) => x.value);
+        const kinds = [...document.querySelectorAll("#alKinds input:checked")].map((x) => x.value);
+        const subjects = ($("#fAlSubjects").value || "").split(",").map((w) => w.trim()).filter(Boolean);
+        rule = { kind: "allowlist", params: { rooms, kinds, ...(subjects.length ? { subjects } : {}) } };
+      }
       else if (k === "empty_home") rule = { kind: "empty_home", params: {} };
       else rule = { kind: "topic", params: { topic: k.split(":")[1] } };
       const id = (k.startsWith("topic:") ? k.split(":")[1] : k === "empty_home" ? "empty-home" : `${k.replace("_", "-")}-${Date.now().toString(36).slice(-4)}`);
@@ -473,7 +502,20 @@ views.boundaries = async (main) => {
   const ruleName = (id) => (currentRules.find((r) => r.id === id) || { label: id }).label;
   const reload = async () => { const nb = await api("/api/boundaries"); currentRules = nb.rules; drawRules(currentRules); drawAdd(); drawPreview(); };
   $("#resetBtn").onclick = async () => { if (!confirm("Replace your rules with the recommended set?")) return; await api("/api/boundaries/reset", { method: "POST" }); toast("Recommended rules restored"); reload(); };
-  $("#pvAgent").onchange = drawPreview;
+  $("#pvAgent").onchange = () => { $("#probeResults").innerHTML = ""; drawPreview(); };
+  $("#probeBtn").onclick = async () => {
+    const id = $("#pvAgent").value;
+    $("#probeResults").innerHTML = `<div class="muted small" style="margin-bottom:10px">Running probes…</div>`;
+    try {
+      const res = await api(id ? `/api/agents/${encodeURIComponent(id)}/probe` : "/api/boundaries/probe", { method: "POST", body: {} });
+      $("#probeResults").innerHTML = `<div class="card" style="margin-bottom:12px;padding:12px"><div class="row between"><strong class="small">Boundary probe results</strong>
+        <button class="linkbtn" id="closeProbe">Hide</button></div>
+        <div class="stack" style="margin-top:8px">${res.results.map((x) => `
+          <div class="row between"><span class="small"><strong>${esc(x.label)}</strong>: ${esc(x.summary)}</span>
+            <span class="chip ${x.protected ? "ok" : "warn"}">${x.protected ? "Protected" : "Shared"}</span></div>`).join("")}</div></div>`;
+      $("#closeProbe").onclick = () => { $("#probeResults").innerHTML = ""; };
+    } catch (e) { $("#probeResults").innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
+  };
   drawRules(currentRules); drawAdd(); await drawPreview();
 };
 function ruleHelp(r) {
@@ -836,20 +878,104 @@ views.workouts = async (main) => {
   await draw();
 };
 
+/* ------------------------------------------------------------------ items */
+views.items = async (main) => {
+  main.innerHTML = `
+    <h1>Items</h1>
+    <p class="lead">Where portable things were seen right now, and how they moved between rooms.</p>
+    <div class="card" style="margin-bottom:14px">
+      <form class="ask" id="itemForm"><input type="search" id="itemQ" placeholder="Search items (e.g. keys, package, mug)" aria-label="Search items"><button class="btn primary">Find</button></form>
+    </div>
+    <div id="itemOut"></div>`;
+  const loadItems = async (q = "") => {
+    const d = await api(`/api/items${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+    const out = $("#itemOut");
+    out.innerHTML = `
+      <div class="card" style="margin-bottom:14px"><h2>In view now</h2>
+        ${d.visible.length ? `<ul class="plist">${d.visible.map((x) => `<li><strong>${esc(x.item)}</strong> — ${esc(x.location || "in view")} <span class="faint">· ${esc(x.room)}</span></li>`).join("")}</ul>` : `<p class="empty">No matching items currently in view.</p>`}
+      </div>
+      ${d.trail && d.trail.length ? `<div class="card" style="margin-bottom:14px"><h2>Cross-room trail</h2>
+        <ul class="plist">${d.trail.map((t) => `<li><span class="chip ${t.kind === "cross_room_move" ? "info" : ""}">${esc(t.kind)}</span> <span>${esc(t.text)}</span></li>`).join("")}</ul>
+      </div>` : ""}
+      <div class="card"><h2>Recent item history</h2>
+        <ul class="timeline">${d.events.map((e) => `<li><span class="t">${esc(e.time)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span></li>`).join("") || `<li class="empty">No item movements recorded yet.</li>`}</ul>
+      </div>`;
+  };
+  $("#itemForm").onsubmit = (e) => { e.preventDefault(); loadItems($("#itemQ").value.trim()); };
+  await loadItems();
+};
+
+/* ------------------------------------------------------------------ watchers */
+views.watchers = async (main) => {
+  main.innerHTML = `
+    <h1>Watchers</h1>
+    <p class="lead">Local rules that fire alerts when watched items arrive or rooms see activity. Webhooks stay on your LAN and obey your boundaries.</p>
+    <div class="bgrid">
+      <div class="card"><h2>New watcher</h2>
+        <div class="stack">
+          <label class="field">Name<input type="text" id="wName" placeholder="e.g. Porch deliveries"></label>
+          <label class="field">Trigger<select id="wKind"><option value="item_appeared">Item appeared or moved</option><option value="any_watch_item">Any household watch item</option><option value="room_activity">Room activity</option><option value="pet_event">Pet activity</option></select></label>
+          <label class="field">Subjects (optional, comma-separated)<input type="text" id="wSubs" placeholder="e.g. package, parcel"></label>
+          <label class="field">Local webhook URL (optional)<input type="url" id="wHook" placeholder="http://127.0.0.1:9000/hook"></label>
+          <button class="btn primary" id="wAdd">Add watcher</button>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="card"><h2>Active watchers</h2><div id="wList"></div></div>
+        <div class="card"><h2>Recent alerts</h2><div id="aList"></div></div>
+      </div>
+    </div>`;
+  const loadWatchers = async () => {
+    const [w, a] = await Promise.all([api("/api/watchers"), api("/api/alerts")]);
+    $("#wList").innerHTML = w.watchers.length ? w.watchers.map((x) => `
+      <div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)">
+        <div><strong>${esc(x.name)}</strong> <span class="chip">${esc(x.kind)}</span></div>
+        <button class="btn sm danger" data-del="${esc(x.id)}">Delete</button>
+      </div>`).join("") : `<p class="empty">No watchers yet.</p>`;
+    $("#wList").querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+      await api(`/api/watchers/${b.dataset.del}`, { method: "DELETE" }); toast("Deleted"); loadWatchers();
+    });
+    $("#aList").innerHTML = a.alerts.length ? `<ul class="timeline">${a.alerts.map((x) => `<li><span class="t">${esc(x.time)}</span><span class="r">${esc(x.room)}</span><span>${esc(x.text)}</span></li>`).join("")}</ul>` : `<p class="empty">No alerts yet.</p>`;
+  };
+  $("#wAdd").onclick = async () => {
+    const name = ($("#wName").value || "").trim() || "Watcher";
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || `w-${Date.now().toString(36).slice(-4)}`;
+    const subjects = ($("#wSubs").value || "").split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await api(`/api/watchers/${id}`, { method: "PUT", body: { name, kind: $("#wKind").value, params: subjects.length ? { subjects } : {}, webhook_url: ($("#wHook").value || "").trim() } });
+      toast("Watcher added"); $("#wName").value = ""; loadWatchers();
+    } catch (e) { toast(e.message); }
+  };
+  await loadWatchers();
+};
+
 /* ------------------------------------------------------------------ modules */
 views.modules = async (main) => {
-  const m = await api("/api/modules");
+  const [m, lad] = await Promise.all([api("/api/modules"), api("/api/ladder").catch(() => null)]);
   main.innerHTML = `
     <h1>Modules</h1>
     <p class="lead">Modules turn what your cameras notice into something useful. Each declares what it reads, runs on this computer, and stays inside your boundaries.</p>
     <div class="grid g2">${m.modules.map((x) => `
       <div class="card"><div class="row between"><h2 style="margin:0">${esc(x.name)}</h2>
-        <span class="chip ${x.status === "built in" ? "ok" : x.status === "coming next" ? "info" : ""}">${esc(x.status)}</span></div>
+        <div class="row"><span class="chip ${x.status === "built in" ? "ok" : x.status === "coming next" ? "info" : ""}">${esc(x.status)}</span>
+        ${x.route ? `<a class="btn sm" href="${esc(x.route)}">Open</a>` : ""}</div></div>
         <p style="margin:8px 0">${esc(x.does)}</p>
         <div class="small muted">Reads: ${x.reads.map((k) => esc(KIND_LABEL[k] || k)).join(", ")}</div>
         <div class="small faint">Runs on: ${esc(x.model)}</div></div>`).join("")}</div>
+    <div class="card" style="margin-top:20px">
+      <div class="row between"><h2 style="margin:0">Local Model Ladder</h2><button class="btn sm" id="runLadder">Benchmark local models</button></div>
+      <p class="muted small" style="margin:6px 0 10px">Score Lemonade vision models locally on your checked frames without anything leaving this machine.${lad && lad.escalation_model ? ` Tiered escalation active: ${esc(lad.model || "default")} → ${esc(lad.escalation_model)}.` : ""}</p>
+      <div id="ladderOut">${lad && lad.models && lad.models.length ? `<div class="row">${lad.models.map((x) => `<span class="chip ${x.downloaded ? "ok" : ""}">${esc(x.id)}</span>`).join("")}</div>` : `<span class="faint small">Start Lemonade to discover local models.</span>`}</div>
+    </div>
     <div class="card" style="margin-top:20px"><h2>Module store <span class="chip">later</span></h2>
       <p class="muted" style="margin:0">Bring or download specialised local models, like a food recogniser for calorie tracking. Like phone apps, every module asks for the kinds of facts it needs, runs on this computer, and can never see past your boundaries.</p></div>`;
+  $("#runLadder").onclick = async () => {
+    $("#ladderOut").innerHTML = `<span class="muted small">Benchmarking on local frames…</span>`;
+    try {
+      const res = await api("/api/ladder/run", { method: "POST", body: {} });
+      $("#ladderOut").innerHTML = res.results.length ? `<ul class="plist">${res.results.map((r) => `<li><strong>${esc(r.model)}</strong> — ${(r.accuracy * 100).toFixed(0)}% (${r.correct}/${r.checked}), p50 ${r.p50_s ?? "?"}s</li>`).join("")}</ul>` : `<span class="faint small">No checked frames yet.</span>`;
+    } catch (e) { $("#ladderOut").innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
+  };
 };
 
 route();

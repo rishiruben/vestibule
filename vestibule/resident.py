@@ -20,6 +20,7 @@ from .bridge import Bridge
 from .household import CATEGORIES, Household
 from .llm import LLMConfig
 from .memory import parse_iso
+from .modules import BUILTIN_MODULES as MODULES, load_modules
 from .names import env
 from .policy import DETAILS, KINDS, Grant, Policy
 
@@ -34,23 +35,7 @@ def local_host(request: Request) -> bool:
     name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
     return name.lower() in LOCAL_HOSTS
 
-MODULES = [
-    {"id": "presence-pets", "name": "Presence & pets", "status": "built in",
-     "does": "Who's in each room and what the pets are doing, live and over the day.",
-     "reads": ["presence", "activities", "pets"], "model": "the home's scene model"},
-    {"id": "item-finder", "name": "Item finder", "status": "built in",
-     "does": "Remembers where portable things were last seen. Ask “where are my keys?”",
-     "reads": ["objects"], "model": "the home's scene model"},
-    {"id": "recap", "name": "Daily recap & ask", "status": "built in",
-     "does": "A cited summary of the day, and answers to questions about it.",
-     "reads": ["presence", "activities", "pets", "objects", "food"], "model": "the home's text model"},
-    {"id": "rep-coach", "name": "Rep coach", "status": "coming next",
-     "does": "Counts reps and checks form on-device, with a coach summary after each set.",
-     "reads": ["activities"], "model": "on-device pose + the home's scene model"},
-    {"id": "food", "name": "Food & calories", "status": "available later",
-     "does": "Recognises meals and estimates calories with a specialised local food model.",
-     "reads": ["food"], "model": "a downloadable food-recognition model"},
-]
+MODS_IMPORTED = True  # modules defined in .modules
 
 
 def _lan_ip() -> str:
@@ -410,7 +395,62 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         return JSONResponse(await bridge.test_camera(src))
 
     async def modules(request: Request):
-        return JSONResponse({"modules": MODULES})
+        return JSONResponse({"modules": load_modules()})
+
+    async def get_items(request: Request):
+        from .routines import stitch_object_trail
+        now = clock()
+        q = str(request.query_params.get("q") or "").strip().lower()
+        visible = []
+        for s in mem.now(None, now):
+            for obj, loc in s["objects"]:
+                if q and q not in obj.lower() and q not in loc.lower():
+                    continue
+                visible.append({
+                    "item": obj, "location": loc, "room": s["room"],
+                    "camera": s["camera"], "online": s["online"],
+                })
+        evs = mem.events(now - timedelta(days=7), now,
+                         kinds=["object_appeared", "object_moved", "object_gone"],
+                         limit=80, newest_first=True)
+        if q:
+            evs = [e for e in evs if q in e["subject"].lower() or q in e["text"].lower()]
+        trail = stitch_object_trail(mem, q) if q else []
+        return JSONResponse({
+            "query": q,
+            "visible": visible,
+            "events": [ev(e, now) for e in evs[:40]],
+            "trail": trail[-20:],
+        })
+
+    async def get_pets(request: Request):
+        from .routines import routine_baseline
+        now = clock()
+        now_pets = [
+            {"pet": k, "doing": a, "room": s["room"], "camera": s["camera"], "online": s["online"]}
+            for s in mem.now(None, now) for k, a in s["pets"]
+        ]
+        evs = mem.events(now - timedelta(hours=24), now,
+                         kinds=["pet_appeared", "pet_left", "pet_activity"],
+                         limit=40, newest_first=True)
+        return JSONResponse({
+            "now": now_pets,
+            "events": [ev(e, now) for e in evs],
+            "routines": routine_baseline(mem, now=now, tz=tz, days=7),
+        })
+
+    async def quick_confirm(request: Request):
+        if frames is None:
+            return JSONResponse({"items": [], "remaining": 0})
+        now = clock()
+        kinds = sorted(checkable)
+        rows = mem.db.execute(
+            f"SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id=e.camera_id "
+            f"JOIN frames f ON f.observation_id=e.observation_id WHERE e.kind IN ({','.join('?' * len(kinds))}) "
+            f"ORDER BY e.ts DESC LIMIT 200", kinds).fetchall()
+        unchecked = [ev(dict(e), now) for e in rows
+                     if not frames.is_checked(e["observation_id"], category_of(e["kind"]))]
+        return JSONResponse({"items": unchecked[:3], "remaining": len(unchecked)})
 
     from .watchers import WATCHER_KINDS, Watcher, Watchers
     watchers = getattr(pipe, "watchers", None) or Watchers(mem, boundaries=boundaries)
@@ -479,6 +519,8 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     R = lambda path, fn, methods=("GET",): Route(path, local(fn), methods=list(methods))  # noqa: E731
     return [
         R("/api/overview", overview), R("/api/ask", ask_route, ("POST",)), R("/api/recap", recap_route),
+        R("/api/home/quick-confirm", quick_confirm),
+        R("/api/items", get_items), R("/api/pets", get_pets),
         R("/api/pause-all", pause_all, ("POST",)), R("/api/resume-all", pause_all, ("POST",)),
         R("/api/boundaries", get_boundaries), R("/api/boundaries/reset", reset_boundaries, ("POST",)),
         R("/api/boundaries/preview", preview), R("/api/boundaries/probe", probe_boundaries, ("POST",)),
