@@ -5,14 +5,17 @@ Vestibule takes frames two ways. Both go through the same bridge:
 2. **Latest frame wins:** there's never a backlog on a slow model.
 3. The **local** vision model, then change tracking, then memory.
 
-Frames are never written to disk.
+The only frames written to disk are the ones behind each change, kept so you can check labels:
+encrypted, deleted after 3 days by default, never kept for private rooms, and never reachable by
+agents (Household → Saved frames).
 
 ```bash
-python -m vestibule run --port 8080          # the bridge + ingest app; leave it running
-python -m vestibule serve --http --port 8765 # (separately) the MCP server for your agents
+vestibule start          # the app (http://localhost:8080) and the agent server, together
 ```
 
-Both read the same database (`VESTIBULE_DB`, default `./vestibule.db`).
+`vestibule start` runs two processes, `vestibule run` (cameras and the app) and `vestibule serve`
+(the MCP server for agents), which share one database (`VESTIBULE_DB`, default
+`~/.vestibule/vestibule.db`).
 
 ## A phone as a camera (browser, no app)
 

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vestibule</title>
+<meta name="description" content="Vestibule is the filter between your home and your AI agents. Local models turn what your cameras see into text, and agents get only the text you allow.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232e6b4f'/%3E%3Cpath d='M5 12l7-5.5 7 5.5M7 11v7.5h10V11' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f4f0; --panel: #ffffff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #5f5e58; --faint: #706e67;
+  --line: #e5e3dc; --accent: #2e6b4f; --accent-soft: #e4efe8; --on-accent: #ffffff;
+  --warn: #9a4b16; --warn-soft: #f7ebe0; --code-bg: #1c1c1a; --code-fg: #ecebe6;
+  --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px; --space-5: 32px; --space-6: 48px; --space-7: 72px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a9a79f; --faint: #8e8c84;
+  --line: #2e2e2b; --accent: #73c497; --accent-soft: #1f3328; --on-accent: #0f1a14;
+  --warn: #e3a36e; --warn-soft: #36271b; --code-bg: #0b0b0a; --code-fg: #ecebe6; } }
+:root[data-theme="dark"] {
+  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a9a79f; --faint: #8e8c84;
+  --line: #2e2e2b; --accent: #73c497; --accent-soft: #1f3328; --on-accent: #0f1a14;
+  --warn: #e3a36e; --warn-soft: #36271b; --code-bg: #0b0b0a; --code-fg: #ecebe6; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--accent); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.skip { position: absolute; left: -999px; top: var(--space-2); background: var(--panel); padding: var(--space-2) var(--space-3); border-radius: 8px; }
+.skip:focus { left: var(--space-3); z-index: 10; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 var(--space-4); }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; color: var(--fg); text-decoration: none; min-height: 44px; }
+.brand svg { width: 28px; height: 28px; flex: none; }
+nav.links { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+nav.links a { color: var(--muted); text-decoration: none; padding: 10px 12px; border-radius: 8px; min-height: 44px; display: inline-flex; align-items: center; }
+nav.links a:hover { color: var(--fg); background: var(--panel-2); }
+h1 { font-size: clamp(34px, 5.2vw, 52px); line-height: 1.1; letter-spacing: -0.02em; margin: var(--space-6) 0 var(--space-3); max-width: 18ch; text-wrap: balance; }
+h2 { font-size: clamp(24px, 3vw, 30px); line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 var(--space-3); text-wrap: balance; }
+h3 { font-size: 18px; margin: 0 0 var(--space-1); }
+p { margin: 0 0 var(--space-3); }
+.lead { font-size: clamp(18px, 2vw, 21px); color: var(--muted); max-width: 60ch; }
+.ctas { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-4) 0 var(--space-6); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 10px;
+  font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.06); }
+.shot { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 12px 40px rgba(0,0,0,.08); }
+section { padding: var(--space-7) 0 0; }
+.muted { color: var(--muted); }
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-4) 0 var(--space-5); align-items: stretch; }
+.node { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: var(--space-3); position: relative; }
+.node strong { display: block; font-size: 15px; }
+.node span { display: block; font-size: 14px; color: var(--muted); margin-top: 2px; }
+.node.here { border-color: var(--accent); }
+.node + .node::before { content: ""; position: absolute; left: calc(-1 * var(--space-2)); top: 50%; width: var(--space-2); height: 1px; background: var(--faint); }
+.node.out { border-style: dashed; border-color: var(--faint); background: transparent; }
+.tag { display: inline-block; font-style: normal; font-size: 12.5px; padding: 0 7px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin-left: 6px; white-space: nowrap; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); }
+.cols p { color: var(--muted); font-size: 16px; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-4); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: var(--space-4); }
+.panel h3 { margin-bottom: var(--space-3); }
+.ev { list-style: none; margin: 0; padding: 0; font-size: 15px; }
+.ev li { display: grid; grid-template-columns: 74px 1fr; gap: var(--space-2); padding: 8px 0; border-top: 1px solid var(--line); }
+.ev li:first-child { border-top: 0; }
+.ev time { color: var(--faint); font-variant-numeric: tabular-nums; }
+.ev .held { color: var(--warn); }
+.say { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); font-size: 15px; margin-top: var(--space-3); }
+.guarantees { list-style: none; padding: 0; margin: var(--space-4) 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3) var(--space-5); }
+.guarantees li { padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.guarantees p { color: var(--muted); font-size: 16px; margin: 0; }
+pre { background: var(--code-bg); color: var(--code-fg); border-radius: 12px; padding: var(--space-4); overflow-x: auto; font: 15px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; margin: var(--space-3) 0; }
+pre .c { color: #9d9b93; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; }
+.needs { color: var(--muted); font-size: 16px; }
+footer a, footer span { min-height: 44px; display: inline-flex; align-items: center; }
+footer { margin-top: var(--space-7); padding: var(--space-5) 0 var(--space-6); border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; display: flex; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+@media (max-width: 860px) {
+  .flow { grid-template-columns: 1fr; }
+  .node + .node::before { left: 50%; top: calc(-1 * var(--space-2)); width: 1px; height: var(--space-2); }
+  .cols, .compare, .guarantees { grid-template-columns: 1fr; }
+  .cols { gap: var(--space-3); }
+  h1 { margin-top: var(--space-5); }
+  section { padding-top: var(--space-6); }
+}
+@media (max-width: 520px) { .wrap { padding: 0 var(--space-3); } nav.links a.hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#" aria-label="Vestibule home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#2e6b4f"/><path d="M5 12l7-5.5 7 5.5M7 11v7.5h10V11" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Vestibule
+    </a>
+    <nav class="links" aria-label="Page">
+      <a class="hide-sm" href="#how">How it works</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/rishiruben/vestibule">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <h1>The filter between your home and your AI agents</h1>
+    <p class="lead">Vestibule runs on a computer in your home. A local model turns what your cameras see into a text timeline, and your agents get only the text you allow. Pictures never leave the house.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#install">Install Vestibule</a>
+      <a class="btn" href="https://github.com/rishiruben/vestibule">Read the source ↗</a>
+    </div>
+    <picture>
+      <source srcset="assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
+      <img class="shot" src="assets/app-home.webp" width="1280" height="880" alt="The Vestibule app: cameras online, changes noticed today, rooms with people and pets, and a timeline of what changed.">
+    </picture>
+
+    <section id="how" aria-labelledby="how-h">
+      <h2 id="how-h">How it works</h2>
+      <p class="muted">The first four run on your computer. Your agent, wherever it runs, gets only the text that passes your rules.</p>
+      <div class="flow" role="list">
+        <div class="node" role="listitem"><strong>Camera frame</strong><span>Phone, webcam or Reolink, on your network</span></div>
+        <div class="node here" role="listitem"><strong>Local model</strong><span>A 1.4 GB vision model served by Lemonade</span></div>
+        <div class="node" role="listitem"><strong>Text timeline</strong><span>“dog appeared, lying” · 8:44 pm</span></div>
+        <div class="node here" role="listitem"><strong>Your rules</strong><span>House rules, then each agent's access</span></div>
+        <div class="node out" role="listitem"><strong>Your agent</strong><span>Hermes, Claude or any MCP client</span></div>
+      </div>
+      <div class="cols">
+        <div>
+          <h3>A model on your computer describes each frame</h3>
+          <p>Lemonade serves the vision model locally. Frames where nothing changed skip the model, and what's left becomes one searchable timeline of changes.</p>
+        </div>
+        <div>
+          <h3>Your rules decide what the text can say</h3>
+          <p>House rules hold back children, valuables, health, private rooms or quiet hours from every agent. Each agent also gets its own rooms, kinds of facts, detail level and history window.</p>
+        </div>
+        <div>
+          <h3>Agents ask over MCP</h3>
+          <p>Hermes, Claude or any MCP client can ask who's home, where the keys are or what happened today. Every request is logged, and you can revoke access at any time.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="see-h">
+      <h2 id="see-h">What an agent actually gets</h2>
+      <p class="muted">One day in the demo home, and what the Hermes agent could see of it.</p>
+      <div class="compare">
+        <div class="panel">
+          <h3>In the home</h3>
+          <ul class="ev">
+            <li><time>11:31 am</time><span>someone started holding a baby · living room <em class="tag">held back</em></span></li>
+            <li><time>2:01 pm</time><span>dog appeared, waiting · living room</span></li>
+            <li><time>3:31 pm</time><span>someone started sleeping · nursery <em class="tag">held back</em></span></li>
+            <li><time>7:21 pm</time><span>laptop appeared on the sofa · living room <em class="tag">held back</em></span></li>
+            <li><time>8:01 pm</time><span>2 people arrived · kitchen</span></li>
+            <li><time>8:01 pm</time><span>someone started cooking · kitchen</span></li>
+            <li><time>10:11 pm</time><span>keys moved from coffee table to bookshelf · living room</span></li>
+          </ul>
+        </div>
+        <div class="panel">
+          <h3>What Hermes could see</h3>
+          <ul class="ev">
+            <li><time>2:01 pm</time><span>dog appeared, waiting · living room</span></li>
+            <li><time>8:01 pm</time><span>2 people arrived · kitchen</span></li>
+            <li><time>8:01 pm</time><span>someone started cooking · kitchen</span></li>
+            <li><time>10:11 pm</time><span>keys moved from coffee table to bookshelf · living room</span></li>
+          </ul>
+          <div class="say">The children and valuables rules held back the baby and the laptop. The nursery is a private room, so to Hermes it looks the same as a room with no camera. Hermes isn't told that anything was held back.</div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="g-h">
+      <h2 id="g-h">What Vestibule guarantees</h2>
+      <ul class="guarantees">
+        <li><h3>Pictures stay home</h3><p>Home frames can only be sent to a local address. The check runs in code before any network call, and public hostnames are refused even when they resolve to your network.</p></li>
+        <li><h3>Rules no agent can override</h3><p>House rules apply to every agent, whatever access it was given. A recommended set is on from the first run.</p></li>
+        <li><h3>Saved frames are yours alone</h3><p>The one frame behind each change is encrypted on disk, deleted after 3 days, and never kept for private rooms. No agent can reach it.</p></li>
+        <li><h3>Every request on the record</h3><p>Each agent has its own token. Every request, answered or refused, is logged with what was held back, and access can be revoked at once.</p></li>
+      </ul>
+    </section>
+
+    <section id="install" aria-labelledby="i-h">
+      <h2 id="i-h">Install</h2>
+      <p class="needs">You need Python 3.11 or newer, and <a href="https://lemonade-server.ai">Lemonade</a> running on the same computer for real cameras. The demo home works without either camera or model.</p>
+<pre><code>git clone https://github.com/rishiruben/vestibule.git
+cd vestibule
+python3 install.py          <span class="c"># sets up Python, downloads the vision model, runs a check</span>
+
+.venv/bin/vestibule demo    <span class="c"># a demo home with no cameras: http://localhost:8090</span>
+.venv/bin/vestibule start   <span class="c"># your home: http://localhost:8080</span></code></pre>
+      <p class="needs">On Windows, use <code>py install.py</code> and <code>.venv\Scripts\vestibule</code>. To let an agent on another machine connect, run <code>vestibule start --lan</code>, then use <b>Agents → Connect Hermes</b> in the app.</p>
+    </section>
+
+    <section aria-labelledby="b-h">
+      <h2 id="b-h">Built on</h2>
+      <div class="cols">
+        <div><h3>Lemonade</h3><p>Serves the vision and text models on your computer through one local API. LFM3-VL-2B is the default; Qwen3-VL 4B and 8B are measured in the <a href="https://github.com/rishiruben/vestibule/blob/main/eval/RESULTS.md">eval results</a>.</p></div>
+        <div><h3>Model Context Protocol</h3><p>Agents connect to Vestibule's MCP server with their own bearer token and see only the tools their access allows.</p></div>
+        <div><h3>Your cameras</h3><p>A phone or laptop browser as a camera, any snapshot URL on your network, or Reolink cameras directly.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Vestibule</span>
+    <a href="https://github.com/rishiruben/vestibule">Source on GitHub ↗</a>
+  </footer>
+</div>
+</body>
+</html>
