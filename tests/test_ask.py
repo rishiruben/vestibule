@@ -136,3 +136,28 @@ def test_grounding_issues_catches_time_moved_to_another_event():
     assert grounding_issues("The dog appeared at 8:20 am [E14].", facts) == ["8:20 am not in cited E14"]
     assert grounding_issues("The dog appeared at 8:20 am.", facts)[0].startswith("uncited")
     assert grounding_issues("Lunch was at 2:15 pm [E14].", facts) == ["invented time 2:15 pm"]
+
+
+def test_not_in_the_facts_is_never_turned_into_a_no(mem, monkeypatch):
+    """'Was there a baby?' with no baby in the facts: the answer must not claim there wasn't one."""
+    monkeypatch.setattr(ask_mod, "chat", _fake("NONE"))
+    a = asyncio.run(ask("Was there a baby in the kitchen today?", mem, now=NOW, tz=TZ))
+    assert a.text.startswith("Nothing about that is in the records today") and "may still have happened" in a.text
+    monkeypatch.setattr(ask_mod, "chat", _fake("ANSWER: No, there was no baby in the kitchen today [E1]."))
+    a = asyncio.run(ask("Was there a baby in the kitchen today?", mem, now=NOW, tz=TZ))
+    assert "no baby" not in a.text and a.text.startswith("Nothing about that")
+    assert any("didn't happen" in w for w in a.warnings)
+    monkeypatch.setattr(ask_mod, "chat", _fake("ANSWER: No, there was no baby today. [E1][E2][E3]"))
+    a = asyncio.run(ask("Was there a baby in the kitchen today?", mem, now=NOW, tz=TZ))
+    assert a.text.startswith("Nothing about that")  # leftover citations alone are not an answer
+
+
+def test_absence_sentences_are_dropped_and_the_rest_kept(mem, monkeypatch):
+    intent, _, facts, _ = gather("Where are my keys?", mem, NOW, TZ)
+    real = facts[0].id
+    monkeypatch.setattr(ask_mod, "chat", _fake(f"ANSWER: Your keys are on the kitchen counter [{real}]. Nobody moved them."))
+    a = asyncio.run(ask("Where are my keys?", mem, now=NOW, tz=TZ))
+    assert a.text == f"Your keys are on the kitchen counter [{real}]." and not a.text.startswith("ANSWER")
+    # event wording like "no longer seen" is a fact, not a claim
+    from vestibule.ask import absence_claims
+    assert not absence_claims("Pasta no longer seen at 8 pm [E3].") and absence_claims("The dog didn't eat.")

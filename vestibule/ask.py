@@ -234,7 +234,34 @@ SYSTEM = ("You answer questions about a home using ONLY the numbered facts provi
           "the home's own cameras. Be brief: 1-3 sentences, plain language, local times as given. "
           "Never invent people, pets, objects, places or times that are not in the facts. If the facts "
           "don't answer the question, say so. After each claim, cite the fact tags you used in square "
-          "brackets, like [E12].")
+          "brackets, like [E12]. The facts are not a complete record: cameras don't see everything and "
+          "some things are kept private. So never say that something didn't happen, wasn't there or "
+          "doesn't exist; only say what the facts show.")
+
+# For questions: the model first says whether the facts mention what was asked about at all. If they
+# don't, Vestibule writes the reply itself, so a small model can't turn "not in my facts" into "no".
+ASK_SYSTEM = SYSTEM + (" Begin your reply with ANSWER: when the facts mention what the question asks about, "
+                       "or reply with only the word NONE when they don't.")
+
+# Sentences that claim something did not happen. Event wording like "pasta no longer seen" is a fact
+# and stays; "there was no baby", "nobody came" and "the dog didn't eat" are claims the facts can't support.
+_ABSENCE = re.compile(
+    r"\b(?:there\s+(?:was|were|is|are|has\s+been|have\s+been)\s+(?:no|not\s+any|never)\b|no\s+one\b|nobody\b|"
+    r"nothing\b|never\b|(?:did|was|were|has|have|is|are|does|do)(?:\s+not|n't)\b|no\s+(?!longer\b)\w+\s+"
+    r"(?:was|were|is|are|appeared|came|arrived)\b)", re.I)
+
+
+def absence_claims(text: str) -> List[str]:
+    return [sent for sent in re.split(r"(?<=[.!?])\s+", text) if _ABSENCE.search(sent)]
+
+
+def not_in_scope(label: str, agent: bool) -> str:
+    """The reply when the facts don't mention what was asked. Identical whether something was held
+    back by a rule or never happened, so it says nothing about what an agent can't see."""
+    when = f" {label}" if label and label != "any" else ""
+    if agent:
+        return f"I can't see anything about that{when} in what I'm allowed to see."
+    return f"Nothing about that is in the records{when}. Cameras don't see everything, so it may still have happened."
 
 
 _TIME = re.compile(r"\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b", re.I)
@@ -294,11 +321,23 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None,
         return Answer(det, "fallback", intent, label)
     prompt = (f"Question: {question}\nTime window: {label or 'any'}\nFacts:\n"
               + "\n".join(f"[{f.id}] {f.text}" for f in facts))
-    reply = await chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}], llm)
+    reply = await chat([{"role": "system", "content": ASK_SYSTEM}, {"role": "user", "content": prompt}], llm)
     if not reply.ok:
         return Answer(det, "fallback", intent, label, facts, [f.id for f in facts[-8:]])
-    text, cites = _clean_citations(reply.text, {f.id for f in facts})
+    agent = hasattr(mem, "grant")
+    raw = reply.text.strip()
+    if re.match(r"^\W*none\b", raw, re.I):
+        return Answer(not_in_scope(label, agent), "model", intent, label, facts, [], reply.model, reply.seconds)
+    raw = re.sub(r"^\W*answer\s*:\s*", "", raw, flags=re.I)
+    text, cites = _clean_citations(raw, {f.id for f in facts})
     warn = grounding_issues(text, facts)
+    if intent != "now":  # "nobody is in view right now" comes from a live count; elsewhere absence is a guess
+        dropped = absence_claims(text)
+        if dropped:
+            kept = [sent for sent in re.split(r"(?<=[.!?])\s+", text) if sent not in dropped
+                    and re.search(r"[A-Za-z]{2}", re.sub(r"\[[^\]]*\]", "", sent))]  # not just leftover citations
+            text = " ".join(kept).strip() or not_in_scope(label, agent)
+            warn.append(f"dropped {len(dropped)} sentence(s) claiming something didn't happen")
     return Answer(text, "model", intent, label, facts, cites, reply.model, reply.seconds, warnings=warn)
 
 

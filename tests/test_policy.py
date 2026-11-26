@@ -195,3 +195,17 @@ def test_a_stopped_camera_is_offline_not_an_unchanged_room(home):
     assert living["camera_offline"] is True and "people" not in living
     a = asyncio.run(api.ask_home(g, "is anyone home right now?"))
     assert a["answer"] == "No camera is online right now, so I can't tell."
+
+
+def test_agent_hears_the_same_reply_whether_something_was_held_back_or_never_happened(home, monkeypatch):
+    """The model has no facts about it either way; the agent must not get a false 'no', or a hint."""
+    _, pol, api = home
+    monkeypatch.setattr(ask_mod, "chat", lambda *a, **k: _reply("ANSWER: No, there was no baby today."))
+    g, _ = grant(pol, cameras=["living"], kinds=["presence", "activities"], detail="full")
+    a = asyncio.run(api.ask_home(g, "Was there a baby in the living room today?"))
+    b = asyncio.run(api.ask_home(g, "Was there a giraffe in the living room today?"))
+    assert a["answer"] == b["answer"] == "I can't see anything about that today in what I'm allowed to see."
+
+
+async def _reply(text):
+    return LLMReply(True, text, "fake", 0.1)
