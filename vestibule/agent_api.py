@@ -142,6 +142,7 @@ class AgentAPI:
 
     def where_is(self, grant: Optional[Grant], item: str) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):
+            from .routines import stitch_object_trail
             self._need(g, "objects", "object locations")
             self._need_detail(g, "summary", "object locations")
             hits = v.where_is(item)
@@ -149,8 +150,17 @@ class AgentAPI:
                 return {"found": False, "answer": f"Not seen on any camera shared with you: {item}.", "_returned": 0}
             out = [{"item": h["object"], "location": h["location"], "room": h["room"], "camera": h["camera"],
                     "visible_now": h["seen_now"], "since": self._as_of(h.get("since"), g, now)} for h in hits]
-            return {"found": True, "results": out, "_returned": len(out)}
+            trail = stitch_object_trail(v, item)[-5:] if g.history_hours != 0 else []
+            return {"found": True, "results": out, **({"trail": trail} if trail else {}), "_returned": len(out)}
         return self._run(grant, "where_is", {"item": item}, fn)
+
+    def routine_status(self, grant: Optional[Grant], days: int = 7) -> Dict[str, Any]:
+        def fn(v: PolicyView, g: Grant, now):
+            from .routines import routine_baseline
+            self._need_detail(g, "summary", "routine baselines")
+            res = routine_baseline(v, now=now, tz=self.tz, days=days)
+            return {**res, "_returned": len(res["pet_routines"]) + len(res["anomalies"])}
+        return self._run(grant, "routine_status", {"days": days}, fn)
 
     def pets_status(self, grant: Optional[Grant]) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):
