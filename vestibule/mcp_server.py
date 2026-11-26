@@ -128,4 +128,9 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         """A short recap of one day at home (default today; date like 2026-11-20), with exact totals."""
         return await api.daily_recap(current(), date)
 
+    @mcp.tool()
+    def routine_status(days: int = 7) -> dict:
+        """Routine baselines and gentle anomalies (pet sightings, unusual-hour room activity) over the last N days."""
+        return api.routine_status(current(), days)
+
     return mcp
