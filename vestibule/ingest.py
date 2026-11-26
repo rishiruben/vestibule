@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .changes import Change, Tracker, facts
 from .memory import Memory
@@ -23,6 +23,7 @@ class FrameOutcome:
     error: str = ""
     blocked_by: str = ""      # a never-record house rule stopped this frame
     frame_saved: bool = False
+    alerts: List[Dict[str, Any]] = field(default_factory=list)
 
 
 _KIND_FACT = {"activity_started": "activity", "activity_stopped": "activity", "object_appeared": "object",
@@ -39,11 +40,13 @@ def _key(c: Change) -> tuple:
 
 class Pipeline:
     def __init__(self, memory: Memory, vlm: Optional[VLMConfig] = None, *,
-                 confirm_in: int = 2, confirm_out: int = 3, boundaries=None, household=None, frames=None):
+                 confirm_in: int = 2, confirm_out: int = 3, boundaries=None, household=None,
+                 frames=None, watchers=None):
         self.memory = memory
         self.boundaries = boundaries
         self.household = household    # the resident's profile + corrections (household.py)
         self.frames = frames          # encrypted key frames for the resident (frames.py)
+        self.watchers = watchers      # local event-driven watchers + alerts (watchers.py)
         self._image: Dict[str, bytes] = {}  # last frame the model described per camera (for unchanged views)
         self.vlm = vlm or VLMConfig.from_env()
         self.confirm_in, self.confirm_out = confirm_in, confirm_out
@@ -96,7 +99,13 @@ class Pipeline:
         live = {f[:2] for f in t.confirmed}
         for k in [k for k in sticky if k not in live]:
             del sticky[k]
-        return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs, scene=scene, frame_saved=saved)
+        alerts = (
+            self.watchers.evaluate(camera_id, changes, ts, tags=tags, change_tags=change_tags,
+                                   household=self.household)
+            if self.watchers is not None and changes else []
+        )
+        return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs,
+                            scene=scene, frame_saved=saved, alerts=alerts)
 
     def _may_keep_frame(self, camera_id: str, tags: list, sticky: dict, changes: List[Change]) -> bool:
         """Fail closed: no frame if a house rule touched this moment or covers this camera/room."""

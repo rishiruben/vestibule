@@ -412,6 +412,39 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     async def modules(request: Request):
         return JSONResponse({"modules": MODULES})
 
+    from .watchers import WATCHER_KINDS, Watcher, Watchers
+    watchers = getattr(pipe, "watchers", None) or Watchers(mem, boundaries=boundaries)
+
+    async def get_watchers(request: Request):
+        return JSONResponse({
+            "watchers": [w.to_dict() for w in watchers.list()],
+            "kinds": list(WATCHER_KINDS),
+            "rooms": sorted({c.room for c in mem.cameras()}),
+            "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in mem.cameras()],
+        })
+
+    async def put_watcher(request: Request):
+        body = await request.json()
+        wid = request.path_params["watcher_id"]
+        w = Watcher(
+            wid, str(body.get("name") or wid), str(body.get("kind") or ""),
+            bool(body.get("enabled", True)), body.get("params") or {},
+            float(body.get("cooldown_s", 300.0)), str(body.get("webhook_url") or ""),
+        )
+        saved_w = watchers.save(w)
+        return JSONResponse(saved_w.to_dict())
+
+    async def delete_watcher(request: Request):
+        return JSONResponse({"deleted": watchers.delete(request.path_params["watcher_id"])})
+
+    async def get_alerts(request: Request):
+        now = clock()
+        hrs = float(request.query_params.get("hours", 24))
+        items = watchers.alerts(since=now - timedelta(hours=max(0.0, hrs)), limit=100)
+        return JSONResponse({"alerts": [
+            {**a, "time": local_time(a["ts"], tz), "when": local_when(a["ts"], tz, now)} for a in items
+        ]})
+
     R = lambda path, fn, methods=("GET",): Route(path, local(fn), methods=list(methods))  # noqa: E731
     return [
         R("/api/overview", overview), R("/api/ask", ask_route, ("POST",)), R("/api/recap", recap_route),
@@ -430,6 +463,10 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/cameras/{camera_id}/enable", toggle_camera, ("POST",)),
         R("/api/cameras/{camera_id}/disable", toggle_camera, ("POST",)),
         R("/api/modules", modules),
+        R("/api/watchers", get_watchers),
+        R("/api/watchers/{watcher_id}", put_watcher, ("PUT",)),
+        R("/api/watchers/{watcher_id}", delete_watcher, ("DELETE",)),
+        R("/api/alerts", get_alerts),
         R("/api/household", get_household), R("/api/household", put_household, ("PUT",)),
         R("/api/corrections/{cid}", delete_correction, ("DELETE",)),
         R("/api/events/{event_id}/correct", correct_event, ("POST",)),
