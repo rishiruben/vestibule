@@ -208,12 +208,15 @@ def main(argv=None) -> int:
     mode.add_argument("--http", action="store_true"); mode.add_argument("--stdio", action="store_true")
     sv.add_argument("--host", default="127.0.0.1"); sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--public-url", default=None)
+    sv.add_argument("--tls-cert", default=None); sv.add_argument("--tls-key", default=None)
+    sv.add_argument("--tls-auto", action="store_true", help="generate/reuse a self-signed LAN TLS certificate")
 
     ak = sub.add_parser("ask"); ak.add_argument("question")
 
     rn = sub.add_parser("run", help="run the camera bridge + ingest app (phones push frames here)")
     rn.add_argument("--host", default="127.0.0.1"); rn.add_argument("--port", type=int, default=8080)
     rn.add_argument("--tls-cert"); rn.add_argument("--tls-key")
+    rn.add_argument("--tls-auto", action="store_true", help="generate/reuse a self-signed LAN TLS certificate")
     rn.add_argument("--vlm-model", default=None, help=f"Lemonade model name (default: VLM_MODEL env, else {DEFAULT_MODEL})")
 
     st = sub.add_parser("start", help="run the app and the agent server together")
@@ -320,15 +323,33 @@ def main(argv=None) -> int:
                 return 2
             build_server(mem, pol, stdio_token=token).run("stdio")
         else:
-            if a.host not in ("127.0.0.1", "localhost", "::1"):
-                print(f"Note: serving on {a.host} without TLS. Use only on a trusted LAN or behind a TLS proxy.",
-                      file=sys.stderr)
-            build_server(mem, pol, host=a.host, port=a.port, public_url=a.public_url).run("streamable-http")
+            tls_cert, tls_key = a.tls_cert, a.tls_key
+            if a.tls_auto and not tls_cert:
+                from .tls import ensure_lan_cert
+                hosts = [a.host] if a.host not in ("0.0.0.0", "127.0.0.1", "localhost") else None
+                info = ensure_lan_cert(Path.home() / ".vestibule" / "certs", hosts=hosts)
+                tls_cert, tls_key = str(info["cert"]), str(info["key"])
+            if tls_cert and tls_key:
+                import uvicorn
+                pub = a.public_url or f"https://{a.host}:{a.port}"
+                mcp = build_server(mem, pol, host=a.host, port=a.port, public_url=pub)
+                uvicorn.run(mcp.streamable_http_app(), host=a.host, port=a.port,
+                            ssl_certfile=tls_cert, ssl_keyfile=tls_key, log_level="warning")
+            else:
+                if a.host not in ("127.0.0.1", "localhost", "::1"):
+                    print(f"Note: serving on {a.host} without TLS. Use only on a trusted LAN or behind a TLS proxy.",
+                          file=sys.stderr)
+                build_server(mem, pol, host=a.host, port=a.port, public_url=a.public_url).run("streamable-http")
     elif a.cmd == "run":
         import uvicorn
         from .bridge import Bridge
         from .ingest import Pipeline
         from .web import build_app
+        if a.tls_auto and not a.tls_cert:
+            from .tls import ensure_lan_cert
+            hosts = [a.host] if a.host not in ("0.0.0.0", "127.0.0.1", "localhost") else None
+            info = ensure_lan_cert(Path.home() / ".vestibule" / "certs", hosts=hosts)
+            a.tls_cert, a.tls_key = str(info["cert"]), str(info["key"])
         if a.host not in ("127.0.0.1", "localhost", "::1") and not a.tls_cert:
             print(f"Note: serving on {a.host} without TLS. Phone browsers only allow the camera over HTTPS "
                   "(see docs/CAMERAS.md), and frames would cross the LAN unencrypted.", file=sys.stderr)

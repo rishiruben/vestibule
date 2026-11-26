@@ -28,7 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from .changes import canon_name
 from .memory import Camera, Memory, parse_iso, utc_iso
 
-KINDS = ("presence", "activities", "pets", "objects", "food", "workouts")
+KINDS = ("presence", "activities", "pets", "objects", "food", "workouts", "audio")
 DETAILS = ("aggregate", "summary", "full")
 EVENT_KIND = {
     "arrived": "presence", "left": "presence", "people_count": "presence",
@@ -36,6 +36,7 @@ EVENT_KIND = {
     "pet_appeared": "pets", "pet_left": "pets", "pet_activity": "pets",
     "object_appeared": "objects", "object_moved": "objects", "object_gone": "objects",
     "food_appeared": "food", "food_gone": "food",
+    "sound_detected": "audio",
 }
 
 SCHEMA = """
