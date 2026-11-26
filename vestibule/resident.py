@@ -191,6 +191,22 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             "withheld_by_rule": v.filter.withheld if v.filter else {},
         })
 
+    async def probe_boundaries(request: Request):
+        from .probe import run_probe
+        now = clock()
+        raw = await request.body()
+        body = (await request.json()) if raw.strip() else {}
+        gid = request.path_params.get("agent_id") or body.get("agent_id")
+        if gid:
+            g = policy.grant(str(gid))
+            if g is None:
+                raise ValueError("no such agent")
+        else:
+            g = Grant("any-agent", "Any agent (house rules only)", ["*"], set(KINDS), "full", 24,
+                      now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        questions = body.get("questions") if isinstance(body, dict) else None
+        return JSONResponse(await run_probe(mem, policy, boundaries, g, clock=clock, tz=tz, questions=questions))
+
     # ------------------------------------------------------------------ household, fixes, frames
 
     def household_state() -> Dict[str, Any]:
@@ -401,11 +417,12 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/overview", overview), R("/api/ask", ask_route, ("POST",)), R("/api/recap", recap_route),
         R("/api/pause-all", pause_all, ("POST",)), R("/api/resume-all", pause_all, ("POST",)),
         R("/api/boundaries", get_boundaries), R("/api/boundaries/reset", reset_boundaries, ("POST",)),
-        R("/api/boundaries/preview", preview),
+        R("/api/boundaries/preview", preview), R("/api/boundaries/probe", probe_boundaries, ("POST",)),
         R("/api/boundaries/{rule_id}", put_boundary, ("PUT",)),
         R("/api/boundaries/{rule_id}", delete_boundary, ("DELETE",)),
         R("/api/agents", agents), R("/api/agents", add_agent, ("POST",)),
         R("/api/agents/connect-hermes", connect_hermes, ("POST",)),
+        R("/api/agents/{agent_id}/probe", probe_boundaries, ("POST",)),
         R("/api/agents/{agent_id}/revoke", revoke_agent, ("POST",)), R("/api/audit", audit),
         R("/api/cameras", cameras), R("/api/cameras", add_camera, ("POST",)),
         R("/api/cameras/{camera_id}/pair", pair_camera, ("POST",)),
