@@ -6,18 +6,18 @@
 <title>Vestibule</title>
 <style>
 :root {
-  --bg: #f5f4f0; --panel: #ffffff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #6a6963; --faint: #9a9890;
-  --line: #e5e3dc; --accent: #2e6b4f; --accent-soft: #e4efe8; --warn: #9a4b16; --warn-soft: #f7ebe0;
+  --bg: #f5f4f0; --panel: #ffffff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #6a6963; --faint: #706e67;
+  --line: #e5e3dc; --field: #8f8c82; --accent: #2e6b4f; --accent-soft: #e4efe8; --warn: #9a4b16; --warn-soft: #f7ebe0;
   --bad: #a3322b; --bad-soft: #f8e5e3; --info-soft: #ece9f6; --info: #4a3f8a;
   --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 1px 1px rgba(0,0,0,.02);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96; --faint: #75736c;
-  --line: #2e2e2b; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b;
+  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96; --faint: #8e8c84;
+  --line: #2e2e2b; --field: #6a6862; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b;
   --bad: #ec8b84; --bad-soft: #3a2220; --info-soft: #26233a; --info: #b4aaf0; --shadow: none; } }
 :root[data-theme="dark"] {
-  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96; --faint: #75736c;
-  --line: #2e2e2b; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b;
+  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96; --faint: #8e8c84;
+  --line: #2e2e2b; --field: #6a6862; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b;
   --bad: #ec8b84; --bad-soft: #3a2220; --info-soft: #26233a; --info: #b4aaf0; --shadow: none; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
@@ -51,7 +51,9 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 .chip.info { background: var(--info-soft); border-color: transparent; color: var(--info); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; }
 .dot.on { background: var(--accent); } .dot.off { background: var(--bad); }
-.btn { border: 1px solid var(--line); background: var(--panel); padding: 7px 13px; border-radius: 9px; cursor: pointer; }
+.btn { border: 1px solid var(--line); background: var(--panel); padding: 7px 13px; border-radius: 9px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+a.btn { text-decoration: none; color: var(--fg); }
 .btn:hover { background: var(--panel-2); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 :root[data-theme="dark"] .btn.primary { color: #0f1a14; }
@@ -59,13 +61,15 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 .btn.danger { color: var(--bad); }
 .btn.sm { padding: 4px 10px; font-size: 13px; }
 input[type=text], input[type=search], input[type=time], input[type=number], select, textarea {
-  border: 1px solid var(--line); background: var(--panel); border-radius: 9px; padding: 8px 10px; min-width: 0; }
-input:focus, select:focus, textarea:focus, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  border: 1px solid var(--field); background: var(--panel); border-radius: 9px; padding: 8px 10px; min-width: 0; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 label.field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
 .kpi .v { font-size: 22px; font-weight: 620; font-variant-numeric: tabular-nums; }
 .kpi .l { font-size: 12.5px; color: var(--muted); }
-.room h3 { margin: 0; font-size: 15px; text-transform: capitalize; }
+.room h3 { margin: 0; font-size: 15px; }
+.room h3::first-letter { text-transform: uppercase; }
 .bgrid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
 .bgrid .sticky { position: sticky; top: 20px; }
 @media (max-width: 1200px) { .bgrid { grid-template-columns: 1fr; } .bgrid .sticky { position: static; } }
@@ -85,8 +89,6 @@ label.field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .answer { margin-top: 12px; padding: 12px 14px; background: var(--panel-2); border-radius: 10px; border: 1px solid var(--line); }
 .answer .src { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .protections { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
-.prot { display: flex; gap: 12px; }
-.prot .n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 650; font-size: 14px; }
 .rule { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; align-items: start; padding: 14px 0; border-top: 1px solid var(--line); }
 .rule:first-child { border-top: 0; padding-top: 4px; }
 .rule .title { font-weight: 560; } .rule .help { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
@@ -94,7 +96,7 @@ label.field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .rule.offrule .title, .rule.offrule .help { opacity: .55; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 99px; cursor: pointer; transition: .15s; }
+.switch span { position: absolute; inset: 0; background: var(--field); border-radius: 99px; cursor: pointer; transition: .15s; }
 .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::before { transform: translateX(16px); }
@@ -119,6 +121,13 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.show { opacity: 1; }
 .hidden { display: none !important; }
+/* Touch screens: 44px targets. Reduced motion: no transitions. */
+@media (pointer: coarse) {
+  .btn, .seg button, nav.side a.tab { min-height: 44px; }
+  .linkbtn { min-height: 44px; padding: 0 8px; }
+  .switch { transform: scale(1.25); margin: 0 4px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .notice { padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 .ok-notice { padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 14px; }
 @media (max-width: 860px) {
@@ -189,12 +198,12 @@ views.home = async (main) => {
     <div class="row between" style="margin-bottom:6px"><h1>Home</h1>
       <div class="row"><span id="indexing" class="chip ok"><span class="dot on"></span>Indexing</span>
       <button class="btn sm" id="pauseBtn">Pause all cameras</button></div></div>
-    <p class="lead">What your cameras have noticed, as text. Only you see this page. Agents get what your boundaries allow.</p>
+    <p class="lead">Only you see this page. Agents get only what your boundaries allow.</p>
     <div id="setupNudge"></div>
     <div class="kpis" id="kpis"></div>
     <div class="card" style="margin-bottom:14px">
       <h2>Ask your home</h2>
-      <form class="ask" id="askForm"><input type="search" id="q" placeholder="Where are my keys? · What happened this morning? · Did the dog eat?" aria-label="Question"><button class="btn primary">Ask</button></form>
+      <form class="ask" id="askForm"><input type="search" id="q" placeholder="Where are my keys?" aria-label="Question"><button class="btn primary">Ask</button></form>
       <div id="answer"></div>
     </div>
     <h2 style="margin-top:22px">Rooms</h2>
@@ -223,13 +232,13 @@ views.home = async (main) => {
     const online = o.rooms.filter((r) => r.online).length;
     $("#kpis").innerHTML = [
       [`${online}/${o.rooms.length}`, "Cameras online"], [o.stats.events, "Changes noticed today"],
-      [o.rules_on, "House rules on"], [`${o.agent_calls_today}`, `Agent requests today${o.withheld_today ? ` · ${o.withheld_today} held back` : ""}`],
+      [o.rules_on, "House rules on"], [`${o.agent_calls_today}`, `Agent requests today${o.withheld_today ? `, ${o.withheld_today} held back` : ""}`],
     ].map(([v, l]) => `<div class="card kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
     $("#rooms").innerHTML = o.rooms.length ? o.rooms.map(roomHTML).join("") :
       `<div class="card empty">No cameras yet. <a href="#cameras">Add one</a>.</div>`;
     $("#setupNudge").innerHTML = o.household_set ? "" : `<div class="ok-notice row between" style="margin-bottom:14px">
       <span>Tell Vestibule about your home (pets, what each camera sees). It fixes labels like a dog being called a cat.</span>
-      <a class="btn sm" href="#household">Set up · 1 min</a></div>`;
+      <a class="btn sm" href="#household">Set up</a></div>`;
     if (openEvent === null) drawTimeline(o.events);   // don't redraw under an open review panel
   };
   await draw();
@@ -339,10 +348,10 @@ function roomHTML(r) {
       <div class="chips">${r.activities.map((a) => `<span class="chip">${esc(a)}</span>`).join("")}
       ${r.pets.map((p) => `<span class="chip info">${esc(p.kind)}${p.doing ? " · " + esc(p.doing) : ""}</span>`).join("")}
       ${r.objects.map((o) => `<span class="chip">${esc(o.name)}${o.where ? " · " + esc(o.where) : ""}</span>`).join("")}</div>`
-    : `<p class="muted small" style="margin:10px 0 0">${r.last_seen ? `Last heard from ${esc(r.last_seen)}. Its last view isn't treated as current.` : "No frames yet."}
+    : `<p class="muted small" style="margin:10px 0 0">${r.last_seen ? `Last heard from ${esc(r.last_seen)}.` : "No frames yet."}
        <a href="#cameras">Start it</a></p>`;
   return `<div class="card room"><div class="row between"><div><h3>${esc(r.room)}</h3><div class="faint small">${esc(r.camera)}</div></div>${status}</div>
-    ${body}${r.private ? `<div class="faint small" style="margin-top:10px">Private room · never shared with agents</div>` : ""}</div>`;
+    ${body}${r.private ? `<div class="faint small" style="margin-top:10px">Private room, never shared with agents</div>` : ""}</div>`;
 }
 
 function answerHTML(text, facts, cites, warnings, by) {
@@ -361,8 +370,8 @@ views.boundaries = async (main) => {
     <h1>Boundaries</h1>
     <p class="lead">Your house rules. They apply to every agent, and no agent's access can override them.</p>
     <div class="protections">
-      <div class="card prot"><div class="n">1</div><div><strong>Pictures never leave this computer</strong><div class="muted small">Cameras are turned into text by a model running here. Agents, apps and cloud services never receive an image.</div></div></div>
-      <div class="card prot"><div class="n">2</div><div><strong>You decide what the text can say</strong><div class="muted small">Rules below withhold topics, rooms or times from every agent, or stop Vestibule from keeping them at all.</div></div></div>
+      <div class="card"><strong>Pictures never leave this computer</strong><div class="muted small">A model on this computer turns camera frames into text. Agents, apps and cloud services never receive an image.</div></div>
+      <div class="card"><strong>You decide what the text can say</strong><div class="muted small">House rules withhold topics, rooms or times from every agent, or stop Vestibule from keeping them at all.</div></div>
     </div>
     <div class="bgrid">
       <div class="stack">
@@ -480,7 +489,7 @@ views.agents = async (main) => {
   const [a, audit] = await Promise.all([api("/api/agents"), api("/api/audit")]);
   main.innerHTML = `
     <div class="row between"><h1>Agents</h1><button class="btn primary" id="newAgentBtn">Connect an agent</button></div>
-    <p class="lead">Agents like Hermes, Muse or Claude connect over MCP. Each gets its own access, always inside your boundaries, and every request is logged below.</p>
+    <p class="lead">Agents like Hermes, Muse or Claude connect over MCP. Each gets its own access, always inside your boundaries, and every request is logged.</p>
     <div class="card" id="hermesCard" style="margin-bottom:14px">
       <div class="row between"><div><h2 style="margin:0">Connect Hermes</h2>
         <div class="muted small">One command on this Mac. No tokens or config files to touch.</div></div>
@@ -593,7 +602,7 @@ views.cameras = async (main) => {
   const s = await api("/api/cameras");
   main.innerHTML = `
     <div class="row between"><h1>Cameras</h1><div class="row"><button class="btn" id="pauseAll">${s.paused ? "Resume all" : "Pause all"}</button><button class="btn primary" id="addCamBtn">Add a camera</button></div></div>
-    <p class="lead">Frames are described by the model on this computer and then discarded. When nothing changes, the model isn't even asked.</p>
+    <p class="lead">The model on this computer describes each new frame, and skips frames where nothing changed. Only the frame behind each change is kept, encrypted, for you to check.</p>
     <div id="addCam" class="card hidden" style="margin-bottom:14px"></div>
     <div class="grid g2" id="camList"></div>`;
   $("#pauseAll").onclick = async () => { await api(s.paused ? "/api/resume-all" : "/api/pause-all", { method: "POST" }); route(); };
@@ -678,7 +687,7 @@ views.household = async (main) => {
         ${fr ? `<div class="card stack">
           <div class="row between"><h2 style="margin:0">Check what it saw</h2><button class="btn sm" id="startReview">Start checking</button></div>
           <p class="small muted" style="margin:0" id="checksLine">${esc(checksLine(h.checks))}</p>
-          <div id="review"><p class="faint small" style="margin:0">Go through saved frames one at a time and say whether the label was right. Fixes make labels better; every answer helps measure how accurate Vestibule is on your cameras.</p></div>
+          <div id="review"><p class="faint small" style="margin:0">Say whether each saved frame was labelled right. Fixes improve the labels, and every answer measures accuracy on your cameras.</p></div>
         </div>` : ""}
         <div class="card stack">
           <h2 style="margin:0">Pets</h2>
