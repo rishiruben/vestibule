@@ -111,6 +111,25 @@ def build(db: Path) -> Memory:
     return mem
 
 
+def start_heartbeat(db: str, cameras, every_s: float = 30.0) -> None:
+    """Keep the demo's cameras 'online' (a real camera checks in at least every 30 s), without new events."""
+    import sqlite3
+    import threading
+    import time
+
+    def beat():
+        con = sqlite3.connect(db)
+        con.execute("PRAGMA busy_timeout=5000")
+        marks = ",".join("?" * len(cameras))
+        while True:
+            ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            con.execute(f"UPDATE state SET updated=? WHERE camera_id IN ({marks})", (ts, *cameras))
+            con.commit()
+            time.sleep(every_s)
+
+    threading.Thread(target=beat, daemon=True, name="demo-heartbeat").start()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8090)
@@ -124,6 +143,7 @@ def main() -> int:
                     frames=FrameStore(mem, Path(a.db + "-frames"), key=DEMO_KEY))
     app = build_app(Bridge(pipe), start_bridge=False, boundaries=b,
                     llm=LLMConfig(model=a.model))
+    start_heartbeat(a.db, ("living", "porch", "kitchen"))
     print(f"Demo home at http://localhost:{a.port}/  (database {a.db})", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
     return 0

@@ -86,9 +86,12 @@ def _start(a) -> int:
     agent_host = "0.0.0.0" if a.lan else "127.0.0.1"
     public = f"http://{_lan_ip() if a.lan else '127.0.0.1'}:{a.agent_port}"
     py = [sys.executable, "-m", "vestibule"]
-    procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model]),
+    # Both processes use the same local model: the app for scenes and answers, the agent server
+    # for answers to ask_home and daily_recap (without it they fall back to listing facts).
+    child_env = {**os.environ, "VLM_MODEL": os.environ.get("VLM_MODEL") or a.model}
+    procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model], env=child_env),
              subprocess.Popen(py + ["serve", "--http", "--host", agent_host, "--port", str(a.agent_port),
-                                    "--public-url", public])]
+                                    "--public-url", public], env=child_env)]
     print(f"\nVestibule is running.\n  Your app:      http://localhost:{a.port}   (only on this computer)\n"
           f"  Agent server:  {public}/mcp   ({'other machines on your network' if a.lan else 'this computer only; add --lan for agents elsewhere'})\n"
           f"  Model:         {a.model} via Lemonade\nPress Ctrl+C to stop.\n")
