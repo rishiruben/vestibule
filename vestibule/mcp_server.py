@@ -119,6 +119,11 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         return await api.ask_home(current(), question)
 
     @mcp.tool()
+    def workout_summary(date: Optional[str] = None) -> dict:
+        """Workout sets on one day (default today; date like 2026-11-20): exercise, reps, form problems and coaching."""
+        return api.workout_summary(current(), date)
+
+    @mcp.tool()
     async def daily_recap(date: Optional[str] = None) -> dict:
         """A short recap of one day at home (default today; date like 2026-11-20), with exact totals."""
         return await api.daily_recap(current(), date)

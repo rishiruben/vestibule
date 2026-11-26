@@ -6,6 +6,9 @@
 - POST /api/cameras/{id}/same       "view unchanged" ping from the page (no image)
 - GET  /api/status                  bridge counters per camera            (this machine only)
 - POST /api/pause | /api/resume     stop/start all indexing with one call (this machine only)
+- GET  /workout                     workout page: pose tracking and rep counting in the browser
+- POST /api/workouts                one finished set (this machine, or a paired camera's token)
+- GET  /api/workouts[/{id}[/frames/{rep}]], DELETE /api/workouts/{id}     (this machine only)
 
 A camera token can push frames for its own camera and nothing else. It can't read memory,
 other cameras or the status page.
@@ -19,12 +22,14 @@ from typing import Optional
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from .bridge import Bridge
 
 STATIC = Path(__file__).parent / "static"
 MAX_FRAME = 5_000_000
+MAX_SET = 6_000_000
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
@@ -88,6 +93,68 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
     async def health(request: Request):
         return Response("ok")
 
+    # ------------------------------------------------------------------ workouts
+    from .frames import FrameStore
+    from .workouts import WorkoutStore
+    pipe = bridge.pipeline
+    frames = getattr(pipe, "frames", None) or FrameStore(memory)
+    workouts = WorkoutStore(memory, frames, boundaries=boundaries)
+    reviews: set = set()
+
+    async def workout_page(request: Request):
+        return FileResponse(STATIC / "workout.html", headers={"Cache-Control": "no-store"})
+
+    async def save_workout(request: Request):
+        import asyncio
+        if _local(request):
+            cid = request.headers.get("x-camera-id") or None
+            if cid and not memory.camera(cid):
+                cid = None
+        else:
+            cid = request.headers.get("x-camera-id", "")
+            if not memory.check_ingest_token(cid, request.headers.get("x-camera-token", "")):
+                return JSONResponse({"error": "pair this device as a camera first"}, status_code=401)
+        body = await request.body()
+        if not body or len(body) > MAX_SET:
+            return JSONResponse({"error": "send one set up to 6 MB"}, status_code=413 if body else 400)
+        try:
+            import json as _json
+            set_id = workouts.save(_json.loads(body), camera_id=cid, now=clock())
+        except (ValueError, TypeError, KeyError) as exc:
+            return JSONResponse({"error": str(exc) or "that set couldn't be read"}, status_code=400)
+        task = asyncio.create_task(workouts.review(set_id, getattr(pipe, "vlm", None), llm))
+        reviews.add(task)
+        task.add_done_callback(reviews.discard)
+        return JSONResponse({"id": set_id, "review": "/" if _local(request) else None})
+
+    def _local_only(fn):
+        async def wrapped(request: Request):
+            if not _local(request):
+                return JSONResponse({"error": "only on this machine"}, status_code=403)
+            return await fn(request)
+        return wrapped
+
+    @_local_only
+    async def list_workouts(request: Request):
+        workouts.purge()
+        return JSONResponse({"sets": workouts.list(limit=int(request.query_params.get("limit", 30)))})
+
+    @_local_only
+    async def get_workout(request: Request):
+        s = workouts.get(int(request.path_params["set_id"]))
+        return JSONResponse(s) if s else JSONResponse({"error": "no such set"}, status_code=404)
+
+    @_local_only
+    async def workout_frame(request: Request):
+        img = workouts.frame(int(request.path_params["set_id"]), int(request.path_params["rep"]))
+        if img is None:
+            return JSONResponse({"error": "that frame was deleted or never saved"}, status_code=404)
+        return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @_local_only
+    async def delete_workout(request: Request):
+        return JSONResponse({"deleted": workouts.delete(int(request.path_params["set_id"]))})
+
     @contextlib.asynccontextmanager
     async def lifespan(app):
         if start_bridge:
@@ -103,4 +170,11 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         Route("/api/cameras/{camera_id}/same", same, methods=["POST"]),
         Route("/api/status", status), Route("/api/pause", pause, methods=["POST"]),
         Route("/api/resume", pause, methods=["POST"]),
+        Route("/workout", workout_page),
+        Route("/api/workouts", save_workout, methods=["POST"]),
+        Route("/api/workouts", list_workouts, methods=["GET"]),
+        Route("/api/workouts/{set_id:int}", get_workout, methods=["GET"]),
+        Route("/api/workouts/{set_id:int}", delete_workout, methods=["DELETE"]),
+        Route("/api/workouts/{set_id:int}/frames/{rep:int}", workout_frame),
+        Mount("/static", StaticFiles(directory=STATIC)),
     ], lifespan=lifespan)

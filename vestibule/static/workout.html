@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workout · Vestibule</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232e6b4f'/%3E%3Cpath d='M5 12l7-5.5 7 5.5M7 11v7.5h10V11' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root { --bg: #f5f4f0; --panel: #fff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #6a6963; --line: #e5e3dc; --field: #8f8c82;
+        --accent: #2e6b4f; --accent-soft: #e4efe8; --warn: #9a4b16; --warn-soft: #f7ebe0; --bad: #c0392b; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a09e96;
+  --line: #2e2e2b; --field: #6a6862; --accent: #73c497; --accent-soft: #1f3328; --warn: #e3a36e; --warn-soft: #36271b; --bad: #ec8b84; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 900px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 40px; }
+h1 { font-size: 20px; margin: 0 0 2px; }
+.sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+.stage { position: relative; background: #000; border-radius: 14px; overflow: hidden; aspect-ratio: 4 / 3; }
+.stage canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
+.hud { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 14px; }
+.hud .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.count { font-size: clamp(56px, 12vw, 96px); font-weight: 750; line-height: 1; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.5); font-variant-numeric: tabular-nums; }
+.ex { color: #fff; background: rgba(0,0,0,.45); border-radius: 99px; padding: 4px 12px; font-weight: 600; font-size: 15px; }
+.cue { align-self: center; color: #fff; background: rgba(0,0,0,.55); border-radius: 12px; padding: 10px 16px; font-size: 19px; font-weight: 600; text-align: center; max-width: 90%; }
+.cue.bad { background: rgba(160, 40, 30, .8); } .cue.good { background: rgba(30, 100, 60, .8); }
+.cue:empty { display: none; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: #d8d6cf; text-align: center; padding: 24px; font-size: 15px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 14px 0; }
+label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--field); border-radius: 10px; padding: 9px 10px; min-height: 44px; }
+button { font: inherit; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #0f1a14; } }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hidden { display: none !important; }
+.status { font-size: 14px; color: var(--muted); min-height: 21px; }
+.status.warn { color: var(--warn); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 14px; }
+.card h2 { font-size: 18px; margin: 0 0 6px; }
+.card ul { margin: 6px 0 0; padding-left: 20px; }
+.coach { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+.privacy { font-size: 13px; color: var(--muted); margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Workout</h1>
+  <p class="sub" id="who">Counts reps and checks form with pose tracking on this device.</p>
+  <div class="stage" id="stage">
+    <canvas id="view" width="960" height="720" aria-label="Camera view with pose overlay"></canvas>
+    <div class="hud" aria-live="polite">
+      <div class="top"><div class="count" id="count">0</div><div class="ex" id="ex">Auto</div></div>
+      <div class="cue" id="cue"></div>
+    </div>
+    <div class="empty" id="empty">Stand so your whole body is in view, side-on for squats, push-ups and lunges. Then press Start.</div>
+  </div>
+  <div class="controls">
+    <label class="field">Exercise
+      <select id="exercise">
+        <option value="auto">Detect automatically</option><option value="squat">Squat</option><option value="pushup">Push-up</option>
+        <option value="curl">Bicep curl</option><option value="lunge">Lunge</option>
+      </select></label>
+    <label class="field">Camera
+      <select id="facing"><option value="user">Front (facing you)</option><option value="environment">Back</option></select></label>
+    <button class="primary" id="start">Start</button>
+    <button id="end" class="hidden">End set</button>
+    <button id="stop" class="hidden">Stop camera</button>
+  </div>
+  <div class="status" id="status" role="status"></div>
+  <div class="card hidden" id="result" aria-live="polite"></div>
+  <p class="privacy">Pose tracking runs on this device. When a set ends, only its numbers and up to 6 still frames go to Vestibule on your network, where they're encrypted and only you can see them.</p>
+</main>
+<script type="module">
+import { Session, EXERCISES, VERSION } from "/static/repcore.mjs";
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const benchVideo = params.get("video");          // test mode: a recorded clip instead of the camera
+const benchSave = params.has("save");
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } } };
+const cam = store.get("hb_cam"), token = store.get("hb_token");
+const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+if (!isLocal && cam) $("who").textContent = `Paired as camera “${cam}”. Sets are saved to Vestibule.`;
+if (params.get("exercise")) $("exercise").value = params.get("exercise");
+
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+const AUTO_END_MS = 10000, MAX_FLAG_FRAMES = 5;
+let pose = null, video = null, stream = null, session = null, running = false, lastT = -1, lastRepT = 0;
+let mirror = false, flash = { joints: [], until: 0 }, kept = [], keptGood = false;
+const snap = document.createElement("canvas");
+
+function status(text, warn) { const s = $("status"); s.textContent = text || ""; s.className = "status" + (warn ? " warn" : ""); }
+
+async function loadPose() {
+  if (pose) return pose;
+  status("Loading pose tracking…");
+  const { FilesetResolver, PoseLandmarker } = await import("/static/vendor/vision_bundle.mjs");
+  const files = await FilesetResolver.forVisionTasks("/static/vendor/wasm");
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: "/static/vendor/pose_landmarker_full.task", delegate },
+                                runningMode: "VIDEO", numPoses: 1, minPoseDetectionConfidence: 0.5,
+                                minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+  try { pose = await PoseLandmarker.createFromOptions(files, opts("GPU")); }
+  catch { pose = await PoseLandmarker.createFromOptions(files, opts("CPU")); }
+  return pose;
+}
+
+function newSession() {
+  session = new Session({ exercise: $("exercise").value });
+  kept = []; keptGood = false; lastRepT = 0;
+  $("count").textContent = "0"; $("cue").textContent = ""; $("cue").className = "cue";
+  $("ex").textContent = session.exercise ? EXERCISES[session.exercise].label : "Detecting…";
+}
+
+function draw(lm) {
+  const c = $("view"), ctx = c.getContext("2d");
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (c.width !== vw || c.height !== vh) { c.width = vw; c.height = vh; $("stage").style.aspectRatio = `${vw} / ${vh}`; }
+  ctx.save();
+  if (mirror) { ctx.translate(vw, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(video, 0, 0, vw, vh);
+  if (lm) {
+    const hot = performance.now() < flash.until ? new Set(flash.joints) : new Set();
+    ctx.lineWidth = Math.max(3, vw / 200); ctx.lineCap = "round";
+    for (const [a, b] of BONES) {
+      const A = lm[a], B = lm[b];
+      if ((A.visibility ?? 1) < 0.5 || (B.visibility ?? 1) < 0.5) continue;
+      ctx.strokeStyle = hot.has(a) && hot.has(b) ? "#ff4d3d" : "rgba(255,255,255,.85)";
+      ctx.beginPath(); ctx.moveTo(A.x * vw, A.y * vh); ctx.lineTo(B.x * vw, B.y * vh); ctx.stroke();
+    }
+    for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+      const p = lm[i]; if ((p.visibility ?? 1) < 0.5) continue;
+      ctx.fillStyle = hot.has(i) ? "#ff4d3d" : "#73c497";
+      ctx.beginPath(); ctx.arc(p.x * vw, p.y * vh, Math.max(4, vw / 140), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function keepFrame(rep, lm) {
+  const flagged = rep.flags.length > 0;
+  if (flagged ? kept.filter((k) => k.kind === "flag").length >= MAX_FLAG_FRAMES : keptGood) return;
+  if (!snap.width) return;
+  kept.push({ rep: rep.n, kind: flagged ? "flag" : "good", jpeg: snap.toDataURL("image/jpeg", 0.8), landmarks: snap._lm });
+  if (!flagged) keptGood = true;
+}
+
+function onFrame() {
+  if (!running) return;
+  const t = benchVideo ? video.currentTime * 1000 : performance.now();
+  if (video.readyState >= 2 && video.currentTime !== lastT) {
+    lastT = video.currentTime;
+    const res = pose.detectForVideo(video, t);
+    const lm = res.landmarks && res.landmarks[0] ? res.landmarks[0] : null;
+    const out = session.push(t, lm, video.videoWidth / video.videoHeight);
+    draw(lm);
+    if (out.newLow && lm) {                       // the deepest point so far of this rep: worth a picture
+      const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+      snap.width = Math.round(video.videoWidth * s); snap.height = Math.round(video.videoHeight * s);
+      snap.getContext("2d").drawImage(video, 0, 0, snap.width, snap.height);
+      snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
+    }
+    if (session.exercise) $("ex").textContent = EXERCISES[session.exercise].label;
+    if (out.rep) {
+      lastRepT = t;
+      $("count").textContent = String(session.reps.length);
+      const f = out.rep.flags[0];
+      $("cue").textContent = f ? f.say : "Good rep";
+      $("cue").className = "cue " + (f ? "bad" : "good");
+      if (f) flash = { joints: f.joints, until: performance.now() + 1500 };
+      keepFrame(out.rep, lm);
+    }
+    if (!benchVideo && session.reps.length && t - lastRepT > AUTO_END_MS) endSet();
+  }
+  if (benchVideo && video.ended) { finishBench(); return; }
+  requestAnimationFrame(onFrame);
+}
+
+async function endSet() {
+  const summary = session.summary();
+  const frames = kept;
+  newSession();
+  if (!summary.count) { status("No reps counted in that set."); return; }
+  showResult(summary, null);
+  if (benchVideo && !benchSave) return;
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (cam && token) { headers["X-Camera-Id"] = cam; if (!isLocal) headers["X-Camera-Token"] = token; }
+    const r = await fetch("/api/workouts", { method: "POST", headers, body: JSON.stringify({ summary, frames }) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `server said ${r.status}`);
+    status(isLocal ? "Saved. Coaching is being written on this computer…" : "Saved to Vestibule. Coaching appears in the app under Workouts.");
+    if (isLocal) pollCoach(data.id, summary);
+  } catch (e) { status(`Couldn't save the set: ${e.message}`, true); }
+}
+
+async function pollCoach(id, summary) {
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const s = await fetch(`/api/workouts/${id}`).then((r) => r.json()).catch(() => null);
+    if (s && s.status === "done") { showResult(summary, s.coach); status("Saved. Review it any time in the app under Workouts."); return; }
+  }
+}
+
+function showResult(s, coach) {
+  const el = $("result");
+  const issues = s.issues.map((i) => `<li>${escape(i.say)} (rep${i.reps.length > 1 ? "s" : ""} ${i.reps.join(", ")})</li>`).join("");
+  el.innerHTML = `<h2>${s.count} ${escape(s.label.toLowerCase())}${s.count === 1 ? "" : "s"}</h2>
+    <div>${s.form === 100 ? "Every rep looked good." : `${s.form}% of reps had no form problem.`}</div>
+    ${issues ? `<ul>${issues}</ul>` : ""}
+    ${coach ? `<div class="coach">${escape(coach)}</div>` : ""}`;
+  el.classList.remove("hidden");
+}
+const escape = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function finishBench() {
+  running = false;
+  const summary = session.summary();
+  window.benchResult = { ...summary, frames: kept.length, version: VERSION };
+  document.title = "done";
+  endSet();
+}
+
+$("start").onclick = async () => {
+  try {
+    await loadPose();
+    video = document.createElement("video"); video.playsInline = true; video.muted = true;
+    if (benchVideo) {
+      video.src = benchVideo; video.playbackRate = Number(params.get("rate") || 1); mirror = false;
+      await video.play();
+    } else {
+      const facing = $("facing").value;
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      video.srcObject = stream; await video.play(); mirror = facing === "user";
+      try { await navigator.wakeLock?.request("screen"); } catch {}
+    }
+    $("empty").classList.add("hidden");
+    newSession(); running = true; lastT = -1; status("");
+    $("start").classList.add("hidden"); $("end").classList.remove("hidden"); $("stop").classList.remove("hidden");
+    requestAnimationFrame(onFrame);
+  } catch (e) {
+    status(`Couldn't start: ${e.message || e}. On a phone the camera needs HTTPS (see docs/CAMERAS.md).`, true);
+  }
+};
+$("end").onclick = () => endSet();
+$("stop").onclick = () => {
+  if (session && session.reps.length) endSet();
+  running = false; stream?.getTracks().forEach((t) => t.stop()); stream = null;
+  $("start").classList.remove("hidden"); $("end").classList.add("hidden"); $("stop").classList.add("hidden");
+  $("empty").classList.remove("hidden");
+};
+$("exercise").onchange = () => { if (running) newSession(); };
+if (benchVideo && params.has("autostart")) $("start").click();
+</script>
+</body>
+</html>

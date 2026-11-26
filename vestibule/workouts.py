@@ -1,0 +1,282 @@
+"""Workout sets: rep counts and form checks from the workout page, reviewed by the local models.
+
+Pose tracking and rep counting run in the browser on the device filming the workout
+(static/repcore.mjs). When a set ends, the page sends its summary (exercise, reps, per-rep form
+flags, landmarks) and up to MAX_FRAMES still frames: the deepest point of flagged reps, plus one
+clean rep for comparison. Then, on this computer:
+
+1. the local vision model looks at one frame and names the exercise, as a check on the pose-based
+   guess, and
+2. the local text model writes a few sentences of coaching from the measured numbers only.
+
+Frames are re-encoded without metadata, encrypted with the saved-frames key, deleted on the same
+schedule as saved frames (the numbers and coaching stay), and only the resident app can open them.
+Agents with the "workouts" kind get text: exercise, reps, form issues and the coaching.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import secrets as pysecrets
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+import httpx
+from PIL import Image, ImageOps
+
+from .frames import FrameStore
+from .llm import LLMConfig, chat
+from .memory import Memory, parse_iso, utc_iso
+from .privacy import Provenance, check_frame_destination
+from .vlm import VLMConfig
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS workout_sets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT NOT NULL, ended TEXT NOT NULL, camera_id TEXT,
+  exercise TEXT NOT NULL, reps INTEGER NOT NULL, form INTEGER, seconds REAL NOT NULL, summary TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'saved', seen_as TEXT, seen_model TEXT, coach TEXT, coach_model TEXT
+);
+CREATE INDEX IF NOT EXISTS workout_sets_started ON workout_sets(started);
+CREATE TABLE IF NOT EXISTS workout_frames (
+  set_id INTEGER NOT NULL REFERENCES workout_sets(id) ON DELETE CASCADE, rep INTEGER NOT NULL,
+  kind TEXT NOT NULL, file TEXT NOT NULL, landmarks TEXT NOT NULL, width INTEGER, height INTEGER,
+  PRIMARY KEY (set_id, rep)
+);
+"""
+EXERCISES = {"squat": "Squat", "pushup": "Push-up", "curl": "Bicep curl", "lunge": "Lunge"}
+MAX_FRAMES = 6
+MAX_FRAME_BYTES = 600_000
+MAX_REPS = 300
+EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't know
+
+SEEN_PROMPT = ("Look at the person in this picture. Which exercise are they doing? Reply with exactly one of: "
+               "squat, push-up, bicep curl, lunge, other.")
+COACH_SYSTEM = ("You are a friendly strength coach. Write 2 to 4 short sentences about one set, using ONLY the "
+                "measurements given. Say what went well, then the most important fix, with a concrete cue. "
+                "Don't invent numbers, body parts or problems that aren't in the measurements. No greetings, "
+                "no lists, no exclamation marks.")
+
+
+def _jpeg(data: bytes, max_side: int = 640) -> tuple[bytes, int, int]:
+    """Re-encode: drops metadata, caps the size, refuses anything that isn't an image."""
+    with Image.open(io.BytesIO(data)) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((max_side, max_side))
+        out = io.BytesIO()
+        im.save(out, format="JPEG", quality=82)
+        return out.getvalue(), im.width, im.height
+
+
+def _seen_as(text: str) -> str:
+    t = text.lower()
+    for key, words in (("pushup", ("push-up", "push up", "pushup", "press-up")), ("curl", ("curl",)),
+                       ("lunge", ("lunge",)), ("squat", ("squat",))):
+        if any(w in t for w in words):
+            return key
+    return "other"
+
+
+class WorkoutStore:
+    def __init__(self, memory: Memory, frames: FrameStore, boundaries=None):
+        self.memory = memory
+        self.db = memory.db
+        self.frames = frames
+        self.boundaries = boundaries
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+
+    # ---------------------------------------------------------------- saving a set
+
+    def save(self, payload: Dict[str, Any], camera_id: Optional[str] = None, now: Optional[datetime] = None) -> int:
+        now = now or datetime.now(timezone.utc)
+        s = payload.get("summary") or {}
+        ex = s.get("exercise")
+        if ex not in EXERCISES:
+            raise ValueError("unknown exercise")
+        reps = s.get("reps") or []
+        if not isinstance(reps, list) or len(reps) > MAX_REPS or int(s.get("count", -1)) != len(reps):
+            raise ValueError("the rep list doesn't match the count")
+        if camera_id and self.boundaries is not None and self.boundaries.recording_blocked(camera_id, now):
+            raise ValueError("a house rule says nothing from this camera is recorded right now")
+        seconds = max(0.0, min(float(s.get("seconds") or 0), 4 * 3600))
+        started = now.timestamp() - seconds
+        clean = {"exercise": ex, "label": EXERCISES[ex], "count": len(reps),
+                 "form": None if s.get("form") is None else max(0, min(100, int(s["form"]))),
+                 "seconds": seconds, "pose_coverage": float(s.get("pose_coverage") or 0),
+                 "issues": [{"id": str(i.get("id"))[:20], "say": str(i.get("say"))[:120],
+                             "reps": [int(n) for n in (i.get("reps") or [])][:MAX_REPS]} for i in (s.get("issues") or [])][:10],
+                 "reps": [{"n": int(r.get("n")), "t": int(r.get("t", 0)), "bottom_t": int(r.get("bottom_t", 0)),
+                           "depth": int(r.get("depth", 0)), "rom": int(r.get("rom", 0)),
+                           "flags": [{"id": str(f.get("id"))[:20], "say": str(f.get("say"))[:120],
+                                      "joints": [int(j) for j in (f.get("joints") or [])][:6],
+                                      "value": f.get("value") if isinstance(f.get("value"), (int, float)) else None}
+                                     for f in (r.get("flags") or [])][:6]} for r in reps],
+                 "version": str(s.get("version") or "")[:12]}
+        cur = self.db.execute(
+            "INSERT INTO workout_sets(started, ended, camera_id, exercise, reps, form, seconds, summary) VALUES (?,?,?,?,?,?,?,?)",
+            (utc_iso(datetime.fromtimestamp(started, timezone.utc)), utc_iso(now), camera_id, ex, len(reps), clean["form"],
+             seconds, json.dumps(clean)))
+        set_id = cur.lastrowid
+        rep_numbers = {r["n"] for r in clean["reps"]}
+        for f in (payload.get("frames") or [])[:MAX_FRAMES]:
+            try:
+                rep = int(f.get("rep"))
+                raw = base64.b64decode(str(f.get("jpeg", "")).split(",")[-1], validate=False)
+                if rep not in rep_numbers or not raw or len(raw) > MAX_FRAME_BYTES:
+                    continue
+                jpeg, w, h = _jpeg(raw)
+                lm = [{"x": round(float(p["x"]), 4), "y": round(float(p["y"]), 4), "v": round(float(p.get("visibility", p.get("v", 1))), 2)}
+                      for p in (f.get("landmarks") or [])][:33]
+            except Exception:  # noqa: BLE001 - a bad frame is skipped, the set still counts
+                continue
+            self._write_frame(set_id, rep, "flag" if f.get("kind") == "flag" else "good", jpeg, lm, w, h)
+        self.db.commit()
+        return set_id
+
+    def _write_frame(self, set_id: int, rep: int, kind: str, jpeg: bytes, lm: list, w: int, h: int) -> None:
+        d = self.frames.dir
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
+        name = pysecrets.token_hex(16) + EXT
+        fd = os.open(d / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(self.frames.fernet.encrypt(jpeg))
+        self.db.execute("INSERT OR REPLACE INTO workout_frames(set_id, rep, kind, file, landmarks, width, height) VALUES (?,?,?,?,?,?,?)",
+                        (set_id, rep, kind, name, json.dumps(lm), w, h))
+
+    # ---------------------------------------------------------------- reading
+
+    def _row(self, r) -> Dict[str, Any]:
+        d = dict(r)
+        d["summary"] = json.loads(d["summary"])
+        return d
+
+    def list(self, since: Optional[datetime] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        q, args = "SELECT * FROM workout_sets", []
+        if since is not None:
+            q += " WHERE started >= ?"
+            args.append(utc_iso(since))
+        q += " ORDER BY started DESC LIMIT ?"
+        args.append(limit)
+        return [self._row(r) for r in self.db.execute(q, args)]
+
+    def get(self, set_id: int) -> Optional[Dict[str, Any]]:
+        r = self.db.execute("SELECT * FROM workout_sets WHERE id=?", (set_id,)).fetchone()
+        if r is None:
+            return None
+        out = self._row(r)
+        cutoff = self.frames._cutoff()
+        out["frames"] = [{"rep": f["rep"], "kind": f["kind"], "landmarks": json.loads(f["landmarks"]),
+                          "width": f["width"], "height": f["height"]}
+                         for f in self.db.execute("SELECT * FROM workout_frames WHERE set_id=? ORDER BY rep", (set_id,))
+                         if out["ended"] >= cutoff]
+        return out
+
+    def frame(self, set_id: int, rep: int) -> Optional[bytes]:
+        r = self.db.execute("SELECT f.file, s.ended FROM workout_frames f JOIN workout_sets s ON s.id=f.set_id "
+                            "WHERE f.set_id=? AND f.rep=?", (set_id, rep)).fetchone()
+        if r is None or r["ended"] < self.frames._cutoff():
+            return None
+        try:
+            return self.frames.fernet.decrypt((self.frames.dir / r["file"]).read_bytes())
+        except Exception:  # noqa: BLE001
+            return None
+
+    def delete(self, set_id: int) -> bool:
+        files = [r["file"] for r in self.db.execute("SELECT file FROM workout_frames WHERE set_id=?", (set_id,))]
+        cur = self.db.execute("DELETE FROM workout_sets WHERE id=?", (set_id,))
+        self.db.commit()
+        for f in files:
+            (self.frames.dir / f).unlink(missing_ok=True)
+        return cur.rowcount > 0
+
+    def purge(self) -> int:
+        """Delete workout frames past the saved-frames retention window (numbers and coaching stay)."""
+        cutoff = self.frames._cutoff()
+        old = self.db.execute("SELECT f.set_id, f.rep, f.file FROM workout_frames f JOIN workout_sets s ON s.id=f.set_id "
+                              "WHERE s.ended < ?", (cutoff,)).fetchall()
+        for r in old:
+            (self.frames.dir / r["file"]).unlink(missing_ok=True)
+            self.db.execute("DELETE FROM workout_frames WHERE set_id=? AND rep=?", (r["set_id"], r["rep"]))
+        self.db.commit()
+        return len(old)
+
+    # ---------------------------------------------------------------- review by the local models
+
+    async def review(self, set_id: int, vlm: Optional[VLMConfig] = None, llm: Optional[LLMConfig] = None) -> Dict[str, Any]:
+        s = self.get(set_id)
+        if s is None:
+            raise ValueError("no such set")
+        self.db.execute("UPDATE workout_sets SET status='reviewing' WHERE id=?", (set_id,))
+        self.db.commit()
+        summary = s["summary"]
+        seen, seen_model = None, None
+        pick = next((f for f in s["frames"] if f["kind"] == "good"), s["frames"][0] if s["frames"] else None)
+        img = self.frame(set_id, pick["rep"]) if pick else None
+        if img is not None:
+            seen, seen_model = await self._ask_vision(img, vlm or VLMConfig.from_env())
+        coach, coach_model = await self._coach(summary, seen, llm or LLMConfig.from_env())
+        self.db.execute("UPDATE workout_sets SET status='done', seen_as=?, seen_model=?, coach=?, coach_model=? WHERE id=?",
+                        (seen, seen_model, coach, coach_model, set_id))
+        self.db.commit()
+        return self.get(set_id)
+
+    async def _ask_vision(self, jpeg: bytes, cfg: VLMConfig) -> tuple[Optional[str], Optional[str]]:
+        base = cfg.base_url.rstrip("/")
+        check_frame_destination(Provenance.HOME, base)  # a workout frame is a home frame
+        body = {"model": cfg.model, "temperature": 0, "max_tokens": 20, **cfg.extra_body,
+                "messages": [{"role": "user", "content": [
+                    {"type": "text", "text": SEEN_PROMPT},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]}]}
+        try:
+            async with httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False) as http:
+                r = await http.post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {cfg.api_key}"})
+                r.raise_for_status()
+                data = r.json()
+        except Exception:  # noqa: BLE001
+            return None, None
+        text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        return (_seen_as(text) if text.strip() else None), (data.get("model") or cfg.model)
+
+    async def _coach(self, summary: Dict[str, Any], seen: Optional[str], cfg: LLMConfig) -> tuple[str, Optional[str]]:
+        facts = coach_facts(summary, seen)
+        fallback = plain_summary(summary)
+        if not cfg.model:
+            return fallback, None
+        reply = await chat([{"role": "system", "content": COACH_SYSTEM},
+                            {"role": "user", "content": "Measurements:\n" + "\n".join(f"- {f}" for f in facts)}], cfg)
+        if not reply.ok or not reply.text.strip():
+            return fallback, None
+        text = re.sub(r"\s+", " ", reply.text).strip()
+        return text, reply.model
+
+
+def coach_facts(summary: Dict[str, Any], seen: Optional[str] = None) -> List[str]:
+    reps = summary.get("reps") or []
+    out = [f"Exercise: {summary.get('label')}", f"Reps counted: {summary.get('count')}"]
+    if reps:
+        out.append(f"Reps with no form problem: {sum(1 for r in reps if not r['flags'])} of {len(reps)}")
+        if len(reps) > 1:
+            gaps = [b["t"] - a["t"] for a, b in zip(reps, reps[1:])]
+            out.append(f"Average time per rep: {sum(gaps) / len(gaps) / 1000:.1f} seconds")
+    for i in summary.get("issues") or []:
+        out.append(f"{i['say']}: reps {', '.join(map(str, i['reps']))}")
+    if not summary.get("issues"):
+        out.append("No form problems were detected")
+    if seen and seen not in ("other", summary.get("exercise")):
+        out.append(f"Note: from one still frame it looked more like a {EXERCISES.get(seen, seen).lower()}")
+    return out
+
+
+def plain_summary(summary: Dict[str, Any]) -> str:
+    """Deterministic text, used when no model is available and at 'summary' detail for agents."""
+    n, label = summary.get("count", 0), (summary.get("label") or "rep").lower()
+    s = f"{n} {label}{'' if n == 1 else 's'}"
+    issues = summary.get("issues") or []
+    if not issues:
+        return s + ", no form problems detected."
+    parts = [f"{i['say'].split(':')[0].lower()} on rep{'s' if len(i['reps']) > 1 else ''} {', '.join(map(str, i['reps']))}" for i in issues]
+    return s + ". " + "; ".join(parts).capitalize() + "."

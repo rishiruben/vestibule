@@ -31,3 +31,6 @@ benchmark/real/
 # Local tool config
 .claude/
 certs/
+
+# Pose model and runtime (scripts/fetch_pose.py)
+vestibule/static/vendor/

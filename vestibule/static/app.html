@@ -150,6 +150,7 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
     <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div><span>Vestibule</span></div>
     <a class="tab" href="#home" data-tab="home">Home</a>
     <a class="tab" href="#household" data-tab="household">Household</a>
+    <a class="tab" href="#workouts" data-tab="workouts">Workouts</a>
     <a class="tab" href="#boundaries" data-tab="boundaries">Boundaries</a>
     <a class="tab" href="#agents" data-tab="agents">Agents</a>
     <a class="tab" href="#cameras" data-tab="cameras">Cameras</a>
@@ -172,7 +173,7 @@ const api = async (path, opts = {}) => {
 };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2400); };
 const copy = async (text, what = "Copied") => { try { await navigator.clipboard.writeText(text); toast(what); } catch { toast("Copy failed — select and copy it instead"); } };
-const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food" };
+const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food", workouts: "Workouts" };
 const DETAIL_LABEL = { aggregate: "Yes/no only", summary: "Room by room", full: "Full, in plain language" };
 const DETAIL_HELP = { aggregate: "“Someone is home.” No rooms, times rounded to the hour.",
                       summary: "Room-by-room facts with exact times. Worded by Vestibule, no model.",
@@ -762,6 +763,77 @@ views.household = async (main) => {
     $("#frDel").onclick = async () => { if (!confirm("Delete every saved frame? This can't be undone.")) return;
       const r = await api("/api/frames/delete-all", { method: "POST" }); toast(`Deleted ${r.deleted} frames`); route(); };
   }
+};
+
+/* ------------------------------------------------------------------ workouts */
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+function drawPose(canvas, img, lm, hot) {
+  const ctx = canvas.getContext("2d"), w = img.naturalWidth, h = img.naturalHeight;
+  canvas.width = w; canvas.height = h; ctx.drawImage(img, 0, 0);
+  const H = new Set(hot || []), lw = Math.max(3, w / 160);
+  ctx.lineCap = "round";
+  for (const [a, b] of BONES) {
+    const A = lm[a], B = lm[b]; if (!A || !B || A.v < 0.5 || B.v < 0.5) continue;
+    const bad = H.has(a) && H.has(b);
+    ctx.strokeStyle = bad ? "#ff4d3d" : "rgba(255,255,255,.85)"; ctx.lineWidth = bad ? lw * 1.6 : lw;
+    ctx.beginPath(); ctx.moveTo(A.x * w, A.y * h); ctx.lineTo(B.x * w, B.y * h); ctx.stroke();
+  }
+  for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+    const p = lm[i]; if (!p || p.v < 0.5) continue;
+    ctx.fillStyle = H.has(i) ? "#ff4d3d" : "#73c497";
+    ctx.beginPath(); ctx.arc(p.x * w, p.y * h, H.has(i) ? lw * 2 : lw * 1.3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+const repWord = (s) => `${s.reps} ${s.summary.label.toLowerCase()}${s.reps === 1 ? "" : "s"}`;
+
+views.workouts = async (main) => {
+  const draw = async () => {
+    const d = await api("/api/workouts");
+    main.innerHTML = `
+      <div class="row between" style="margin-bottom:6px"><h1>Workouts</h1>
+        <a class="btn primary" href="/workout" target="_blank" rel="noopener">Start a workout</a></div>
+      <p class="lead">Reps and form from pose tracking on the device filming you. Frames are encrypted here and only you can see them.</p>
+      ${d.sets.length ? d.sets.map((s) => `
+        <div class="card" style="margin-bottom:12px">
+          <div class="row between"><h2 style="margin:0">${esc(repWord(s))}</h2>
+            <span class="small muted">${esc(new Date(s.started).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))} · ${Math.round(s.seconds)} s</span></div>
+          <div class="chips" style="margin:10px 0">${s.summary.reps.map((r) => `<span class="chip ${r.flags.length ? "warn" : "ok"}" title="${esc(r.flags.map((f) => f.say).join("; ") || "Good rep")}">${r.n}</span>`).join("")}</div>
+          ${s.summary.issues.length ? `<ul class="small" style="margin:0 0 8px;padding-left:18px">${s.summary.issues.map((i) => `<li>${esc(i.say)} (rep${i.reps.length > 1 ? "s" : ""} ${i.reps.join(", ")})</li>`).join("")}</ul>`
+                                     : `<p class="small muted" style="margin:0 0 8px">No form problems detected.</p>`}
+          ${s.status === "done" ? (s.coach ? `<div class="answer" style="margin-top:0">${esc(s.coach)}${s.coach_model ? `<div class="src">Written by ${esc(s.coach_model)} on this computer</div>` : ""}</div>` : "")
+                                : `<p class="small muted">Writing coaching on this computer…</p>`}
+          ${s.seen_as && s.seen_as !== "other" && s.seen_as !== s.exercise ? `<p class="notice small" style="margin-top:8px">From one frame, the vision model thought this looked more like a ${esc(s.seen_as === "pushup" ? "push-up" : s.seen_as)}.</p>` : ""}
+          <div class="row" style="margin-top:10px"><button class="btn sm" data-review="${s.id}">Show frames</button>
+            <button class="btn sm danger" data-del="${s.id}">Delete</button></div>
+          <div class="frames" id="frames-${s.id}"></div>
+        </div>`).join("")
+      : `<div class="card empty">No sets yet. Press <b>Start a workout</b>, or open <code>/workout</code> on a paired phone.</div>`}`;
+    main.querySelectorAll("[data-review]").forEach((b) => b.onclick = () => showFrames(Number(b.dataset.review), b));
+    main.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+      if (!confirm("Delete this set and its frames?")) return;
+      await api(`/api/workouts/${b.dataset.del}`, { method: "DELETE" }); toast("Set deleted"); draw();
+    });
+    if (d.sets.some((s) => s.status !== "done")) refreshTimer = setTimeout(() => location.hash === "#workouts" && draw().catch(() => {}), 3000);
+  };
+  async function showFrames(id, btn) {
+    const box = $(`#frames-${id}`);
+    if (box.innerHTML) { box.innerHTML = ""; btn.textContent = "Show frames"; return; }
+    const s = await api(`/api/workouts/${id}`);
+    if (!s.frames.length) { box.innerHTML = `<p class="small muted">No frames kept for this set (they're deleted after the saved-frames retention period).</p>`; return; }
+    box.innerHTML = `<div class="grid g2" style="margin-top:12px">${s.frames.map((f) => {
+      const rep = s.summary.reps.find((r) => r.n === f.rep) || { flags: [] };
+      const why = rep.flags.map((x) => esc(x.say)).join("; ") || "Good rep, for comparison";
+      return `<figure style="margin:0"><canvas class="frame" data-rep="${f.rep}" style="width:100%"></canvas>
+        <figcaption class="small" style="margin-top:6px"><b>Rep ${f.rep}.</b> ${why}</figcaption></figure>`; }).join("")}</div>`;
+    btn.textContent = "Hide frames";
+    for (const f of s.frames) {
+      const rep = s.summary.reps.find((r) => r.n === f.rep) || { flags: [] };
+      const img = new Image();
+      img.onload = () => drawPose(box.querySelector(`canvas[data-rep="${f.rep}"]`), img, f.landmarks, rep.flags.flatMap((x) => x.joints));
+      img.src = `/api/workouts/${id}/frames/${f.rep}`;
+    }
+  }
+  await draw();
 };
 
 /* ------------------------------------------------------------------ modules */

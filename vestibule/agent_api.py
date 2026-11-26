@@ -14,6 +14,7 @@ from .ask import ask, gather, home_tz, local_time, local_when, recap
 from .ask import Answer
 from .llm import LLMConfig
 from .memory import Memory, parse_iso
+from .memory import utc_iso as _iso
 from .policy import Grant, Policy, PolicyView
 
 ROOM_ALIASES = {"lounge": "living room", "family room": "living room", "den": "living room",
@@ -189,6 +190,43 @@ class AgentAPI:
                     "sources": [f.text for f in a.facts if not a.citations or f.id in a.citations][:12],
                     **({"warnings": a.warnings} if a.warnings else {}), "_returned": len(a.facts)}
         return await self._arun(grant, "ask_home", {"question": question}, fn)
+
+    def workout_summary(self, grant: Optional[Grant], date: Optional[str] = None) -> Dict[str, Any]:
+        """Workout sets on one day: exercise, reps, form problems and coaching. Text only."""
+        def fn(v: PolicyView, g: Grant, now):
+            import json as _json
+            from .workouts import SCHEMA, plain_summary
+            self._need(g, "workouts", "workouts")
+            self._need_detail(g, "summary", "workouts")
+            try:
+                day = datetime.fromisoformat(date).date() if date else now.astimezone(self.tz).date()
+            except ValueError:
+                raise Denied("date must look like 2026-11-20")
+            start = datetime.combine(day, datetime.min.time(), self.tz)
+            lo = max([t for t in (start, v.earliest()) if t is not None])
+            if v.presence_hidden:  # a workout's time says someone was home; the house rules say agents can't know
+                return {"sets": [], "_returned": 0}
+            self.memory.db.executescript(SCHEMA)
+            rows = self.memory.db.execute("SELECT * FROM workout_sets WHERE started >= ? AND started < ? ORDER BY started",
+                                          (_iso(lo), _iso(start + timedelta(days=1)))).fetchall()
+            out = []
+            for r in rows:
+                ts = parse_iso(r["started"])
+                cam = r["camera_id"]
+                if cam and not g.allows_camera(cam):
+                    continue
+                if not cam and "*" not in g.cameras:
+                    continue
+                if self.boundaries._camera_blocked(cam or "", "share", ts):
+                    continue
+                s = _json.loads(r["summary"])
+                item = {"time": local_when(r["started"], self.tz, now), "exercise": s["label"], "reps": r["reps"],
+                        "reps_without_form_problems": sum(1 for x in s["reps"] if not x["flags"]),
+                        "form_problems": [{"what": i["say"], "reps": i["reps"]} for i in s["issues"]]}
+                item["coaching"] = r["coach"] if g.detail == "full" and r["coach"] else plain_summary(s)
+                out.append(item)
+            return {"sets": out, "_returned": len(out)}
+        return self._run(grant, "workout_summary", {"date": date}, fn)
 
     async def daily_recap(self, grant: Optional[Grant], date: Optional[str] = None) -> Dict[str, Any]:
         async def fn(v: PolicyView, g: Grant, now):
