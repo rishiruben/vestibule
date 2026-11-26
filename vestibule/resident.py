@@ -445,6 +445,37 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             {**a, "time": local_time(a["ts"], tz), "when": local_when(a["ts"], tz, now)} for a in items
         ]})
 
+    async def get_ladder(request: Request):
+        from .ladder import discover_local_models
+        from .vlm import VLMConfig
+        vcfg = getattr(pipe, "vlm", None) or VLMConfig.from_env()
+        models = await discover_local_models(vcfg.base_url)
+        return JSONResponse({
+            "base_url": vcfg.base_url,
+            "model": vcfg.model,
+            "escalation_model": vcfg.escalation_model,
+            "checks": frames.label_stats() if frames is not None else None,
+            "models": models,
+        })
+
+    async def run_ladder(request: Request):
+        from .ladder import benchmark_models, discover_local_models
+        from .vlm import VLMConfig
+        if frames is None:
+            raise ValueError("saved frames aren't available in this setup")
+        raw = await request.body()
+        body = (await request.json()) if raw.strip() else {}
+        vcfg = getattr(pipe, "vlm", None) or VLMConfig.from_env()
+        models = [str(m).strip() for m in (body.get("models") or []) if str(m).strip()]
+        if not models:
+            found = await discover_local_models(vcfg.base_url)
+            models = [m["id"] for m in found if m.get("downloaded")]
+        if not models and vcfg.model:
+            models = [vcfg.model]
+        if not models:
+            raise ValueError("no local models found to benchmark")
+        return JSONResponse(await benchmark_models(frames, models, base_url=vcfg.base_url, household=household))
+
     R = lambda path, fn, methods=("GET",): Route(path, local(fn), methods=list(methods))  # noqa: E731
     return [
         R("/api/overview", overview), R("/api/ask", ask_route, ("POST",)), R("/api/recap", recap_route),
@@ -463,6 +494,8 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/cameras/{camera_id}/enable", toggle_camera, ("POST",)),
         R("/api/cameras/{camera_id}/disable", toggle_camera, ("POST",)),
         R("/api/modules", modules),
+        R("/api/ladder", get_ladder),
+        R("/api/ladder/run", run_ladder, ("POST",)),
         R("/api/watchers", get_watchers),
         R("/api/watchers/{watcher_id}", put_watcher, ("PUT",)),
         R("/api/watchers/{watcher_id}", delete_watcher, ("DELETE",)),

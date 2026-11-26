@@ -12,11 +12,12 @@ import io
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 import httpx
 from PIL import Image, ImageOps
 
+from .evaluate import is_night
 from .privacy import PrivacyError, Provenance, check_frame_destination
 from .scene import Scene, extract_json, normalize
 
@@ -51,6 +52,9 @@ class VLMConfig:
     max_tokens: int = 700
     temperature: float = 0.1
     max_side: int = 768  # downscale before sending: faster, and it strips EXIF metadata
+    escalation_model: str = ""
+    escalation_base_url: str = ""
+    escalate_on_dim: bool = True
     # Reasoning VLMs (LFM3-VL, Qwen3 thinking) otherwise spend the budget thinking and answer nothing.
     extra_body: Dict[str, Any] = field(
         default_factory=lambda: {"chat_template_kwargs": {"enable_thinking": False}})
@@ -59,7 +63,9 @@ class VLMConfig:
     def from_env(cls) -> "VLMConfig":
         return cls(base_url=os.environ.get("VLM_BASE_URL", DEFAULT_BASE_URL),
                    model=os.environ.get("VLM_MODEL", ""),
-                   api_key=os.environ.get("VLM_API_KEY", "local"))
+                   api_key=os.environ.get("VLM_API_KEY", "local"),
+                   escalation_model=os.environ.get("VLM_ESCALATION_MODEL", ""),
+                   escalation_base_url=os.environ.get("VLM_ESCALATION_BASE_URL", ""))
 
 
 @dataclass
@@ -71,6 +77,8 @@ class SceneResult:
     model: str = ""
     error: str = ""
     usage: Dict[str, Any] = field(default_factory=dict)
+    escalated: bool = False
+    escalation_reason: str = ""
 
 
 def prepare_image(data: bytes, max_side: int = 768) -> bytes:
@@ -140,3 +148,54 @@ async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLM
                            model=model, usage=usage)
     return SceneResult(ok=True, scene=normalize(raw), raw_text=text, seconds=seconds, model=model,
                        usage=usage)
+
+
+def should_escalate(res: SceneResult, *, image: Optional[bytes] = None,
+                    watch_items: Iterable[str] = (), escalate_on_dim: bool = True) -> Optional[str]:
+    if not res.ok or res.scene is None:
+        return "parse_failed"
+    if escalate_on_dim:
+        if res.scene.lighting in ("dim", "dark", "infrared"):
+            return "low_light"
+        if image is not None:
+            try:
+                if is_night(image):
+                    return "low_light"
+            except Exception:  # noqa: BLE001
+                pass
+    hay = " ".join([res.scene.summary, *res.scene.object_names()]).lower()
+    for w in watch_items:
+        ws = str(w).strip().lower()
+        if ws and ws in hay:
+            return "watch_match"
+    return None
+
+
+async def describe_tiered(image: bytes, *, provenance: Provenance, config: Optional[VLMConfig] = None,
+                          client: Optional[httpx.AsyncClient] = None, prompt: str = SCENE_PROMPT,
+                          watch_items: Iterable[str] = ()) -> SceneResult:
+    """Describe a frame with the default model, escalating only on parse failure, dim/IR, or watch hits."""
+    cfg = config or VLMConfig.from_env()
+    res = await describe(image, provenance=provenance, config=cfg, client=client, prompt=prompt)
+    if not cfg.escalation_model:
+        return res
+    reason = should_escalate(res, image=image, watch_items=watch_items, escalate_on_dim=cfg.escalate_on_dim)
+    if not reason:
+        return res
+    esc_cfg = VLMConfig(
+        base_url=cfg.escalation_base_url or cfg.base_url,
+        model=cfg.escalation_model,
+        api_key=cfg.api_key,
+        timeout=cfg.timeout,
+        max_tokens=cfg.max_tokens,
+        temperature=cfg.temperature,
+        max_side=cfg.max_side,
+        extra_body=cfg.extra_body,
+    )
+    esc = await describe(image, provenance=provenance, config=esc_cfg, client=client, prompt=prompt)
+    if esc.ok and esc.scene is not None:
+        esc.escalated = True
+        esc.escalation_reason = reason
+        esc.seconds = round(res.seconds + esc.seconds, 2)
+        return esc
+    return res if res.ok else esc
