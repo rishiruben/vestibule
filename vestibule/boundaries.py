@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from .scene import Scene
+from .changes import canon_name
+from .scene import People, Scene
 
 TOPICS: Dict[str, Dict[str, Any]] = {
     "children": {
@@ -54,8 +55,9 @@ TOPICS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-KINDS = ("topic", "words", "rooms", "cameras", "quiet_hours", "empty_home")
-HARD = {"rooms", "cameras", "quiet_hours", "empty_home"}
+ALLOWLIST_KINDS = ("presence", "activities", "pets", "objects", "food", "workouts")
+KINDS = ("topic", "words", "rooms", "cameras", "quiet_hours", "empty_home", "allowlist")
+HARD = {"rooms", "cameras", "quiet_hours", "empty_home", "allowlist"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -103,13 +105,24 @@ class Rule:
             return "Cameras: " + ", ".join(p.get("cameras", []))
         if self.kind == "quiet_hours":
             return f"Quiet hours {p.get('start')}–{p.get('end')}"
+        if self.kind == "allowlist":
+            cams = [str(x).strip() for x in (p.get("cameras") or []) if str(x).strip()]
+            rooms = [str(x).strip() for x in (p.get("rooms") or []) if str(x).strip()]
+            kinds = [str(x).strip() for x in (p.get("kinds") or []) if str(x).strip()]
+            subjects = [str(x).strip() for x in (p.get("subjects") or []) if str(x).strip()]
+            targets = (["all cameras"] if "*" in cams else cams) + rooms
+            target = ", ".join(targets) or "selected cameras"
+            sub_txt = f" ({', '.join(subjects)})" if subjects else ""
+            return f"Only allow {', '.join(kinds)}{sub_txt} on {target}"
         return "Whether anyone is home"
 
     def to_dict(self) -> Dict[str, Any]:
         d = {"id": self.id, "kind": self.kind, "scope": self.scope, "enabled": self.enabled,
              "params": self.params, "guarantee": self.guarantee, "label": self.label(),
-             "withholds": "the whole moment" if self.whole_scene else
-                          ("matching items" if self.kind in ("topic", "words") else "everything it covers")}
+             "withholds": ("the whole moment" if self.whole_scene else
+                           "matching items" if self.kind in ("topic", "words") else
+                           "everything outside the allowlist" if self.kind == "allowlist" else
+                           "everything it covers")}
         if self.kind == "topic":
             d["help"] = TOPICS[self.params["topic"]]["help"]
         return d
@@ -211,6 +224,16 @@ class Boundaries:
             for k in ("start", "end"):
                 if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(r.params.get(k, ""))):
                     raise ValueError("quiet hours need start and end like 22:00")
+        if r.kind == "allowlist":
+            cams = [str(x).strip() for x in (r.params.get("cameras") or []) if str(x).strip()]
+            rooms = [str(x).strip().lower() for x in (r.params.get("rooms") or []) if str(x).strip()]
+            if not cams and not rooms:
+                raise ValueError("pick at least one camera or room")
+            kinds = [str(x).strip().lower() for x in (r.params.get("kinds") or []) if str(x).strip()]
+            if not kinds or not set(kinds) <= set(ALLOWLIST_KINDS):
+                raise ValueError(f"allowlist kinds must be from {ALLOWLIST_KINDS}")
+            if r.params.get("subjects") is not None and not isinstance(r.params.get("subjects"), list):
+                raise ValueError("subjects must be a list of names")
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", r.id):
             raise ValueError("rule id must be short lowercase letters, digits and dashes")
 
@@ -235,6 +258,70 @@ class Boundaries:
         """Rule id that forbids even describing this camera's frame right now (no model call)."""
         return self._camera_blocked(camera_id, "record", ts)
 
+    def _allowlist_matches_camera(self, r: Rule, camera_id: str) -> bool:
+        cams = [str(x).strip() for x in (r.params.get("cameras") or [])]
+        if "*" in cams or camera_id in cams:
+            return True
+        rooms = [str(x).strip().lower() for x in (r.params.get("rooms") or [])]
+        if rooms:
+            cam = self.memory.camera(camera_id)
+            if cam and cam.room.lower() in rooms:
+                return True
+        return False
+
+    def has_record_allowlist(self, camera_id: str) -> bool:
+        return any(
+            r.kind == "allowlist" and r.scope == "record" and self._allowlist_matches_camera(r, camera_id)
+            for r in self.rules(enabled_only=True)
+        )
+
+    def filter_scene_for_record(self, camera_id: str, scene: Scene) -> tuple[Scene, bool]:
+        matching = [
+            r for r in self.rules(enabled_only=True)
+            if r.kind == "allowlist" and r.scope == "record" and self._allowlist_matches_camera(r, camera_id)
+        ]
+        if not matching:
+            return scene, False
+        allowed_kinds: Optional[Set[str]] = None
+        subject_filters: List[List[str]] = []
+        for r in matching:
+            rk = {str(x).strip().lower() for x in (r.params.get("kinds") or []) if str(x).strip()}
+            allowed_kinds = rk if allowed_kinds is None else (allowed_kinds & rk)
+            subs = [str(x).strip() for x in (r.params.get("subjects") or []) if str(x).strip()]
+            if subs:
+                subject_filters.append(subs)
+        allowed_kinds = allowed_kinds or set()
+
+        def sub_ok(name: str) -> bool:
+            return all(_subject_matches(name, subs) for subs in subject_filters)
+
+        if "presence" not in allowed_kinds:
+            people = People(count=0, activities=[])
+        elif "activities" not in allowed_kinds:
+            people = People(count=scene.people.count, activities=[])
+        elif subject_filters:
+            acts = [a for a in scene.people.activities if sub_ok(a)]
+            people = People(count=scene.people.count, activities=acts)
+        else:
+            people = scene.people
+
+        pets = [] if "pets" not in allowed_kinds else [
+            p for p in scene.pets if not subject_filters or sub_ok(p.kind) or (p.activity and sub_ok(p.activity))
+        ]
+        objects = [] if "objects" not in allowed_kinds else [
+            o for o in scene.objects if not subject_filters or sub_ok(o.name)
+        ]
+        food = [] if "food" not in allowed_kinds else [
+            f for f in scene.food if not subject_filters or sub_ok(f.name)
+        ]
+        return scene.model_copy(update={
+            "summary": "",
+            "people": people,
+            "pets": pets,
+            "objects": objects,
+            "food": food,
+        }), True
+
     def scene_tags(self, scene: Scene) -> List[str]:
         """Ids of content rules this scene touches. Everything the model said is checked.
         Whole-scene rules tag the moment; for never-record, item rules also block storing it."""
@@ -242,20 +329,43 @@ class Boundaries:
                          *(f"{p.kind} {p.activity} {p.location}" for p in scene.pets),
                          *(f"{o.name} {o.location}" for o in scene.objects),
                          *(f.name for f in scene.food)])
+        visual = set(getattr(scene, "sensitive", None) or ())
         tags = []
         for r in self.rules(enabled_only=True):
             pat = _pattern(r.words())
-            if pat and pat.search(text):
+            kw_hit = bool(pat and pat.search(text))
+            vis_hit = r.kind == "topic" and r.params.get("topic") in visual
+            if kw_hit:
                 tags.append(r.id)
+            elif vis_hit:
+                tags.append(r.id if r.whole_scene else f"{r.id}:visual")
         return tags
 
     def record_blocked_by_tags(self, tags: Iterable[str]) -> Optional[str]:
         rec = {r.id for r in self.rules(enabled_only=True) if r.scope == "record"}
-        return next((t for t in tags if t in rec), None)
+        for t in tags:
+            base = t.split(":", 1)[0]
+            if base in rec:
+                return base
+        return None
 
     def share_filter(self):
         """A compiled predicate set for the sharing layer (one per request)."""
         return ShareFilter(self, self.rules(enabled_only=True))
+
+
+def _subject_matches(subject: str, allowed: Iterable[str]) -> bool:
+    sub = canon_name(subject)
+    if not sub:
+        return False
+    sub_words = sub.split()
+    for w in allowed:
+        cw = canon_name(str(w))
+        if not cw:
+            continue
+        if sub == cw or cw in sub_words or sub in cw.split() or (len(cw) > 3 and cw in sub):
+            return True
+    return False
 
 
 class ShareFilter:
@@ -266,6 +376,7 @@ class ShareFilter:
         self.hide_presence = any(r.kind == "empty_home" for r in rules)
         self._content = [(r.id, _pattern(r.words())) for r in rules if r.kind in ("topic", "words")]
         self._tag_rules = {r.id for r in rules if r.whole_scene}
+        self._allowlists = [r for r in rules if r.kind == "allowlist"]
 
     def _hit(self, rule_id: str, n: int = 1) -> None:
         self.withheld[rule_id] = self.withheld.get(rule_id, 0) + n
@@ -279,11 +390,36 @@ class ShareFilter:
             return False
         return True
 
+    def allows_kind(self, camera_id: str, kind: str, count: bool = True) -> bool:
+        for r in self._allowlists:
+            if self.b._allowlist_matches_camera(r, camera_id):
+                allowed = {str(x).strip().lower() for x in (r.params.get("kinds") or [])}
+                if kind not in allowed:
+                    if count:
+                        self._hit(r.id)
+                    return False
+        return True
+
+    def allows_fact(self, camera_id: str, kind: str, subject: str = "", count: bool = True) -> bool:
+        if not self.allows_kind(camera_id, kind, count=count):
+            return False
+        if kind == "presence":
+            return True
+        for r in self._allowlists:
+            if self.b._allowlist_matches_camera(r, camera_id):
+                subs = [str(x).strip() for x in (r.params.get("subjects") or []) if str(x).strip()]
+                if subs and not _subject_matches(subject, subs):
+                    if count:
+                        self._hit(r.id)
+                    return False
+        return True
+
     def text(self, *parts: str, tags: Iterable[str] = ()) -> bool:
         """True if this text (and its stored scene tags) may be shared."""
         for t in tags:
-            if t in self._tag_rules:
-                self._hit(t)
+            base = t.split(":", 1)[0]
+            if t.endswith(":visual") or base in self._tag_rules:
+                self._hit(base)
                 return False
         s = " ".join(p for p in parts if p)
         for rid, pat in self._content:

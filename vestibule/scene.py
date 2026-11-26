@@ -17,6 +17,15 @@ ROOMS = ("kitchen", "living room", "bedroom", "office", "bathroom", "dining room
          "garage", "porch", "yard", "gym", "other", "unknown")
 PET_KINDS = ("dog", "cat", "other")
 LIGHTING = ("bright", "dim", "dark", "infrared", "unknown")
+SENSITIVE_TOPICS = ("children", "valuables", "health")
+
+_SENSITIVE_SYNONYMS = {
+    "child": "children", "baby": "children", "babies": "children", "infant": "children",
+    "kid": "children", "kids": "children", "minor": "children", "toddler": "children",
+    "valuable": "valuables", "security": "valuables", "weapon": "valuables",
+    "medical": "health", "medicine": "health", "medication": "health", "illness": "health",
+    "injury": "health",
+}
 
 MAX_PEOPLE = 20
 MAX_LIST = 25
@@ -63,6 +72,7 @@ class Scene(BaseModel):
     food: List[Food] = Field(default_factory=list)
     room: str = "unknown"
     lighting: str = "unknown"
+    sensitive: List[str] = Field(default_factory=list)
 
     @property
     def present(self) -> bool:
@@ -74,7 +84,7 @@ class Scene(BaseModel):
 
 # ---------------------------------------------------------------- parsing model text
 
-SCENE_KEYS = {"summary", "people", "pets", "objects", "food", "room", "lighting", "description"}
+SCENE_KEYS = {"summary", "people", "pets", "objects", "food", "room", "lighting", "sensitive", "description"}
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
 
 
@@ -219,6 +229,42 @@ def _pet_kind(v: Any) -> str:
     return "other" if s else "other"
 
 
+_SENSITIVE_TERMS = sorted(
+    [(t, t) for t in SENSITIVE_TOPICS] + list(_SENSITIVE_SYNONYMS.items()),
+    key=lambda kv: len(kv[0]),
+    reverse=True,
+)
+
+
+def _sensitive(v: Any) -> List[str]:
+    if v is None:
+        return []
+    items: List[str] = []
+    if isinstance(v, dict):
+        items = [str(k) for k, val in v.items() if val]
+    elif isinstance(v, str):
+        items = re.split(r"[,;]+", v)
+    elif isinstance(v, list):
+        items = [str(x) for x in v]
+    else:
+        items = [str(v)]
+    found = set()
+    for raw in items:
+        s = _text(raw).lower()
+        if not s:
+            continue
+        if s in SENSITIVE_TOPICS:
+            found.add(s)
+            continue
+        if s in _SENSITIVE_SYNONYMS:
+            found.add(_SENSITIVE_SYNONYMS[s])
+            continue
+        for term, canonical in _SENSITIVE_TERMS:
+            if term in s:
+                found.add(canonical)
+    return sorted(found)
+
+
 def _dedupe(items: list, key) -> list:
     seen, out = set(), []
     for it in items:
@@ -295,4 +341,5 @@ def normalize(raw: Optional[dict]) -> Scene:
         food=food,
         room=_room(raw.get("room") or raw.get("location")),
         lighting=_lighting(raw.get("lighting")),
+        sensitive=_sensitive(raw.get("sensitive") if "sensitive" in raw else raw.get("flags")),
     )

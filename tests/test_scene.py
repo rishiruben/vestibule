@@ -82,3 +82,11 @@ def test_normalize_garbage_is_safe():
     assert s.people.count == 0 and s.objects == [] and s.room == "unknown"
     long = normalize({"summary": "x" * 5000, "objects": [{"name": f"o{i}"} for i in range(100)]})
     assert len(long.summary) == 300 and len(long.objects) == 25
+
+
+def test_normalize_and_extract_sensitive_topics():
+    assert extract_json('{"sensitive": ["children"]}') == {"sensitive": ["children"]}
+    assert normalize({"sensitive": ["Baby", "Valuables", "children"]}).sensitive == ["children", "valuables"]
+    assert normalize({"sensitive": "medical; weapon, none"}).sensitive == ["health", "valuables"]
+    assert normalize({"flags": {"children": True, "valuables": False, "health": True}}).sensitive == ["children", "health"]
+    assert normalize({"sensitive": ["none", "", "unknown", 123]}).sensitive == []

@@ -216,13 +216,25 @@ class PolicyView:
         for s in self.memory.now(self._cam_ids(camera_ids), self.now_ts):
             s = dict(s)
             if f is not None:
-                if not f.camera(s["camera_id"], self.now_ts):
+                cid = s["camera_id"]
+                if not f.camera(cid, self.now_ts):
                     continue  # house rule: this camera/room/time is never shared
                 if s.get("tags") and not f.text(tags=s["tags"]):
                     s["activities"], s["objects"] = [], []  # the current scene touches a content rule
                 s["objects"] = [(o, l) for o, l in s["objects"] if f.text(o, l)]
                 if f.hide_presence:
                     s["people"], s["activities"] = 0, []
+                if s["people"] and not f.allows_kind(cid, "presence"):
+                    s["people"], s["activities"] = 0, []
+                if s["activities"]:
+                    if not f.allows_kind(cid, "activities"):
+                        s["activities"] = []
+                    else:
+                        s["activities"] = [a for a in s["activities"] if f.allows_fact(cid, "activities", a)]
+                if s["pets"]:
+                    s["pets"] = [(pk, pa) for pk, pa in s["pets"] if f.allows_fact(cid, "pets", pk)]
+                if s["objects"]:
+                    s["objects"] = [(o, l) for o, l in s["objects"] if f.allows_fact(cid, "objects", o)]
             if "presence" not in k:
                 s["people"] = 0
             if "activities" not in k or "presence" not in k:
@@ -257,6 +269,7 @@ class PolicyView:
         if self.filter is not None:
             f = self.filter
             evs = [e for e in evs if f.camera(e["camera_id"], parse_iso(e["ts"]))
+                   and f.allows_fact(e["camera_id"], EVENT_KIND[e["kind"]], e["subject"])
                    and f.text(e["text"], e["subject"], e.get("detail") or "", e.get("before") or "",
                               e.get("after") or "", tags=json.loads(e.get("tags") or "[]"))][:limit]
         return evs
