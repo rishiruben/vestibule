@@ -1,7 +1,11 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "vestibule"
 version = "0.1.0"
-description = "Private on-device perception gateway: home cameras -> local VLM -> policy-filtered text for your agents."
+description = "The filter between your home and your AI agents: local models turn what your home senses into text, and agents get only what you allow."
 requires-python = ">=3.11"
 dependencies = [
   "pydantic==2.11.7",
@@ -11,6 +15,9 @@ dependencies = [
   "reolink-aio==0.23.2",
   "cryptography==50.0.2",
 ]
+
+[project.scripts]
+vestibule = "vestibule.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest==8.3.3"]

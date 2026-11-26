@@ -22,4 +22,9 @@ def home_dir() -> Path:
 
 
 def default_db() -> str:
-    return "homebase.db" if Path("homebase.db").exists() and not Path("vestibule.db").exists() else "vestibule.db"
+    """A database in the current folder wins (development, and installs from before the rename);
+    otherwise it lives next to the secrets, so `vestibule start` finds it from any folder."""
+    for name in ("vestibule.db", "homebase.db"):
+        if Path(name).exists():
+            return name
+    return str(home_dir() / "vestibule.db")

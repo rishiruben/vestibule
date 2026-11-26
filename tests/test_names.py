@@ -10,7 +10,7 @@ def test_old_settings_folder_and_database_still_work(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(names.Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    assert names.home_dir() == tmp_path / ".vestibule" and names.default_db() == "vestibule.db"
+    assert names.home_dir() == tmp_path / ".vestibule" and names.default_db() == str(tmp_path / ".vestibule" / "vestibule.db")
     (tmp_path / ".homebase").mkdir()
     (tmp_path / "homebase.db").write_text("")
     assert names.home_dir() == tmp_path / ".homebase" and names.default_db() == "homebase.db"

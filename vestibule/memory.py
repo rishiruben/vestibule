@@ -93,8 +93,8 @@ class Memory:
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         if str(path) != ":memory:":
+            self.db.execute("PRAGMA busy_timeout=5000")  # first, so two processes opening a new file wait for each other
             self.db.execute("PRAGMA journal_mode=WAL")  # the MCP server and the ingest process share the file
-            self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
         have = {r["name"] for r in self.db.execute("PRAGMA table_info(cameras)")}
         for col, decl in _CAMERA_COLUMNS.items():

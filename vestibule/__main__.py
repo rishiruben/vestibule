@@ -1,5 +1,9 @@
 """Resident command line.
 
+  vestibule start [--lan]           the app (http://localhost:8080) and the agent server, together
+  vestibule demo                    a demo home with no cameras (http://localhost:8090)
+  vestibule doctor                  check Lemonade, the model and a test frame
+
   python -m vestibule camera add kitchen "Kitchen cam" kitchen
   python -m vestibule camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --secret-env VESTIBULE_CAM_LIVING --poll 30
   python -m vestibule camera pair phone --base-url https://192.168.1.20:8080
@@ -12,7 +16,7 @@
   VESTIBULE_AGENT_TOKEN=hb_... python -m vestibule serve --stdio
   python -m vestibule ask "where are my keys?"
 
-The database is VESTIBULE_DB (default ./vestibule.db).
+The database is VESTIBULE_DB (default ~/.vestibule/vestibule.db, or ./vestibule.db if one is here).
 """
 from __future__ import annotations
 
@@ -22,6 +26,8 @@ import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List
 
 from .ask import ask
 from .llm import LLMConfig
@@ -30,8 +36,135 @@ from .names import default_db, env
 from .policy import DETAILS, KINDS, Policy
 
 
+DEFAULT_MODEL = "LFM3-VL-2B-GGUF"  # Lemonade's 1.4 GB vision model: fast enough for every camera on a laptop
+
+
 def _db() -> Memory:
-    return Memory(env("DB") or default_db())
+    path = env("DB") or default_db()
+    folder = Path(path).parent
+    if not folder.exists():
+        folder.mkdir(parents=True, mode=0o700)
+    return Memory(path)
+
+
+def _lemonade(base_url: str, model: str, timeout: float = 4.0) -> Dict[str, Any]:
+    """What Lemonade says about itself and the model: {"up", "downloaded", "error"}."""
+    import httpx
+    root = base_url.rstrip("/").removesuffix("/v1")
+    try:
+        with httpx.Client(timeout=timeout) as c:
+            c.get(root + "/api/v1/health").raise_for_status()
+            models = c.get(root + "/api/v1/models", params={"show_all": "true"}).json().get("data", [])
+    except Exception as exc:  # noqa: BLE001
+        return {"up": False, "downloaded": False, "error": f"{type(exc).__name__}"}
+    m = next((x for x in models if x.get("id") == model), None)
+    return {"up": True, "downloaded": bool(m and m.get("downloaded", True)), "known": m is not None, "error": ""}
+
+
+def _start(a) -> int:
+    """Run the resident app and the agent (MCP) server as two child processes, stop both together."""
+    import signal
+    import subprocess
+    import time
+    from .resident import _lan_ip
+    from .vlm import VLMConfig
+    base = VLMConfig.from_env().base_url
+    lem = _lemonade(base, a.model)
+    if not lem["up"]:
+        print(f"! Lemonade isn't answering at {base}. Start it (https://lemonade-server.ai), or the app runs\n"
+              "  but can't describe frames yet.", file=sys.stderr)
+    elif not lem["downloaded"]:
+        print(f"! The model {a.model} isn't downloaded. Run: lemonade pull {a.model}", file=sys.stderr)
+    # Create the database and every table once, before two processes race to set it up.
+    from .boundaries import Boundaries
+    from .connect import ConnectCodes
+    from .frames import FrameStore
+    from .household import Household
+    mem = _db()
+    Policy(mem), Boundaries(mem), Household(mem), FrameStore(mem), ConnectCodes(mem)
+    mem.db.close()
+    agent_host = "0.0.0.0" if a.lan else "127.0.0.1"
+    public = f"http://{_lan_ip() if a.lan else '127.0.0.1'}:{a.agent_port}"
+    py = [sys.executable, "-m", "vestibule"]
+    procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model]),
+             subprocess.Popen(py + ["serve", "--http", "--host", agent_host, "--port", str(a.agent_port),
+                                    "--public-url", public])]
+    print(f"\nVestibule is running.\n  Your app:      http://localhost:{a.port}   (only on this computer)\n"
+          f"  Agent server:  {public}/mcp   ({'other machines on your network' if a.lan else 'this computer only; add --lan for agents elsewhere'})\n"
+          f"  Model:         {a.model} via Lemonade\nPress Ctrl+C to stop.\n")
+    stop = False
+
+    def _stop(*_):
+        nonlocal stop
+        stop = True
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
+    code = 0
+    while not stop:
+        for p in procs:
+            if p.poll() is not None:
+                print(f"A Vestibule process stopped (exit {p.returncode}); stopping the other.", file=sys.stderr)
+                code, stop = p.returncode or 1, True
+        time.sleep(0.5)
+    for p in procs:
+        if p.poll() is None:
+            p.terminate()
+    for p in procs:
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    return code
+
+
+def _demo(argv: List[str]) -> int:
+    import runpy
+    script = Path(__file__).resolve().parent.parent / "scripts" / "demo_app.py"
+    if not script.exists():
+        print("The demo lives in scripts/demo_app.py in the source folder.", file=sys.stderr)
+        return 2
+    sys.argv = [str(script)] + argv
+    runpy.run_path(str(script), run_name="__main__")
+    return 0
+
+
+def _doctor(a) -> int:
+    """Check each piece in order and say what to do about the first one that fails."""
+    import io
+    import time
+    from PIL import Image, ImageDraw
+    from .privacy import Provenance
+    from .vlm import VLMConfig, describe
+    ok = True
+
+    def line(good: bool, what: str, fix: str = "") -> None:
+        nonlocal ok
+        ok = ok and good
+        print(f"  {'ok ' if good else 'NO '} {what}" + (f"\n       -> {fix}" if fix and not good else ""))
+
+    print("Vestibule doctor")
+    line(sys.version_info >= (3, 11), f"Python {sys.version.split()[0]}", "Vestibule needs Python 3.11 or newer.")
+    cfg = VLMConfig.from_env()
+    cfg.model = a.model
+    lem = _lemonade(cfg.base_url, a.model)
+    line(lem["up"], f"Lemonade at {cfg.base_url}", "Install and start Lemonade: https://lemonade-server.ai")
+    if lem["up"]:
+        line(lem["downloaded"], f"model {a.model} downloaded", f"lemonade pull {a.model}")
+    if ok:
+        im = Image.new("RGB", (640, 360), (214, 206, 190))  # a synthetic test picture, not a camera frame
+        d = ImageDraw.Draw(im)
+        d.rectangle((60, 220, 330, 300), outline=(60, 50, 40), width=6)
+        d.ellipse((420, 120, 520, 220), fill=(180, 60, 50))
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG")
+        t = time.monotonic()
+        res = asyncio.run(describe(buf.getvalue(), provenance=Provenance.PUBLIC, config=cfg))
+        line(res.ok, f"test frame described in {time.monotonic() - t:.1f}s",
+             res.error or "the model answered, but not in the expected format")
+    db = env("DB") or default_db()
+    line(True, f"database: {db}")
+    print("\nAll good. Run: vestibule start" if ok else "\nFix the first NO above, then run vestibule doctor again.")
+    return 0 if ok else 1
 
 
 def main(argv=None) -> int:
@@ -78,9 +211,25 @@ def main(argv=None) -> int:
     rn = sub.add_parser("run", help="run the camera bridge + ingest app (phones push frames here)")
     rn.add_argument("--host", default="127.0.0.1"); rn.add_argument("--port", type=int, default=8080)
     rn.add_argument("--tls-cert"); rn.add_argument("--tls-key")
-    rn.add_argument("--vlm-model", default=None, help="Lemonade model name (default: VLM_MODEL env)")
+    rn.add_argument("--vlm-model", default=None, help=f"Lemonade model name (default: VLM_MODEL env, else {DEFAULT_MODEL})")
 
+    st = sub.add_parser("start", help="run the app and the agent server together")
+    st.add_argument("--model", default=env("VLM_MODEL") or os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
+    st.add_argument("--port", type=int, default=8080)
+    st.add_argument("--agent-port", type=int, default=8765)
+    st.add_argument("--lan", action="store_true", help="let agents on other machines on your network connect")
+    sub.add_parser("demo", help="a demo home with no cameras (extra options go to scripts/demo_app.py)")
+    dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
+    dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
+
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["demo"]:
+        return _demo(argv[1:])
     a = ap.parse_args(argv)
+    if a.cmd == "start":
+        return _start(a)
+    if a.cmd == "doctor":
+        return _doctor(a)
     mem = _db()
     pol = Policy(mem)
 
@@ -182,8 +331,8 @@ def main(argv=None) -> int:
                   "(see docs/CAMERAS.md), and frames would cross the LAN unencrypted.", file=sys.stderr)
         from .vlm import VLMConfig
         vcfg = VLMConfig.from_env()
-        if a.vlm_model:
-            vcfg.model = a.vlm_model
+        a.vlm_model = a.vlm_model or vcfg.model or DEFAULT_MODEL
+        vcfg.model = a.vlm_model
         from .boundaries import Boundaries
         bounds = Boundaries(mem)
         llm = LLMConfig.from_env()
