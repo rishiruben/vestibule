@@ -133,4 +133,9 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         """Routine baselines and gentle anomalies (pet sightings, unusual-hour room activity) over the last N days."""
         return api.routine_status(current(), days)
 
+    @mcp.tool()
+    def recent_alerts(hours: float = 24) -> dict:
+        """Recent watcher alerts from the last N hours (within your access and house rules)."""
+        return api.recent_alerts(current(), hours)
+
     return mcp

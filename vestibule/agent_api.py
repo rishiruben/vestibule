@@ -162,6 +162,41 @@ class AgentAPI:
             return {**res, "_returned": len(res["pet_routines"]) + len(res["anomalies"])}
         return self._run(grant, "routine_status", {"days": days}, fn)
 
+    def recent_alerts(self, grant: Optional[Grant], hours: float = 24) -> Dict[str, Any]:
+        def fn(v: PolicyView, g: Grant, now):
+            from .policy import EVENT_KIND
+            from .watchers import Watchers
+            self._need_detail(g, "summary", "alerts")
+            hrs = max(0.0, min(float(hours), 24 * 7))
+            since = now - timedelta(hours=hrs)
+            lo = v.earliest()
+            if lo and lo > since:
+                since = lo
+            if g.history_hours == 0:
+                return {"alerts": [], "_returned": 0}
+            ws = Watchers(self.memory, boundaries=self.boundaries)
+            out = []
+            for a in ws.alerts(since=since, limit=200):
+                if not g.allows_camera(a["camera_id"]):
+                    continue
+                dk = EVENT_KIND.get(a["kind"], "objects")
+                if dk not in g.kinds:
+                    continue
+                if v.presence_hidden and dk == "presence":
+                    continue
+                if v.filter is not None:
+                    ts = parse_iso(a["ts"])
+                    if not v.filter.camera(a["camera_id"], ts):
+                        continue
+                    if not v.filter.allows_fact(a["camera_id"], dk, a["subject"]):
+                        continue
+                    if not v.filter.text(a["text"], a["subject"], tags=a["tags"]):
+                        continue
+                out.append({"time": local_when(a["ts"], self.tz, now), "room": a["room"],
+                            "watcher": a["watcher_id"], "what": a["text"]})
+            return {"alerts": out, "_returned": len(out)}
+        return self._run(grant, "recent_alerts", {"hours": hours}, fn)
+
     def pets_status(self, grant: Optional[Grant]) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):
             self._need(g, "pets", "pets")
