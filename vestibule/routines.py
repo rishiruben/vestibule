@@ -119,7 +119,7 @@ def routine_baseline(view, *, now: datetime, tz, days: int = 7) -> Dict[str, Any
             room = e["room"]
             if d < today:
                 room_prior_days.setdefault(room, set()).add(d)
-                if 0 <= h <= 5:
+                if dt_utc < night_cutoff and 0 <= h <= 5:
                     room_prior_night.add(room)
             if dt_utc >= night_cutoff and 0 <= h <= 5:
                 recent_night.append((room, d, h, e["ts"], e["text"]))

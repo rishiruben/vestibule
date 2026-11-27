@@ -364,7 +364,9 @@ def main(argv=None) -> int:
             llm.model = a.vlm_model  # one model for scenes and answers: no swapping on a laptop
         from .frames import FrameStore
         from .household import Household
-        pipe = Pipeline(mem, vcfg, boundaries=bounds, household=Household(mem), frames=FrameStore(mem))
+        from .watchers import Watchers
+        pipe = Pipeline(mem, vcfg, boundaries=bounds, household=Household(mem), frames=FrameStore(mem),
+                        watchers=Watchers(mem, boundaries=bounds))
         app = build_app(Bridge(pipe), boundaries=bounds, policy=pol, llm=llm)
         uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning")
     elif a.cmd == "ask":

@@ -71,6 +71,55 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
             return JSONResponse({"error": "unknown camera or bad camera token"}, status_code=401)
         return JSONResponse({"reused": bridge.same(cid)})
 
+    def _auth_or_local_cam(request: Request):
+        cid = request.path_params["camera_id"]
+        if _local(request):
+            if memory.camera(cid) is None:
+                return None, JSONResponse({"error": f"unknown camera {cid}"}, status_code=404)
+            return cid, None
+        authed = _camera_auth(request)
+        if authed is None:
+            return None, JSONResponse({"error": "unknown camera or bad camera token"}, status_code=401)
+        return authed, None
+
+    async def wake(request: Request):
+        cid, err = _auth_or_local_cam(request)
+        if err is not None:
+            return err
+        bridge.trigger_burst(cid)
+        return JSONResponse({"ok": True, "camera": cid, "bursting": bridge.is_bursting(cid)})
+
+    async def audio(request: Request):
+        from .audio import AudioEvent, AudioIngest
+        cid, err = _auth_or_local_cam(request)
+        if err is not None:
+            return err
+        ing = AudioIngest(memory, boundaries=boundaries, watchers=getattr(pipe, "watchers", None))
+        ctype = request.headers.get("content-type", "").lower()
+        if ctype.startswith("application/json"):
+            try:
+                body = await request.json()
+            except Exception:  # noqa: BLE001
+                return JSONResponse({"error": "invalid JSON audio event"}, status_code=400)
+            if not isinstance(body, dict):
+                return JSONResponse({"error": "expected JSON object"}, status_code=400)
+            ev = AudioEvent(
+                kind=str(body.get("kind") or "other"),
+                confidence=float(body.get("confidence", 1.0)),
+                camera_id=cid,
+                ts=clock(),
+                detail=str(body.get("detail") or ""),
+            )
+            return JSONResponse(ing.process_event(ev))
+        raw = await request.body()
+        if not raw or len(raw) > MAX_FRAME:
+            return JSONResponse({"error": "send PCM-16 audio up to 5 MB"}, status_code=413 if raw else 400)
+        try:
+            sr = int(request.query_params.get("sample_rate", 16000))
+        except ValueError:
+            return JSONResponse({"error": "sample_rate must be an integer"}, status_code=400)
+        return JSONResponse(ing.process_pcm(cid, raw, sample_rate=sr, ts=clock()))
+
     async def status(request: Request):
         if not _local(request):
             return JSONResponse({"error": "status is only available on this machine"}, status_code=403)
@@ -168,6 +217,8 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         *resident_routes(bridge, policy=policy, boundaries=boundaries, llm=llm, clock=clock),
         Route("/api/cameras/{camera_id}/frame", frame, methods=["POST"]),
         Route("/api/cameras/{camera_id}/same", same, methods=["POST"]),
+        Route("/api/cameras/{camera_id}/wake", wake, methods=["POST"]),
+        Route("/api/cameras/{camera_id}/audio", audio, methods=["POST"]),
         Route("/api/status", status), Route("/api/pause", pause, methods=["POST"]),
         Route("/api/resume", pause, methods=["POST"]),
         Route("/workout", workout_page),

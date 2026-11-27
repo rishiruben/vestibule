@@ -230,6 +230,11 @@ class Bridge:
                     self._thumb[cid] = th
                     self._sent_at[cid] = self._monotonic()
                     st.last_error = ""
+                    if out.alerts and getattr(self.pipeline, "watchers", None) is not None:
+                        try:
+                            await self.pipeline.watchers.deliver_webhooks(out.alerts, client=self.client)
+                        except Exception:  # noqa: BLE001
+                            pass
                 else:
                     st.errors += 1
                     st.last_error = out.error[:200]

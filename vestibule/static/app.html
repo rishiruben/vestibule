@@ -204,6 +204,7 @@ views.home = async (main) => {
     <p class="lead">Only you see this page. Agents get only what your boundaries allow.</p>
     <div id="setupNudge"></div>
     <div id="quickConfirm"></div>
+    <div id="routineNotes"></div>
     <div class="kpis" id="kpis"></div>
     <div class="card" style="margin-bottom:14px">
       <h2>Ask your home</h2>
@@ -263,6 +264,13 @@ views.home = async (main) => {
   };
   await draw();
   await drawQuickConfirm();
+  api("/api/pets").then((p) => {
+    const box = $("#routineNotes");
+    const notes = p?.routines?.notes || [];
+    if (box && notes.length) {
+      box.innerHTML = `<div class="ok-notice" style="margin-bottom:14px"><strong>Routine insights:</strong> ${notes.map((n) => esc(n)).join(" · ")}</div>`;
+    }
+  }).catch(() => {});
   refreshTimer = setInterval(() => draw().catch(() => {}), 5000);
 };
 
@@ -655,6 +663,7 @@ views.cameras = async (main) => {
       <table style="margin-top:10px">
         <tr><th>Last heard</th><td>${esc(c.last_seen || "never")}</td></tr>
         <tr><th>Frames</th><td>${c.polled} received · ${c.unchanged} unchanged · ${c.sent} described${c.dropped ? ` · ${c.dropped} skipped` : ""}${c.blocked ? ` · ${c.blocked} blocked by a rule` : ""}</td></tr>
+        <tr><th>Polling</th><td>${c.source === "browser" ? "push" : `every ${esc(c.poll_s)}s`}${c.bursting ? ` · <span class="chip info">Bursting (${esc(c.effective_poll_s)}s)</span>` : ""}${c.bursts ? ` · ${c.bursts} burst${c.bursts === 1 ? "" : "s"}` : ""}</td></tr>
         <tr><th>Model time</th><td>${c.vlm_p50_s != null ? `${c.vlm_p50_s}s typical, ${c.vlm_p95_s}s slowest` : "—"}</td></tr>
         ${c.errors ? `<tr><th>Errors</th><td style="color:var(--bad)">${c.errors}${c.last_error ? ` · ${esc(c.last_error)}` : ""}</td></tr>` : ""}
       </table>

@@ -65,3 +65,80 @@ def test_status_and_pause_are_local_only_and_page_is_served():
     page = c.get("/cam")
     assert page.status_code == 200 and "Vestibule Camera" in page.text and "synthetic" in page.text
     assert page.headers["cache-control"] == "no-store"
+
+
+def test_wake_and_audio_endpoints():
+    m, b, c = make()
+    tok = m.issue_ingest_token("phone")
+    # Local wake works; remote requires camera token
+    r1 = c.post("/api/cameras/phone/wake")
+    assert r1.status_code == 200 and r1.json()["bursting"] is True
+
+    remote = TestClient(build_app(b, start_bridge=False), client=("192.168.1.77", 5000))
+    assert remote.post("/api/cameras/phone/wake").status_code == 401
+    r2 = remote.post("/api/cameras/phone/wake", headers={"X-Camera-Token": tok})
+    assert r2.status_code == 200 and r2.json()["bursting"] is True
+
+    # JSON audio event + baby_crying auto-tagging
+    a1 = c.post("/api/cameras/living/audio", json={"kind": "doorbell", "detail": "front door"})
+    assert a1.status_code == 200 and a1.json()["kind"] == "doorbell"
+    a2 = remote.post("/api/cameras/phone/audio", json={"kind": "baby_crying"}, headers={"X-Camera-Token": tok})
+    assert a2.status_code == 200 and "children" in a2.json()["tags"]
+
+    # Binary PCM-16 audio endpoint
+    import math, struct
+    pcm = struct.pack("<3200h", *[int(16000 * math.sin(2 * math.pi * 3100 * i / 16000)) for i in range(3200)])
+    a3 = c.post("/api/cameras/phone/audio?sample_rate=16000", content=pcm,
+                headers={"Content-Type": "application/octet-stream"})
+    assert a3.status_code == 200 and a3.json()["kind"] == "smoke_alarm"
+
+
+def test_bridge_delivers_watcher_webhooks_on_process_next():
+    import asyncio, httpx
+    from vestibule.boundaries import Boundaries
+    from vestibule.watchers import Watcher, Watchers
+
+    m = Memory()
+    m.add_camera("porch", "Porch cam", "porch")
+    b = Boundaries(m)
+    ws = Watchers(m, boundaries=b)
+    ws.save(Watcher("pkg", "Package alert", "item_appeared",
+                    params={"subjects": ["package"]}, cooldown_s=0, webhook_url="http://127.0.0.1:9999/hook"))
+    pipe = Pipeline(m, boundaries=b, watchers=ws, confirm_in=1)
+
+    delivered = []
+
+    def handler(req):
+        delivered.append(req.read().decode())
+        return httpx.Response(200)
+
+    async def analyze(cid, data, ts):
+        return pipe.process_scene(cid, normalize({"objects": [{"name": "package", "location": "step"}]}), ts)
+
+    br = Bridge(pipe, analyze=analyze, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    br.submit("porch", jpeg())
+    asyncio.run(br.process_next())
+    assert len(delivered) == 1 and "package" in delivered[0]
+
+
+def test_demo_app_builds_all_features(tmp_path):
+    import importlib.util
+    from pathlib import Path
+    from zoneinfo import ZoneInfo
+    from vestibule.routines import routine_baseline, stitch_object_trail
+    from vestibule.watchers import Watchers
+    from vestibule.workouts import WorkoutStore
+    from vestibule.frames import FrameStore
+
+    spec = importlib.util.spec_from_file_location("demo_app", Path(__file__).resolve().parent.parent / "scripts" / "demo_app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    mem = mod.build(tmp_path / "demo.db")
+    assert len(Watchers(mem).list()) == 2
+    assert len(Watchers(mem).alerts()) >= 1
+    assert any(x["kind"] == "cross_room_move" for x in stitch_object_trail(mem, "keys"))
+    rt = routine_baseline(mem, now=mod.datetime.now(mod.timezone.utc), tz=ZoneInfo("America/New_York"))
+    assert len(rt["anomalies"]) >= 1
+    assert any(e["kind"] == "sound_detected" for e in mem.events())
+    assert len(WorkoutStore(mem, FrameStore(mem, tmp_path / "demo.db-frames", key=mod.DEMO_KEY)).list()) == 1
