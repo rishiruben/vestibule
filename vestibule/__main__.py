@@ -1,12 +1,14 @@
 """Resident command line.
 
-  vestibule start [--lan]           the app (http://localhost:8080) and the agent server, together
+  vestibule start [--lan] [--phone] the app (http://localhost:8080) and the agent server, together;
+                                    --phone also serves phones on your network over HTTPS (:8443)
   vestibule demo                    a demo home with no cameras (http://localhost:8090)
   vestibule doctor                  check Lemonade, the model and a test frame
 
   python -m vestibule camera add kitchen "Kitchen cam" kitchen
   python -m vestibule camera add living "Living room" "living room" --source reolink --url http://192.168.1.50 --secret-env VESTIBULE_CAM_LIVING --poll 30
   python -m vestibule camera pair phone --base-url https://192.168.1.20:8080
+  python -m vestibule run [--port 8080] [--phone-port 8443]
   python -m vestibule run [--host 0.0.0.0 --port 8080 --tls-cert cert.pem --tls-key key.pem]
   python -m vestibule grant add Hermes --cameras kitchen,living --kinds presence,pets,objects --detail summary --history 24
   python -m vestibule grant list
@@ -32,7 +34,7 @@ from typing import Any, Dict, List
 from .ask import ask
 from .llm import LLMConfig
 from .memory import Memory
-from .names import default_db, env
+from .names import default_db, env, home_dir
 from .policy import DETAILS, KINDS, Policy
 
 
@@ -89,12 +91,14 @@ def _start(a) -> int:
     # Both processes use the same local model: the app for scenes and answers, the agent server
     # for answers to ask_home and daily_recap (without it they fall back to listing facts).
     child_env = {**os.environ, "VLM_MODEL": os.environ.get("VLM_MODEL") or a.model}
-    procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model], env=child_env),
+    phone = ["--phone-port", str(a.phone_port)] if a.phone else []
+    procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model] + phone, env=child_env),
              subprocess.Popen(py + ["serve", "--http", "--host", agent_host, "--port", str(a.agent_port),
                                     "--public-url", public], env=child_env)]
     print(f"\nVestibule is running.\n  Your app:      http://localhost:{a.port}   (only on this computer)\n"
           f"  Agent server:  {public}/mcp   ({'other machines on your network' if a.lan else 'this computer only; add --lan for agents elsewhere'})\n"
-          f"  Model:         {a.model} via Lemonade\nPress Ctrl+C to stop.\n")
+          + (f"  Phones:        https://{_lan_ip()}:{a.phone_port}/workout   (pair a phone from the app's Cameras page first)\n" if a.phone else "")
+          + f"  Model:         {a.model} via Lemonade\nPress Ctrl+C to stop.\n")
     stop = False
 
     def _stop(*_):
@@ -214,6 +218,8 @@ def main(argv=None) -> int:
     rn = sub.add_parser("run", help="run the camera bridge + ingest app (phones push frames here)")
     rn.add_argument("--host", default="127.0.0.1"); rn.add_argument("--port", type=int, default=8080)
     rn.add_argument("--tls-cert"); rn.add_argument("--tls-key")
+    rn.add_argument("--phone-port", type=int, default=None,
+                    help="also serve phones on your network over HTTPS on this port (certificate made for you)")
     rn.add_argument("--vlm-model", default=None, help=f"Lemonade model name (default: VLM_MODEL env, else {DEFAULT_MODEL})")
 
     st = sub.add_parser("start", help="run the app and the agent server together")
@@ -221,6 +227,8 @@ def main(argv=None) -> int:
     st.add_argument("--port", type=int, default=8080)
     st.add_argument("--agent-port", type=int, default=8765)
     st.add_argument("--lan", action="store_true", help="let agents on other machines on your network connect")
+    st.add_argument("--phone", action="store_true", help="serve phones on your network over HTTPS, for the phone camera and workouts")
+    st.add_argument("--phone-port", type=int, default=8443)
     sub.add_parser("demo", help="a demo home with no cameras (extra options go to scripts/demo_app.py)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
     dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
@@ -344,8 +352,23 @@ def main(argv=None) -> int:
         from .frames import FrameStore
         from .household import Household
         pipe = Pipeline(mem, vcfg, boundaries=bounds, household=Household(mem), frames=FrameStore(mem))
+        phone_ip = None
+        if a.phone_port:
+            from .resident import _lan_ip
+            phone_ip = _lan_ip()
+            if phone_ip == "127.0.0.1":
+                print("! No home network address found, so phones can't connect. Starting without --phone-port.", file=sys.stderr)
+                phone_ip = None
+            else:
+                os.environ["VESTIBULE_PHONE_URL"] = f"https://{phone_ip}:{a.phone_port}"   # pairing links point here
         app = build_app(Bridge(pipe), boundaries=bounds, policy=pol, llm=llm)
-        uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning")
+        if phone_ip:
+            from . import phone
+            cert, key = phone.ensure_cert(home_dir() / "certs", phone_ip)
+            print(f"Phones on your network: https://{phone_ip}:{a.phone_port} (the certificate warning is expected once)", file=sys.stderr)
+            phone.serve(app, host=a.host, port=a.port, phone_port=a.phone_port, cert=cert, key=key)
+        else:
+            uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning")
     elif a.cmd == "ask":
         ans = asyncio.run(ask(a.question, mem, llm=LLMConfig.from_env()))
         print(ans.text)

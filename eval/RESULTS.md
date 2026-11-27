@@ -300,6 +300,40 @@ Three fixes:
 - **The dumbbell pick-up was counted as a lunge.** From the front, bending forward makes the torso look shorter instead of tilted. A squat or lunge rep is now rejected when the torso drops below 62% of its standing length (side-on: when it tilts past 65°).
 
 **Not covered yet:**
-- **Curls.** The only public-domain curl clip found (CDC) has two people and camera cuts, so it isn't scored.
+- **Curls.** The only public-domain curl clip found (CDC) has two people and camera cuts, so it isn't scored. (Covered in the next section.)
 - **Form flags on real bad reps.** These are checked only on synthetic skeletons so far.
 - **The resident's own sets** are the next test.
+
+## Curls on real footage, and a leg-curl negative — 2026-11-26
+
+**Setup:** same as above (`scripts/bench_reps.py`, real `/workout` page, headless Chrome, 1×).
+- Clips: Western University Health Education Media Library, Schulich School of Medicine and
+  Dentistry, CC BY-NC 4.0. Kept out of the repo.
+- Hand counts from 4 fps contact sheets, checked against the per-frame elbow angles (`?trace`).
+
+| Clip | View | Hand count | Before | After | Detected |
+|---|---|---|---|---|---|
+| Side bicep curl 1 | side | 5 (first rep starts on frame 1) | 4 | **4** | curl |
+| Side bicep curl 2 | side | 5 (last rep ends on the final frame) | 5 | **5** | curl |
+| Bicep curl, front | front, one arm, other hand on hip | 4 | 0 | **4** | curl |
+| Hammer curl, front | front, one arm | 5 | 0 | **5** | curl |
+| Hammer curl, side | side, partial range (arm never straightens) | 5 (first rep starts mid-curl) | 2 | **4**, all flagged "straighten your arm" | curl |
+| Standing leg curl (labelled "hammer curl" in the library) | front, hands on hips | 0 | 3 counted as squats when squat was chosen | **0**, in auto, squat and lunge modes | none |
+
+Counts are "Before" and "After" with curl chosen. Auto mode gives the same counts. A count one
+short is accepted only where the clip starts in the middle of the first rep.
+
+**Fixes:**
+- **Front-on curls counted nothing.** The counter followed the arm that was easier to see, which was
+  the arm resting on the hip. Each arm is now counted separately. Two arms moving together
+  (overlapping in time by more than half) count once; alternating arms count once each.
+- **Curls that don't straighten weren't counted.** The arm now only has to open past 120° (was
+  140°) to finish a rep, and anything short of 150° is flagged.
+- **A standing leg curl was counted as squats.** A squat or lunge rep now needs the hips to drop
+  by at least 20% of the standing torso length. Bending one knee behind you doesn't move them.
+
+**Regression:** the 4 squat, push-up and lunge clips above are still exact in both modes.
+Synthetic tests: 14 (4 new: one arm from the front, alternating vs both arms, partial range, leg curl).
+
+**Still not covered:** form flags on real bad reps (no freely licensed clips found), and the
+resident's own sets.

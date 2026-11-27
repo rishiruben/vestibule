@@ -17,24 +17,30 @@ vestibule start          # the app (http://localhost:8080) and the agent server,
 (the MCP server for agents), which share one database (`VESTIBULE_DB`, default
 `~/.vestibule/vestibule.db`).
 
-## A phone as a camera (browser, no app)
+## A phone as a camera or for workouts (browser, no app)
 
-1. Register it and get its pairing link:
+1. Start Vestibule with the phone listener:
    ```bash
-   python -m vestibule camera add phone "Phone" gym
-   python -m vestibule camera pair phone --base-url https://192.168.1.20:8080
+   vestibule start --phone
    ```
-2. Phone browsers only allow the camera on HTTPS (or `localhost`). Either:
-   - create a certificate with `bash scripts/make_cert.sh 192.168.1.20`, then run
-     `python -m vestibule run --host 0.0.0.0 --tls-cert certs/cert.pem --tls-key certs/key.pem`,
-     and accept the certificate warning once on the phone; or
-   - in Chrome on Android, open `chrome://flags`, find "Insecure origins treated as secure", and add
-     `http://192.168.1.20:8080` (for testing only).
-3. Open the pairing link on the phone and tap **Start camera**.
-   - The link stores the camera's token in that browser only, then removes it from the address bar.
-   - The page compares frames on the phone, so an unchanged view uploads nothing (it sends a tiny
-     "unchanged" ping instead).
-   - Choose how often it checks: 2–30 s.
+   Phone browsers only allow the camera on HTTPS. `--phone` serves the same app on this computer's
+   network address at port 8443, with a certificate Vestibule makes for that address (kept in
+   `~/.vestibule/certs`, remade if the address changes). The plain `http://localhost:8080` app is
+   unchanged.
+2. In the app, open **Cameras**, add a camera of type **Phone or browser**, and press
+   **Pairing link for another device**. You get two links for the same pairing:
+   - **As a home camera** opens `/cam`. Choose how often it checks: 2–30 s. The page compares
+     frames on the phone, so an unchanged view uploads nothing (it sends a tiny "unchanged" ping instead).
+   - **For workouts** opens `/workout`. Pose tracking and rep counting run on the phone; when a set
+     ends, its numbers and up to 6 still frames are saved to Vestibule.
+3. Send a link to the phone (AirDrop, Messages) and open it. The phone warns about the certificate
+   the first time, because it was made by your computer and not a public authority: accept it for
+   this address. The link stores the camera's token in that browser only, then removes it from the
+   address bar.
+
+Without `vestibule start`, the same thing is `python -m vestibule run --phone-port 8443`. You can
+also bring your own certificate with `run --host 0.0.0.0 --tls-cert … --tls-key …`
+(`scripts/make_cert.sh` makes one with openssl).
 
 A camera token can push frames for that one camera and nothing else. It can't read memory or
 status. Running `camera pair` again issues a new token and invalidates the old one.

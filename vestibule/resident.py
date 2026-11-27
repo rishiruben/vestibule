@@ -44,9 +44,9 @@ MODULES = [
     {"id": "recap", "name": "Daily recap & ask", "status": "built in",
      "does": "A cited summary of the day, and answers to questions about it.",
      "reads": ["presence", "activities", "pets", "objects", "food"], "model": "the home's text model"},
-    {"id": "rep-coach", "name": "Rep coach", "status": "coming next",
-     "does": "Counts reps and checks form on-device, with a coach summary after each set.",
-     "reads": ["activities"], "model": "on-device pose + the home's scene model"},
+    {"id": "rep-coach", "name": "Rep coach", "status": "built in",
+     "does": "Counts squats, push-ups, curls and lunges and checks form on the device, with coaching after each set.",
+     "reads": ["workouts"], "model": "on-device pose + the home's scene and text models"},
     {"id": "food", "name": "Food & calories", "status": "available later",
      "does": "Recognises meals and estimates calories with a specialised local food model.",
      "reads": ["food"], "model": "a downloadable food-recognition model"},
@@ -376,8 +376,12 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     async def pair_camera(request: Request):
         cid = request.path_params["camera_id"]
         token = mem.issue_ingest_token(cid)
-        base = f"{request.url.scheme}://{request.url.netloc}"
-        return JSONResponse({"link": f"{base}/cam#cam={cid}&token={token}"})
+        # A link made on this computer must still open on the phone: use the phone listener's
+        # network address when it's running (vestibule start --phone), not localhost.
+        base = env("PHONE_URL") or f"{request.url.scheme}://{request.url.netloc}"
+        frag = f"#cam={cid}&token={token}"
+        return JSONResponse({"link": f"{base}/cam{frag}", "workout": f"{base}/workout{frag}",
+                             "phone_ready": base.startswith("https://") or not local_host(request)})
 
     async def toggle_camera(request: Request):
         cid = request.path_params["camera_id"]
