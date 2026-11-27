@@ -7,7 +7,7 @@
 // of motion. Smoothing, a few stable frames on each threshold and a short cooldown keep pose
 // jitter from adding reps.
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 
 const P = { lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
             lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28 };
@@ -35,6 +35,11 @@ function sideAngle(lm, s, a, b, c, aspect) {
   return seen(A) && seen(B) && seen(C) ? angle(A, B, C, aspect) : null;
 }
 
+function armTilt(lm, s, aspect) {
+  const S = lm[P[s + "Shoulder"]], E = lm[P[s + "Elbow"]];
+  return seen(S) && seen(E) ? fromVertical(S, E, aspect) : null;
+}
+
 function sideScore(lm, s) {
   return ["Shoulder", "Elbow", "Hip", "Knee", "Ankle"].reduce((t, j) => t + (lm[P[s + j]]?.visibility ?? 0), 0);
 }
@@ -57,6 +62,7 @@ export function features(lm, aspect = 1) {
     bodyLine: seen(S) && seen(H) && seen(A) ? angle(S, H, A, aspect) : null,
     horizontal: seen(S) && seen(A) ? 90 - fromVertical(S, A, aspect) : null,
     upperArm: seen(S) && seen(E) ? fromVertical(S, E, aspect) : null,
+    upperArmL: armTilt(lm, "l", aspect), upperArmR: armTilt(lm, "r", aspect),
     hipSag: null, feetSplit: null,
   };
   // Hip above (+) or below (-) the shoulder-ankle line, in shoulder widths of image height.
@@ -65,6 +71,8 @@ export function features(lm, aspect = 1) {
     f.hipSag = lineY - H.y;
   }
   const lA = lm[P.lAnkle], rA = lm[P.rAnkle], lS = lm[P.lShoulder], rS = lm[P.rShoulder], lH = lm[P.lHip], rH = lm[P.rHip];
+  const hips = [lH, rH].filter(seen);
+  if (hips.length) f.hipY = hips.reduce((t, p) => t + p.y, 0) / hips.length;   // image units, larger = lower
   if (seen(lS) && seen(rS) && seen(lH) && seen(rH)) {
     const torso = Math.max(1e-3, Math.hypot(((lS.x + rS.x) - (lH.x + rH.x)) / 2 * aspect, ((lS.y + rS.y) - (lH.y + rH.y)) / 2));
     f.torso = torso;
@@ -93,10 +101,17 @@ function upright(rep) {
   return true;
 }
 
+// ...and the hips go down. Bending one knee behind you (a standing leg curl) or lifting a knee bends
+// the knee just as far, but the hips stay where they were.
+function hipsDrop(rep) {
+  return rep.hipDrop == null || !rep.refTorso || rep.hipDrop / rep.refTorso >= 0.2;
+}
+const squatLike = (rep) => upright(rep) && hipsDrop(rep);
+
 export const EXERCISES = {
   squat: {
     label: "Squat", signal: (f) => f.knee, down: 120, up: 158, minRom: 40,
-    valid: upright,
+    valid: squatLike,
     checks(rep) {
       const out = [], b = rep.bottom;
       if (rep.min > 105) out.push({ id: "depth", say: "Go lower: aim for hips level with your knees", joints: J(b.side, "Hip", "Knee", "Ankle"), value: Math.round(rep.min) });
@@ -118,19 +133,23 @@ export const EXERCISES = {
     },
   },
   curl: {
-    label: "Bicep curl", signal: (f) => f.elbow, down: 80, up: 140, minRom: 50,
+    // Each arm is counted on its own (see EitherArm), so one-arm, alternating and two-arm curls all
+    // work, from the side or the front. A curl that never straightens all the way still counts once
+    // the arm opens past 120 degrees, and is flagged.
+    label: "Bicep curl", signal: (f) => f.elbow, down: 80, up: 120, minRom: 50, perArm: true,
     checks(rep) {
-      const out = [], b = rep.bottom;
-      if (rep.min > 60) out.push({ id: "top", say: "Curl all the way up", joints: J(b.side, "Shoulder", "Elbow", "Wrist"), value: Math.round(rep.min) });
-      if (rep.start < 150) out.push({ id: "extend", say: "Straighten your arm fully at the bottom", joints: J(b.side, "Shoulder", "Elbow", "Wrist"), value: Math.round(rep.start) });
-      if (b.upperArm != null && b.upperArm > 35) out.push({ id: "elbow", say: "Keep your elbow at your side", joints: J(b.side, "Shoulder", "Elbow"), value: Math.round(b.upperArm) });
-      if (rep.leanRange != null && rep.leanRange > 15) out.push({ id: "swing", say: "Don't swing your body", joints: J(b.side, "Shoulder", "Hip"), value: Math.round(rep.leanRange) });
+      const out = [], b = rep.bottom, s = rep.side || b.side;
+      const tilt = (s === "left" ? b.upperArmL : b.upperArmR) ?? b.upperArm;
+      if (rep.min > 60) out.push({ id: "top", say: "Curl all the way up", joints: J(s, "Shoulder", "Elbow", "Wrist"), value: Math.round(rep.min) });
+      if (rep.start < 150) out.push({ id: "extend", say: "Straighten your arm fully at the bottom", joints: J(s, "Shoulder", "Elbow", "Wrist"), value: Math.round(rep.start) });
+      if (tilt != null && tilt > 35) out.push({ id: "elbow", say: "Keep your elbow at your side", joints: J(s, "Shoulder", "Elbow"), value: Math.round(tilt) });
+      if (rep.leanRange != null && rep.leanRange > 15) out.push({ id: "swing", say: "Don't swing your body", joints: J(s, "Shoulder", "Hip"), value: Math.round(rep.leanRange) });
       return out;
     },
   },
   lunge: {
     label: "Lunge", signal: (f) => f.kneeMin, down: 125, up: 158, minRom: 35,
-    valid: upright,
+    valid: squatLike,
     checks(rep) {
       const out = [], b = rep.bottom;
       const bent = b.kneeL != null && b.kneeR != null ? (b.kneeL < b.kneeR ? "left" : "right") : b.side;
@@ -143,9 +162,11 @@ export const EXERCISES = {
 
 /** Counts reps of one exercise from a stream of features. */
 export class RepCounter {
-  constructor(exercise, { alpha = 0.45, stable = 3, cooldownMs = 500 } = {}) {
+  constructor(exercise, { alpha = 0.45, stable = 3, cooldownMs = 500, signal = null, side = null } = {}) {
     if (!EXERCISES[exercise]) throw new Error(`unknown exercise ${exercise}`);
     this.exercise = exercise; this.ex = EXERCISES[exercise];
+    this.signal = signal || this.ex.signal; this.side = side;   // side: count one arm only (EitherArm)
+    this.topHip = null;   // hip height while standing, to check the hips go down in a squat or lunge
     this.alpha = alpha; this.stable = stable; this.cooldownMs = cooldownMs;
     this.reps = []; this.state = "unknown"; this.s = null; this.n = 0; this.top = -Infinity; this.cur = null; this.lastRepT = -Infinity;
     this.refTorso = 0;   // torso length while standing, for spotting a forward bend filmed from the front
@@ -154,7 +175,7 @@ export class RepCounter {
   /** Feed one frame. Returns { rep, newLow }: rep when one just completed, newLow when this frame is
    *  the deepest point of the rep in progress (the moment worth keeping as a picture). */
   push(t, f) {
-    const raw = f && f.ok ? this.ex.signal(f) : null;
+    const raw = f && f.ok ? this.signal(f) : null;
     if (raw == null) return { rep: null, newLow: false };
     this.s = this.s == null ? raw : this.alpha * raw + (1 - this.alpha) * this.s;
     const s = this.s, ex = this.ex;
@@ -162,32 +183,35 @@ export class RepCounter {
     if (this.state === "unknown" || this.state === "top") {
       if (this.state === "unknown") {
         this.n = s > ex.up ? this.n + 1 : 0;           // start counting only from a straight position
-        if (this.n >= this.stable) { this.state = "top"; this.n = 0; this.top = s; }
+        if (this.n >= this.stable) { this.state = "top"; this.n = 0; this.top = s; this.topHip = null; }
         return { rep: null, newLow: false };
       }
       this.top = Math.max(this.top, s);
       if (f.torso != null) this.refTorso = Math.max(this.refTorso, f.torso);
+      if (f.hipY != null) this.topHip = this.topHip == null ? f.hipY : Math.min(this.topHip, f.hipY);   // highest point
       this.n = s < ex.down ? this.n + 1 : 0;
       if (this.n >= this.stable) {
         this.state = "bottom"; this.n = 0;
         this.cur = { start: this.top, startT: t, min: s, bottom: f, bottomT: t, worstLine: f.bodyLine, worstSag: f.hipSag,
-                     leanMin: f.torsoLean, leanMax: f.torsoLean };
+                     leanMin: f.torsoLean, leanMax: f.torsoLean, topHip: this.topHip, lowHip: f.hipY ?? null };
         newLow = true;
       }
     } else {
       const c = this.cur;
       if (s < c.min) { c.min = s; c.bottom = f; c.bottomT = t; newLow = true; }
       if (f.bodyLine != null && (c.worstLine == null || f.bodyLine < c.worstLine)) { c.worstLine = f.bodyLine; c.worstSag = f.hipSag; }
+      if (f.hipY != null && (c.lowHip == null || f.hipY > c.lowHip)) c.lowHip = f.hipY;
       if (f.torsoLean != null) { c.leanMin = Math.min(c.leanMin ?? f.torsoLean, f.torsoLean); c.leanMax = Math.max(c.leanMax ?? f.torsoLean, f.torsoLean); }
       this.n = s > ex.up ? this.n + 1 : 0;
       if (this.n >= this.stable) {
-        this.state = "top"; this.n = 0; this.top = s;
+        this.state = "top"; this.n = 0; this.top = s; this.topHip = null;
         const rom = Math.max(c.start, s) - c.min;
-        const candidate = { bottom: c.bottom, refTorso: this.refTorso };
+        const hipDrop = c.topHip != null && c.lowHip != null ? c.lowHip - c.topHip : null;
+        const candidate = { bottom: c.bottom, refTorso: this.refTorso, hipDrop };
         if (rom >= ex.minRom && t - this.lastRepT >= this.cooldownMs && (!ex.valid || ex.valid(candidate))) {
           this.lastRepT = t;
           const rep = { n: this.reps.length + 1, t, startT: c.startT, bottomT: c.bottomT, start: c.start, min: c.min, end: s, rom,
-                        bottom: c.bottom, worstLine: c.worstLine, worstSag: c.worstSag,
+                        side: this.side, bottom: c.bottom, worstLine: c.worstLine, worstSag: c.worstSag,
                         leanRange: c.leanMin != null ? c.leanMax - c.leanMin : null };
           rep.flags = ex.checks(rep);
           this.reps.push(rep);
@@ -201,6 +225,39 @@ export class RepCounter {
   }
 }
 
+/** Counts an exercise on each arm separately and merges them: two arms moving together are one rep,
+ *  alternating arms are one rep each. */
+export class EitherArm {
+  constructor(exercise, opts = {}) {
+    this.exercise = exercise; this.ex = EXERCISES[exercise]; this.reps = []; this.refTorso = 0;
+    this.arms = { left: new RepCounter(exercise, { ...opts, side: "left", signal: (f) => f.elbowL }),
+                  right: new RepCounter(exercise, { ...opts, side: "right", signal: (f) => f.elbowR }) };
+  }
+
+  push(t, f) {
+    const out = { rep: null, newLow: false };
+    for (const c of Object.values(this.arms)) {
+      const r = c.push(t, f);
+      if (r.newLow) out.newLow = true;
+      if (!r.rep) continue;
+      const last = this.reps[this.reps.length - 1];
+      if (last && last.side !== r.rep.side && overlap(last, r.rep) > 0.5) {   // both arms together
+        last.flags.push(...r.rep.flags.filter((fl) => !last.flags.some((x) => x.id === fl.id)));
+        continue;
+      }
+      out.rep = { ...r.rep, n: this.reps.length + 1 };
+      this.reps.push(out.rep);
+    }
+    return out;
+  }
+}
+
+/** Share of the shorter rep's time (bottom threshold to back up) that the two reps have in common. */
+function overlap(a, b) {
+  const common = Math.min(a.t, b.t) - Math.max(a.startT, b.startT);
+  return Math.max(0, common) / Math.max(1, Math.min(a.t - a.startT, b.t - b.startT));
+}
+
 /** Decides which exercise is being done from the first seconds of movement. */
 export function detectExercise(window) {
   const vals = (k) => window.map((f) => f[k]).filter((v) => v != null);
@@ -208,10 +265,11 @@ export function detectExercise(window) {
   const median = (k) => { const v = vals(k).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : null; };
   if (window.length < 20) return null;
   const horiz = median("horizontal"), knee = range("kneeMin"), elbow = range("elbow");
+  const eitherElbow = Math.max(range("elbowL"), range("elbowR"));   // curls are often one arm at a time
   if (horiz != null && horiz < 35 && elbow > 35) return "pushup";
   if (horiz != null && horiz < 35) return null;
   if (knee > 35) return null;   // squat or lunge: decided from the first real rep (Session.push)
-  if (elbow > 60 && knee < 20) return "curl";
+  if (eitherElbow > 60 && knee < 20) return "curl";
   return null;
 }
 
@@ -228,7 +286,7 @@ function isLunge(rep, window, ref) {
 export class Session {
   constructor({ exercise = "auto", windowMs = 4000 } = {}) {
     this.chosen = exercise === "auto" ? null : exercise;
-    this.counters = Object.fromEntries(Object.keys(EXERCISES).map((k) => [k, new RepCounter(k)]));
+    this.counters = Object.fromEntries(Object.entries(EXERCISES).map(([k, ex]) => [k, ex.perArm ? new EitherArm(k) : new RepCounter(k)]));
     this.windowMs = windowMs; this.window = []; this.startedT = null; this.lastT = null; this.frames = 0; this.posed = 0;
   }
   get exercise() { return this.chosen; }

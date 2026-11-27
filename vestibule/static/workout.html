@@ -25,6 +25,11 @@ h1 { font-size: 20px; margin: 0 0 2px; }
 .cue { align-self: center; color: #fff; background: rgba(0,0,0,.55); border-radius: 12px; padding: 10px 16px; font-size: 19px; font-weight: 600; text-align: center; max-width: 90%; }
 .cue.bad { background: rgba(160, 40, 30, .8); } .cue.good { background: rgba(30, 100, 60, .8); }
 .cue:empty { display: none; }
+.cue.hint { background: rgba(0,0,0,.6); font-weight: 500; }
+.cue.countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: clamp(64px, 18vw, 160px);
+                 font-weight: 750; background: none; text-shadow: 0 2px 16px rgba(0,0,0,.6); padding: 0; font-variant-numeric: tabular-nums; }
+label.check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 15px; }
+label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #d8d6cf; text-align: center; padding: 24px; font-size: 15px; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 14px 0; }
 label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
@@ -64,6 +69,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
       </select></label>
     <label class="field">Camera
       <select id="facing"><option value="user">Front (facing you)</option><option value="environment">Back</option></select></label>
+    <label class="check" id="voiceRow"><input type="checkbox" id="voice"> Say the count</label>
     <button class="primary" id="start">Start</button>
     <button id="end" class="hidden">End set</button>
     <button id="stop" class="hidden">Stop camera</button>
@@ -79,16 +85,67 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const benchVideo = params.get("video");          // test mode: a recorded clip instead of the camera
 const benchSave = params.has("save");
+const asLive = !benchVideo || params.has("live");   // countdown, hints and voice (?live tries them on a clip)
 const trace = params.has("trace") ? (window.benchTrace = []) : null;   // test mode: per-frame features
 const r1 = (v) => (v == null ? null : Math.round(v)), r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
-const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } } };
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+// Pairing link (#cam=<id>&token=<token>, from the app's Cameras page): remembered in this browser,
+// then removed from the address bar. Same storage as the camera page, so either link pairs.
+const pairing = new URLSearchParams(location.hash.slice(1));
+if (pairing.get("cam") && pairing.get("token")) {
+  store.set("hb_cam", pairing.get("cam")); store.set("hb_token", pairing.get("token"));
+  history.replaceState(null, "", location.pathname + location.search);
+}
 const cam = store.get("hb_cam"), token = store.get("hb_token");
 const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 if (!isLocal && cam) $("who").textContent = `Paired as camera “${cam}”. Sets are saved to Vestibule.`;
+if (!isLocal && !cam) $("who").textContent = "Not paired yet: open this page from a pairing link (Cameras page in the Vestibule app) so sets can be saved.";
 if (params.get("exercise")) $("exercise").value = params.get("exercise");
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
-const AUTO_END_MS = 10000, MAX_FLAG_FRAMES = 5;
+const AUTO_END_MS = 10000, MAX_FLAG_FRAMES = 5, COUNTDOWN_S = 5;
+const NEEDS = {   // landmarks each exercise needs to see (either side)
+  squat: [[23, 25, 27], [24, 26, 28]], lunge: [[23, 25, 27], [24, 26, 28]], pushup: [[11, 13, 15, 23, 27], [12, 14, 16, 24, 28]],
+  curl: [[11, 13, 15], [12, 14, 16]], auto: [[11, 23, 25, 27], [12, 24, 26, 28]] };
+let countdownUntil = 0, lastSeenT = 0, hinting = false;
+
+// Spoken counts use only voices that run on this device: some browsers' default voices send the
+// text to an online service.
+const voices = () => (window.speechSynthesis?.getVoices() || []).filter((v) => v.localService);
+function voiceSetup() {
+  const ok = voices().length > 0;
+  $("voice").disabled = !ok;
+  $("voice").checked = ok && store.get("hb_voice") !== "0";
+  $("voiceRow").title = ok ? "" : "No voice on this device works offline";
+  $("voiceRow").classList.toggle("hidden", !window.speechSynthesis);
+}
+function say(text) {
+  if (!$("voice").checked || !asLive) return;
+  const v = voices(), u = new SpeechSynthesisUtterance(text);
+  u.voice = v.find((x) => x.lang.startsWith((navigator.language || "en").slice(0, 2))) || v[0];
+  u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+voiceSetup();
+window.speechSynthesis?.addEventListener?.("voiceschanged", voiceSetup);
+$("voice").onchange = () => store.set("hb_voice", $("voice").checked ? "1" : "0");
+
+function cue(text, kind = "") { $("cue").textContent = text; $("cue").className = "cue " + kind; }
+
+/** Before the first rep: tell the person what the camera can't see. */
+function framingHint(lm, t) {
+  if (session.reps.length) { if (hinting) { cue(""); hinting = false; } return; }
+  const vis = (i) => lm && (lm[i].visibility ?? 1) >= 0.5;
+  const need = NEEDS[session.exercise || $("exercise").value] || NEEDS.auto;
+  let text;
+  if (!lm) text = t - lastSeenT > 1500 ? "I can't see you yet. Step into view." : null;
+  else if (need.some((side) => side.every(vis))) text = "Ready. Start when you are.";
+  else if (![27, 28].some(vis) && need.flat().some((i) => i >= 25)) text = "Step back so your feet are in view.";
+  else if (![15, 16].some(vis)) text = "Keep your arms in view.";
+  else text = "Turn a little so your whole side is in view.";
+  if (text && $("cue").textContent !== text) cue(text, "hint");
+  hinting = !!text;
+}
 let pose = null, video = null, stream = null, session = null, running = false, lastT = -1, lastRepT = 0;
 let mirror = false, flash = { joints: [], until: 0 }, kept = [], keptGood = false;
 const snap = document.createElement("canvas");
@@ -111,7 +168,7 @@ async function loadPose() {
 function newSession() {
   session = new Session({ exercise: $("exercise").value });
   kept = []; keptGood = false; lastRepT = 0;
-  $("count").textContent = "0"; $("cue").textContent = ""; $("cue").className = "cue";
+  $("count").textContent = "0"; cue(""); hinting = false;
   $("ex").textContent = session.exercise ? EXERCISES[session.exercise].label : "Detecting…";
 }
 
@@ -151,14 +208,26 @@ function keepFrame(rep, lm) {
 function onFrame() {
   if (!running) return;
   const t = benchVideo ? video.currentTime * 1000 : performance.now();
+  if (countdownUntil) {                         // get into position: draw the camera, count nothing
+    const left = Math.ceil((countdownUntil - performance.now()) / 1000);
+    if (video.readyState >= 2) draw(null);
+    if (left > 0) { if ($("cue").textContent !== String(left)) { cue(String(left), "countdown"); if (left <= 3) say(String(left)); } }
+    else { countdownUntil = 0; cue(""); say("Go"); }
+    requestAnimationFrame(onFrame); return;
+  }
   if (video.readyState >= 2 && video.currentTime !== lastT) {
     lastT = video.currentTime;
     const res = pose.detectForVideo(video, t);
     const lm = res.landmarks && res.landmarks[0] ? res.landmarks[0] : null;
     const out = session.push(t, lm, video.videoWidth / video.videoHeight);
-    if (trace) { const f = out.features; trace.push(f.ok ? [Math.round(t), r1(f.kneeMin), r1(f.knee), r2(f.split), f.sideView ? 1 : 0, r2(f.torso), r1(f.torsoLean),
-                 f.ankles ? [r2(f.ankles.lx), r2(f.ankles.ly), r2(f.ankles.rx), r2(f.ankles.ry)] : null, session.exercise] : [Math.round(t), null]); }
+    if (trace) {
+      const f = out.features, row = { t: Math.round(t), ex: session.exercise, rep: out.rep ? out.rep.n : null };
+      if (f.ok) for (const [k, v] of Object.entries(f)) if (typeof v === "number") row[k] = Math.abs(v) < 5 ? r2(v) : r1(v); else if (typeof v === "boolean") row[k] = v;
+      trace.push(row);
+    }
     draw(lm);
+    if (lm) lastSeenT = t;
+    if (asLive) framingHint(lm, t);
     if (out.newLow && lm) {                       // the deepest point so far of this rep: worth a picture
       const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
       snap.width = Math.round(video.videoWidth * s); snap.height = Math.round(video.videoHeight * s);
@@ -170,8 +239,8 @@ function onFrame() {
       lastRepT = t;
       $("count").textContent = String(session.reps.length);
       const f = out.rep.flags[0];
-      $("cue").textContent = f ? f.say : "Good rep";
-      $("cue").className = "cue " + (f ? "bad" : "good");
+      cue(f ? f.say : "Good rep", f ? "bad" : "good"); hinting = false;
+      say(f ? `${session.reps.length}. ${f.say.split(":")[0]}` : String(session.reps.length));
       if (f) flash = { joints: f.joints, until: performance.now() + 1500 };
       keepFrame(out.rep, lm);
     }
@@ -187,6 +256,7 @@ async function endSet() {
   newSession();
   if (!summary.count) { status("No reps counted in that set."); return; }
   showResult(summary, null);
+  say(`Set done. ${summary.count} ${summary.label.toLowerCase()}${summary.count === 1 ? "" : "s"}.`);
   if (benchVideo && !benchSave) return;
   try {
     const headers = { "Content-Type": "application/json" };
@@ -240,7 +310,8 @@ $("start").onclick = async () => {
       try { await navigator.wakeLock?.request("screen"); } catch {}
     }
     $("empty").classList.add("hidden");
-    newSession(); running = true; lastT = -1; status("");
+    newSession(); running = true; lastT = -1; lastSeenT = performance.now(); status("");
+    countdownUntil = asLive ? performance.now() + COUNTDOWN_S * 1000 : 0;
     $("start").classList.add("hidden"); $("end").classList.remove("hidden"); $("stop").classList.remove("hidden");
     requestAnimationFrame(onFrame);
   } catch (e) {

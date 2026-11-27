@@ -3,7 +3,9 @@
 with hand counts. Same code path as a live workout (MediaPipe pose + static/repcore.mjs).
 
 Clips are never committed. Put them, with a truth.json like
-    {"squat_side.mp4": {"exercise": "squat", "reps": 10}, ...}
+    {"squat_side.mp4": {"exercise": "squat", "reps": 10},
+     "trimmed.mp4": {"exercise": "curl", "reps": 5, "accept": [4, 5]},     # first rep starts on frame 1
+     "not_an_exercise.mp4": {"exercise": null, "reps": 0}, ...}           # must count nothing
 in a folder, then:
 
     pip install playwright           # drives your installed Chrome; no browser download
@@ -44,7 +46,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(channel="chrome", headless=True, args=["--autoplay-policy=no-user-gesture-required"])
         for clip, t in truth.items():
-            ex = t["exercise"] if MODE == "given" else "auto"
+            ex = t["exercise"] if MODE == "given" and t["exercise"] else "auto"
             r, errs = await one(b, clip, ex)
             rows.append({"clip": clip, "truth": t["reps"], "exercise_truth": t["exercise"], "mode": ex,
                          "detected": r.get("exercise"), "counted": r.get("count"), "form": r.get("form"),
@@ -52,7 +54,9 @@ async def main():
                          "rep_times": [round(x["t"] / 1000, 1) for x in r.get("reps", [])], "errors": errs or r.get("error")})
         await b.close()
     for x in rows:
-        ok = "" if x["truth"] is None else ("OK " if x["counted"] == x["truth"] and x["detected"] == x["exercise_truth"] else "MISS")
+        accept = truth[x["clip"]].get("accept") or [x["truth"]]
+        right_ex = x["detected"] == x["exercise_truth"] or (x["exercise_truth"] is None and not x["counted"])
+        ok = "" if x["truth"] is None else ("OK " if x["counted"] in accept and right_ex else "MISS")
         print(f"{ok:4} {x['clip']:22} truth {x['truth']} counted {x['counted']} detected {x['detected']} cov {x['coverage']} form {x['form']} "
               f"times {x['rep_times']} issues {x['issues']} {x['errors'] or ''}")
     (HERE / f"results_{MODE}.json").write_text(json.dumps(rows, indent=1))
