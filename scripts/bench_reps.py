@@ -10,7 +10,7 @@ in a folder, then:
 
     pip install playwright           # drives your installed Chrome; no browser download
     .venv/bin/python scripts/fetch_pose.py
-    vestibule demo &                 # any Vestibule app on :8090
+    vestibule sample &               # any Vestibule app on :8090
     python scripts/bench_reps.py <clips-folder> [http://localhost:8090] [auto|given]
 
 The clips are copied to vestibule/static/vendor/bench/ (gitignored) so the page can load them.

@@ -121,7 +121,7 @@ def test_bridge_delivers_watcher_webhooks_on_process_next():
     assert len(delivered) == 1 and "package" in delivered[0]
 
 
-def test_demo_app_builds_all_features(tmp_path):
+def test_sample_home_builds_all_features(tmp_path):
     import importlib.util
     from pathlib import Path
     from zoneinfo import ZoneInfo
@@ -130,15 +130,15 @@ def test_demo_app_builds_all_features(tmp_path):
     from vestibule.workouts import WorkoutStore
     from vestibule.frames import FrameStore
 
-    spec = importlib.util.spec_from_file_location("demo_app", Path(__file__).resolve().parent.parent / "scripts" / "demo_app.py")
+    spec = importlib.util.spec_from_file_location("sample_home", Path(__file__).resolve().parent.parent / "scripts" / "sample_home.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 
-    mem = mod.build(tmp_path / "demo.db")
+    mem = mod.build(tmp_path / "sample.db")
     assert len(Watchers(mem).list()) == 2
     assert len(Watchers(mem).alerts()) >= 1
     assert any(x["kind"] == "cross_room_move" for x in stitch_object_trail(mem, "keys"))
     rt = routine_baseline(mem, now=mod.datetime.now(mod.timezone.utc), tz=ZoneInfo("America/New_York"))
     assert len(rt["anomalies"]) >= 1
     assert any(e["kind"] == "sound_detected" for e in mem.events())
-    assert len(WorkoutStore(mem, FrameStore(mem, tmp_path / "demo.db-frames", key=mod.DEMO_KEY)).list()) == 1
+    assert len(WorkoutStore(mem, FrameStore(mem, tmp_path / "sample.db-frames", key=mod.SAMPLE_KEY)).list()) == 1

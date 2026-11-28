@@ -39,7 +39,7 @@ vestibule start          # the app (http://localhost:8080) and the agent server,
    address bar.
 
 Without `vestibule start`, the same thing is `python -m vestibule run --phone-port 8443`. You can
-also bring your own certificate with `run --host 0.0.0.0 --tls-cert … --tls-key …`
+also use `run --host 0.0.0.0 --tls-auto`, or bring your own certificate with `run --host 0.0.0.0 --tls-cert … --tls-key …`
 (`scripts/make_cert.sh` makes one with openssl).
 
 A camera token can push frames for that one camera and nothing else. It can't read memory or

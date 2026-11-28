@@ -8,7 +8,7 @@ computer, and gives each agent only the text you allow. Pictures never leave the
 
 <picture>
   <source srcset="docs/assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
-  <img src="docs/assets/app-home.webp" width="1280" alt="The Vestibule app: rooms with people and pets, quick confirmations, routine insights and today's changes.">
+  <img src="docs/assets/app-home.webp" width="1600" alt="The Vestibule app: rooms with people and pets, quick confirmations, routine insights and today's changes.">
 </picture>
 
 ## Why
@@ -30,12 +30,7 @@ answers say.
 
 ## How it works
 
-```
- Cameras ──► change gate ──► local vision model ──► timeline of changes ──► house rules ──► per-agent access ──► MCP ──► your agents
- (webcam, phone,   (no change,     (Lemonade, LFM3-VL-2B,     ("keys moved from coffee       (children, valuables,   (rooms, kinds of     (Hermes, Claude,
-  Reolink, any      no model        about 4 s per frame on     table to bookshelf")           private rooms...)       facts, detail,       any MCP client)
-  snapshot URL)     call)           an M2 Mac)                                                                         history window)
-```
+<img src="docs/assets/how-it-works.svg" width="1000" alt="Camera frames go through a change check and a vision model on a computer in your home and become a timeline of text. House rules and each agent's access decide which text reaches an agent over MCP.">
 
 1. A camera sends a frame, every 30 seconds by default, faster in short bursts when there's motion.
 2. If the picture hasn't changed, nothing else happens. In one 90-second test, 89 frames needed 10
@@ -56,16 +51,36 @@ an agent, and get an answer built only from what was recorded. You get a daily r
 and see exactly what any agent would see over the last 24 hours, side by side with what was held back.
 Testing doesn't write to the audit log.
 
+<picture>
+  <source srcset="docs/assets/app-boundaries-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/assets/app-boundaries.webp" width="900" alt="Boundaries: house rules on the left; on the right, what an agent would see over the last 24 hours next to what was held back.">
+</picture>
+
 **Per-agent access with an audit log.** Each agent gets its own token, rooms, kinds of facts
 (presence, activities, pets, objects, workouts, audio, food), detail level and history window. Every
 request, answered or refused, is logged with what was held back. Revoke access at any time.
 
+<picture>
+  <source srcset="docs/assets/app-agents-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/assets/app-agents.webp" width="900" alt="Agents: two connected agents with different access, and an activity log of answered and refused requests.">
+</picture>
+
 **Item finder.** Vestibule tracks where portable things were last seen and follows them from room to
 room: keys, phones, parcels, mugs.
+
+<picture>
+  <source srcset="docs/assets/app-items-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/assets/app-items.webp" width="900" alt="Items: the keys in view on the living room bookshelf, and a history of items appearing and moving between rooms.">
+</picture>
 
 **Watchers and alerts.** Set up local rules such as "a package appeared on the porch" or "activity in
 the porch at night", with cooldowns. Alerts can call a webhook on your home network, and they obey the
 same house rules.
+
+<picture>
+  <source srcset="docs/assets/app-watchers-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/assets/app-watchers.webp" width="900" alt="Watchers: a form for a new watcher, two active watchers and recent alerts from the porch.">
+</picture>
 
 **Routines.** Over several days Vestibule learns what's normal, such as when pets are seen and which rooms are
 active at which hours, and points out what's unusual.
@@ -74,6 +89,11 @@ active at which hours, and points out what's unusual.
 squats, push-ups, bicep curls and lunges, flags form problems, and optionally says the count out loud.
 After each set the local model writes two sentences of coaching. Agents with the "workouts" permission
 see the numbers, never the frames.
+
+<picture>
+  <source srcset="docs/assets/app-workouts-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/assets/app-workouts.webp" width="900" alt="Workouts: a set of 8 squats with rep 7 flagged as not deep enough, and two sentences of coaching written by the local model.">
+</picture>
 
 **Sound events.** Doorbells, barking, smoke alarms, crying and glass breaking become text events. No
 audio is stored.
@@ -97,7 +117,7 @@ python3 install.py           # sets up .venv, downloads the vision model (1.4 GB
 
 ```bash
 .venv/bin/vestibule start    # your home: http://localhost:8080
-.venv/bin/vestibule demo     # a sample home with no cameras: http://localhost:8090
+.venv/bin/vestibule sample   # a sample home with no cameras: http://localhost:8090
 .venv/bin/vestibule doctor   # checks Python, Lemonade, the model and a test frame
 ```
 
@@ -164,3 +184,7 @@ Hermes. Accuracy on public test images and exercise clips is measured, not claim
 [reolink-aio](https://github.com/starkillerOG/reolink_aio) (MIT) handles Reolink cameras (it pulls in
 aiortsp, LGPL-3.0, used unmodified as a library), and
 [MediaPipe](https://developers.google.com/mediapipe) handles pose tracking in the browser.
+
+## License
+
+[MIT](LICENSE)

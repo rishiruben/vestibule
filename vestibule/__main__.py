@@ -2,7 +2,7 @@
 
   vestibule start [--lan] [--phone] the app (http://localhost:8080) and the agent server, together;
                                     --phone also serves phones on your network over HTTPS (:8443)
-  vestibule demo                    a demo home with no cameras (http://localhost:8090)
+  vestibule sample                  a sample home with no cameras (http://localhost:8090)
   vestibule doctor                  check Lemonade, the model and a test frame
 
   python -m vestibule camera add kitchen "Kitchen cam" kitchen
@@ -124,11 +124,11 @@ def _start(a) -> int:
     return code
 
 
-def _demo(argv: List[str]) -> int:
+def _sample(argv: List[str]) -> int:
     import runpy
-    script = Path(__file__).resolve().parent.parent / "scripts" / "demo_app.py"
+    script = Path(__file__).resolve().parent.parent / "scripts" / "sample_home.py"
     if not script.exists():
-        print("The demo lives in scripts/demo_app.py in the source folder.", file=sys.stderr)
+        print("The sample home lives in scripts/sample_home.py in the source folder.", file=sys.stderr)
         return 2
     sys.argv = [str(script)] + argv
     runpy.run_path(str(script), run_name="__main__")
@@ -232,13 +232,13 @@ def main(argv=None) -> int:
     st.add_argument("--lan", action="store_true", help="let agents on other machines on your network connect")
     st.add_argument("--phone", action="store_true", help="serve phones on your network over HTTPS, for the phone camera and workouts")
     st.add_argument("--phone-port", type=int, default=8443)
-    sub.add_parser("demo", help="a demo home with no cameras (extra options go to scripts/demo_app.py)")
+    sub.add_parser("sample", help="a sample home with no cameras (extra options go to scripts/sample_home.py)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
     dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
 
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["demo"]:
-        return _demo(argv[1:])
+    if argv[:1] in (["sample"], ["demo"]):   # "demo" is the old name
+        return _sample(argv[1:])
     a = ap.parse_args(argv)
     if a.cmd == "start":
         return _start(a)

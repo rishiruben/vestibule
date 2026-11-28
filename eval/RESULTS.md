@@ -157,8 +157,8 @@ well as the originals on people and pets.
   - Summary detail never calling a model; every call audited.
   - Real MCP over Streamable HTTP (official client, bearer tokens, 401 at the door, revocation
     mid-session) and over stdio via the real command line.
-- **Two-agent demo over real MCP** ([`scripts/demo_agents.py`](../scripts/demo_agents.py),
-  transcript in [`results/agents_demo.md`](results/agents_demo.md)), on the scripted day with
+- **Two agents over real MCP** ([`scripts/agent_transcript.py`](../scripts/agent_transcript.py),
+  transcript in [`results/agents_transcript.md`](results/agents_transcript.md)), on the scripted day with
   Qwen3-VL-4B on Lemonade phrasing the full-detail answers:
 
 | Agent | Access | What happened |
@@ -170,7 +170,7 @@ well as the originals on people and pets.
 - **SDK:** MCP Python SDK 1.30.0 (the 1.x line; 2.x needs a newer pydantic and a different HTTP
   client). Bearer tokens use the SDK's token-verifier hook, re-checked on every tool call.
 - **Harmless log noise:** the SDK logs an error when a client ends a session while its idle
-  background stream is open. All calls had already completed, and the demo silences that logger.
+  background stream is open. All calls had already completed, and the script silences that logger.
 - **Not done yet:**
   - TLS for LAN exposure; serving beyond localhost prints a warning.
   - Event subscriptions (push rather than polling).
@@ -243,7 +243,7 @@ status/pause) and tracker regressions for all three bugs.
   1. A follow-up event ("someone stopped holding") leaked after a baby moment. Sensitivity now
      sticks to facts until they end.
   2. Private rooms were revealed through room lookups and `what_can_i_see`.
-- **One over-withholding bug found in the demo and fixed:** a later, unrelated arrival inherited
+- **One over-withholding bug found and fixed:** a later, unrelated arrival inherited
   the children tag.
 
 **Resident app** — [`vestibule/static/app.html`](../vestibule/static/app.html), served only to this
@@ -256,8 +256,8 @@ machine:
     held back.
   - *Cameras:* status, pairing links, add, turn on or off.
   - *Modules:* built-in modules plus the store roadmap.
-- **How it was checked:** in the built-in browser on a synthetic demo home
-  ([`scripts/demo_app.py`](../scripts/demo_app.py)), never the owner's real data. The ask box was
+- **How it was checked:** in the built-in browser on a synthetic sample home
+  ([`scripts/sample_home.py`](../scripts/sample_home.py)), never the owner's real data. The ask box was
   answered by the local model with a citation; phone width has no horizontal scroll; there were no
   console errors.
 - **Tests:** 100 passing.

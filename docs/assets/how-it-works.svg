@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="1000" height="330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">How Vestibule works</title>
+  <desc id="d">Camera frames go through a change check and a vision model on a computer in your home and become a timeline of text. House rules and each agent's access decide which text an agent receives over MCP. Pictures never leave the home.</desc>
+  <style>
+    .home { fill: #eef4f0; stroke: #2e6b4f; }
+    .box { fill: #ffffff; stroke: #d9d7cf; }
+    .out { fill: #ffffff; stroke: #d9d7cf; }
+    .h { fill: #1c1c1a; font-size: 15px; font-weight: 650; }
+    .s { fill: #5f5e58; font-size: 12.5px; }
+    .lab { fill: #2e6b4f; font-size: 13px; font-weight: 650; letter-spacing: .02em; }
+    .note { fill: #5f5e58; font-size: 13px; }
+    .arrow { stroke: #8e8c84; stroke-width: 1.6; fill: none; }
+    .head { fill: #8e8c84; }
+    .wall { stroke: #2e6b4f; stroke-width: 2.5; }
+    .txt { fill: #2e6b4f; font-size: 12.5px; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .home { fill: #17251d; stroke: #73c497; }
+      .box, .out { fill: #1b1b1a; stroke: #3a3a36; }
+      .h { fill: #ecebe6; } .s, .note { fill: #a9a79f; }
+      .lab, .txt { fill: #73c497; } .wall { stroke: #73c497; }
+      .arrow { stroke: #77756e; } .head { fill: #77756e; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head" d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+
+  <rect class="home" x="10" y="34" width="750" height="230" rx="16" stroke-width="1.5"/>
+  <text class="lab" x="30" y="60">INSIDE YOUR HOME · pictures stay here</text>
+
+  <g>
+    <rect class="box" x="30" y="84" width="130" height="150" rx="12"/>
+    <text class="h" x="46" y="112">Cameras</text>
+    <text class="s" x="46" y="136">Webcam</text>
+    <text class="s" x="46" y="156">Phone browser</text>
+    <text class="s" x="46" y="176">Reolink</text>
+    <text class="s" x="46" y="196">Snapshot URL</text>
+    <text class="s" x="46" y="216">Sound events</text>
+  </g>
+  <path class="arrow" d="M162 159H184" marker-end="url(#a)"/>
+
+  <g>
+    <rect class="box" x="188" y="84" width="130" height="150" rx="12"/>
+    <text class="h" x="204" y="112">Change check</text>
+    <text class="s" x="204" y="136">Nothing moved?</text>
+    <text class="s" x="204" y="156">No model call.</text>
+    <text class="s" x="204" y="186">89 frames,</text>
+    <text class="s" x="204" y="206">10 model calls</text>
+  </g>
+  <path class="arrow" d="M320 159H342" marker-end="url(#a)"/>
+
+  <g>
+    <rect class="box" x="346" y="84" width="150" height="150" rx="12"/>
+    <text class="h" x="362" y="112">Local vision model</text>
+    <text class="s" x="362" y="136">Lemonade · LFM3-VL-2B</text>
+    <text class="s" x="362" y="156">about 4 s a frame</text>
+    <text class="s" x="362" y="186">People, pets, objects,</text>
+    <text class="s" x="362" y="206">what's happening</text>
+  </g>
+  <path class="arrow" d="M498 159H520" marker-end="url(#a)"/>
+
+  <g>
+    <rect class="box" x="524" y="84" width="220" height="150" rx="12"/>
+    <text class="h" x="540" y="112">Timeline + house rules</text>
+    <text class="s" x="540" y="136">"keys moved from coffee table</text>
+    <text class="s" x="540" y="154">to bookshelf · living room"</text>
+    <text class="s" x="540" y="184">Children, valuables, health,</text>
+    <text class="s" x="540" y="202">private rooms, quiet hours,</text>
+    <text class="s" x="540" y="220">per-agent access</text>
+  </g>
+
+  <path class="arrow" d="M746 159H826" marker-end="url(#a)"/>
+  <text class="txt" x="793" y="148" text-anchor="middle">text only</text>
+
+  <g>
+    <rect class="out" x="830" y="84" width="160" height="150" rx="12"/>
+    <text class="h" x="846" y="112">Your agents</text>
+    <text class="s" x="846" y="136">over MCP</text>
+    <text class="s" x="846" y="166">Hermes</text>
+    <text class="s" x="846" y="186">Claude</text>
+    <text class="s" x="846" y="206">any MCP client</text>
+  </g>
+
+  <text class="note" x="30" y="300">Every request is checked against the house rules and that agent's access, and written to an audit log.</text>
+</svg>

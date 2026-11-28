@@ -1,7 +1,7 @@
-# Sample plate photos (Food widget demo)
+# Sample plate photos (Food module)
 
 Public-domain / CC0 images from Wikimedia Commons, downscaled to 1024px.
-Used only as local demo input for the on-device VLM pipeline.
+Used only as local test input for the on-device VLM pipeline.
 
 ## plate_1.jpg
 - Source: File:Chinese New Year Eve dinner, with trout, mashed potatos, green beans, and bok choy - Massachusetts.jpg — https://commons.wikimedia.org/wiki/File:Chinese_New_Year_Eve_dinner,_with_trout,_mashed_potatos,_green_beans,_and_bok_choy_-_Massachusetts.jpg
@@ -13,7 +13,7 @@ Used only as local demo input for the on-device VLM pipeline.
 - Author: Daderot
 - License: CC0
 
-# Sample room photos (Item Finder widget demo)
+# Sample room photos (Item finder)
 
 ## room_keys.jpg
 - Source: File:Light bulb and keys on table.jpg — https://commons.wikimedia.org/wiki/File:Light_bulb_and_keys_on_table.jpg

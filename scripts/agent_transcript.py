@@ -6,9 +6,9 @@ connects two agents with the official MCP client:
 - Hermes: living room + porch (NOT the kitchen); presence, activities, pets, objects; full
   detail (answers phrased by the local model); last 24 h.
 - Cloud assistant: presence only, aggregate (yes/no, to the hour).
-It writes the transcript and the resident's audit log to eval/results/agents_demo.md.
+It writes the transcript and the resident's audit log to eval/results/agents_transcript.md.
 
-  .venv/bin/python scripts/demo_agents.py [--model Qwen3-VL-4B-Instruct-GGUF]
+  .venv/bin/python scripts/agent_transcript.py [--model Qwen3-VL-4B-Instruct-GGUF]
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def session_calls(url: str, token: str, calls):
 def main() -> int:
     import logging
     # The SDK logs a harmless error when a client ends its session while its idle background
-    # stream is open (all calls have completed by then); keep the demo output readable.
+    # stream is open (all calls have completed by then); keep the output readable.
     logging.getLogger("mcp.server.streamable_http").setLevel(logging.CRITICAL)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     ap = argparse.ArgumentParser()
@@ -104,7 +104,7 @@ def main() -> int:
     for e in reversed(pol.audit(limit=100)):
         note = e["reason"] or f"{e['returned']} items"
         lines.append(f"| {e['ts'][11:16]}Z | {e['agent_id']} | {e['tool']}({json.dumps(e['args'])}) | {e['decision']} | {note} |")
-    out = ROOT / "eval" / "results" / "agents_demo.md"
+    out = ROOT / "eval" / "results" / "agents_transcript.md"
     out.write_text("\n".join(lines) + "\n")
     print(f"\nwrote {out}")
     srv.should_exit = True

@@ -13,7 +13,7 @@ python -m vestibule grant add Hermes --cameras living,porch --kinds presence,act
 | Option | Values | Meaning |
 |---|---|---|
 | `--cameras` | camera ids, or `*` | Which cameras, and so which rooms, it can see |
-| `--kinds` | `presence`, `activities`, `pets`, `objects`, `food` | Which kinds of facts |
+| `--kinds` | `presence`, `activities`, `pets`, `objects`, `food`, `workouts`, `audio` | Which kinds of facts |
 | `--detail` | `aggregate` | Home-level yes/no only, no rooms, times to the hour |
 | | `summary` | Per-room facts and events with exact times; wording is deterministic (no model) |
 | | `full` | Everything above, plus answers and recaps phrased by the local model |
@@ -30,9 +30,10 @@ agent asked with `python -m vestibule audit --agent hermes`.
 python -m vestibule serve --http --port 8765          # http://127.0.0.1:8765/mcp
 ```
 
-It listens on localhost by default. To reach it from another machine (for example Hermes on the home
-server), use `--host <this machine's LAN IP>`, and put it behind TLS or keep it on a trusted LAN.
-The tokens are bearer tokens. For an agent on the same machine, stdio needs no network at all:
+It listens on localhost by default. To reach it from another machine (for example Hermes on another
+computer), use `--host 0.0.0.0`. Add `--tls-auto` to serve HTTPS with a certificate Vestibule makes
+for this computer's address (kept in `~/.vestibule/certs`), or keep it on a trusted network. The
+tokens are bearer tokens. For an agent on the same machine, stdio needs no network at all:
 
 ```bash
 VESTIBULE_AGENT_TOKEN=hb_... python -m vestibule serve --stdio
@@ -63,13 +64,13 @@ Hermes supports HTTP MCP servers with custom headers
 
 1. In the Vestibule app: **Agents → Connect an agent**, name it "Hermes", and choose rooms, kinds and
    detail. Copy the token. It's shown once.
-2. On this Mac, run the agent server so the home server can reach it:
-   `python -m vestibule serve --http --host 0.0.0.0 --port 8765 --public-url http://<this Mac's IP>:8765`
+2. On the computer running Vestibule, start the agent server so Hermes can reach it:
+   `python -m vestibule serve --http --host 0.0.0.0 --port 8765 --public-url http://<this computer's IP>:8765`
 3. On the machine running Hermes, add to `~/.hermes/config.yaml`:
    ```yaml
    mcp_servers:
      vestibule:
-       url: "http://<this Mac's IP>:8765/mcp"
+       url: "http://<this computer's IP>:8765/mcp"
        headers:
          Authorization: "Bearer hb_..."
    ```
@@ -77,9 +78,9 @@ Hermes supports HTTP MCP servers with custom headers
    Its tools appear as `mcp_vestibule_who_is_home`, `mcp_vestibule_ask_home`, and so on.
 4. **Notes:**
    - The token sits in plain text in Hermes's config file, so keep that file private (`chmod 600`).
-   - The connection is plain HTTP on your home network. TLS is on the roadmap.
-   - If the Mac's IP changes, update the URL. A DHCP reservation in the router avoids that.
-   - If Hermes uses a proxy, add the Mac's IP to `NO_PROXY`.
+   - The connection is plain HTTP on your home network unless you start the server with `--tls-auto`.
+   - If the computer's IP changes, update the URL. A DHCP reservation in the router avoids that.
+   - If Hermes uses a proxy, add that IP to `NO_PROXY`.
 
 ## Tools
 
@@ -92,6 +93,9 @@ Hermes supports HTTP MCP servers with custom headers
 | `recent_events(hours, room?)` | summary+ | Timeline of changes within the history window |
 | `ask_home(question)` | summary+ | Answer built only from facts in the grant (full detail: phrased by the local model, with sources) |
 | `daily_recap(date?)` | summary+ | Narrative (full) or highlights (summary), plus exact totals |
+| `workout_summary(date?)` | workouts, summary+ | Sets, reps, form problems and coaching for a day; never frames |
+| `routine_status(days?)` | summary+ | Routine baselines and anything unusual over the last N days |
+| `recent_alerts(hours?)` | summary+ | Watcher alerts in the last N hours, after the house rules |
 
 A room that isn't shared gets the same reply as a room with no camera, so an agent can't map
 unshared parts of the home. An answer at `full` detail is generated from the grant's facts only:

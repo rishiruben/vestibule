@@ -51,6 +51,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 pre { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 20px 22px; overflow-x: auto; font: 15px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 16px 0; }
 pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 pre .c { color: #9d9b93; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 20px 0 24px; }
+.grid p { margin: 0; color: var(--muted); font-size: 15.5px; }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0 16px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
 .panel h3 { font-size: 16px; margin: 0 0 8px; }
@@ -62,7 +64,7 @@ pre .c { color: #9d9b93; }
 blockquote { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 footer { margin-top: 72px; padding: 24px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
 footer a { display: inline-flex; min-height: 44px; align-items: center; }
-@media (max-width: 760px) { .compare { grid-template-columns: 1fr; } h1 { margin-top: 28px; } section { padding-top: 48px; } }
+@media (max-width: 760px) { .compare, .grid { grid-template-columns: 1fr; } h1 { margin-top: 28px; } section { padding-top: 48px; } }
 @media (max-width: 480px) { .wrap { padding: 0 16px; } }
 </style>
 </head>
@@ -92,13 +94,13 @@ footer a { display: inline-flex; min-height: 44px; align-items: center; }
     </div>
     <picture>
       <source srcset="assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
-      <img class="shot" src="assets/app-home.webp" width="1280" height="880" alt="The Vestibule app on a demo home: rooms with people and pets, and today's timeline of changes.">
+      <img class="shot" src="assets/app-home.webp" width="1600" height="1100" alt="The Vestibule app: rooms with people and pets, quick confirmations, routine insights and today's changes.">
     </picture>
 
     <section aria-labelledby="ex-h">
       <div class="text">
         <h2 id="ex-h">What an agent sees</h2>
-        <p class="muted">One day in the demo home. On the left, what Vestibule recorded. On the right, what the Hermes agent was allowed to see.</p>
+        <p class="muted">One day in a sample home. On the left, what Vestibule recorded. On the right, what the Hermes agent was allowed to see.</p>
       </div>
       <div class="compare">
         <div class="panel">
@@ -130,8 +132,27 @@ footer a { display: inline-flex; min-height: 44px; align-items: center; }
       </div>
     </section>
 
-    <section aria-labelledby="how-h" class="text">
-      <h2 id="how-h">How it works</h2>
+    <section aria-labelledby="f-h">
+      <div class="text">
+        <h2 id="f-h">What you get</h2>
+      </div>
+      <div class="grid">
+        <div class="panel"><h3>Ask your home</h3><p>"Where are my keys?" "When did the package arrive?" Answers and daily recaps built only from what was recorded.</p></div>
+        <div class="panel"><h3>House rules</h3><p>Children, valuables, health, private rooms, quiet hours. Test exactly what any agent would see before it asks.</p></div>
+        <div class="panel"><h3>Per-agent access</h3><p>Each agent gets its own rooms, kinds of facts, detail and history, and every request is logged. Revoke any time.</p></div>
+        <div class="panel"><h3>Item finder</h3><p>Where keys, phones and parcels were last seen, followed from room to room.</p></div>
+        <div class="panel"><h3>Watchers and routines</h3><p>Local alerts for things like a package on the porch, and a heads-up when a day looks unusual.</p></div>
+        <div class="panel"><h3>Rep coach</h3><p>Counts squats, push-ups, curls and lunges with pose tracking on your phone, flags form and coaches you after each set.</p></div>
+      </div>
+      <picture>
+        <source srcset="assets/app-boundaries-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot" src="assets/app-boundaries.webp" width="1400" height="1104" alt="Boundaries: house rules on the left; on the right, what an agent would see over the last 24 hours next to what was held back.">
+      </picture>
+    </section>
+    <section aria-labelledby="how-h">
+      <div class="text"><h2 id="how-h">How it works</h2></div>
+      <img class="shot" src="assets/how-it-works.svg" width="1000" height="330" alt="Camera frames go through a change check and a vision model on a computer in your home and become a timeline of text. House rules and each agent's access decide which text reaches an agent over MCP." style="margin:8px 0 24px;border:0;border-radius:0">
+      <div class="text">
       <ol>
         <li>A camera sends a frame: a phone or laptop browser, any snapshot URL on your network, or a Reolink camera. By default that's every 30 seconds.</li>
         <li>If the picture hasn't changed, nothing else happens. In one 90-second test, 89 frames needed 10 model calls.</li>
@@ -140,6 +161,7 @@ footer a { display: inline-flex; min-height: 44px; align-items: center; }
         <li>When an agent asks, the answer is built only from the changes its access allows, after the house rules.</li>
       </ol>
       <p>You can tell it which pets live in the home and what each camera usually sees, and fix a wrong label from the timeline. A fix rewrites past entries and applies to every later frame from that camera.</p>
+      </div>
     </section>
 
     <section aria-labelledby="priv-h" class="text">
@@ -155,30 +177,28 @@ footer a { display: inline-flex; min-height: 44px; align-items: center; }
 
     <section id="install" aria-labelledby="i-h" class="text">
       <h2 id="i-h">Install</h2>
-      <p>You need Python 3.11 or newer. For real cameras you also need <a href="https://lemonade-server.ai">Lemonade</a> running on the same computer; the demo home works without it.</p>
+      <p>You need Python 3.11 or newer. For real cameras you also need <a href="https://lemonade-server.ai">Lemonade</a> running on the same computer; the sample home works without it.</p>
 <pre><code>git clone https://github.com/rishiruben/vestibule.git
 cd vestibule
 python3 install.py          <span class="c"># Python setup, the vision model, a check</span>
 
-.venv/bin/vestibule demo    <span class="c"># demo home, no cameras: http://localhost:8090</span>
+.venv/bin/vestibule sample  <span class="c"># a sample home, no cameras: http://localhost:8090</span>
 .venv/bin/vestibule start   <span class="c"># your home: http://localhost:8080</span></code></pre>
       <p>Add cameras from the app. To let an agent on another computer connect, start with <code>vestibule start --lan</code> and use Agents → Connect Hermes, or see <a href="https://github.com/rishiruben/vestibule/blob/main/docs/AGENTS.md">docs/AGENTS.md</a> for other MCP clients.</p>
     </section>
 
     <section aria-labelledby="s-h" class="text">
-      <h2 id="s-h">Status</h2>
-      <p>Early. It has been built and run on one M2 Mac with 16 GB of memory, with a MacBook webcam, a Reolink camera and Hermes as the agent.</p>
+      <h2 id="s-h">Known limitations</h2>
       <ul>
         <li>In the dark, the 2B model sometimes calls a dog a cat. Telling Vestibule which pets you have, and fixing labels, corrects it.</li>
-        <li>The installer is written for Windows and Linux too, but has only been tested on macOS.</li>
-        <li>The agent server uses plain HTTP on your home network. There's no TLS yet.</li>
-        <li>Video only for now. Audio, and rep counting with form feedback, are next.</li>
+        <li>The installer supports Windows and Linux, but has mostly been tested on macOS.</li>
+        <li>The agent server uses plain HTTP on your home network unless you start it with <code>--tls-auto</code>.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <a href="https://github.com/rishiruben/vestibule">github.com/rishiruben/vestibule</a>
+    <a href="https://github.com/rishiruben/vestibule">github.com/rishiruben/vestibule</a> · MIT license
   </footer>
 </div>
 </body>

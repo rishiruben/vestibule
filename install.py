@@ -3,7 +3,7 @@
 
     python3 install.py                 # Python environment + Lemonade vision model + a check
     python3 install.py --model Qwen3-VL-4B-Instruct-GGUF
-    python3 install.py --skip-model    # just the Python side (the demo works without a model)
+    python3 install.py --skip-model    # just the Python side (the sample home works without a model)
 
 It needs Python 3.11+ and, for real cameras, Lemonade (https://lemonade-server.ai) running on this
 computer. It only uses the standard library, creates .venv here, and changes nothing else.
@@ -75,7 +75,7 @@ def main() -> int:
         except (urllib.error.URLError, OSError):
             print("  Lemonade isn't running here yet. It's what runs the local models.\n"
                   "  Install it from https://lemonade-server.ai, start it, then run this again.\n"
-                  "  (You can still try the demo home now.)")
+                  "  (You can still try the sample home now.)")
         else:
             models = lemonade("/api/v1/models?show_all=true").get("data", [])
             m = next((x for x in models if x.get("id") == a.model), None)
@@ -104,7 +104,7 @@ def main() -> int:
 
     rel = os.path.relpath(cli, Path.cwd())
     print("\nVestibule is installed.\n")
-    print(f"  Try the demo home (no cameras needed):   {rel} demo")
+    print(f"  Try the sample home (no cameras needed): {rel} sample")
     print("                                           then open http://localhost:8090")
     if model_ok:
         extra = "" if a.model == DEFAULT_MODEL else f" --model {a.model}"

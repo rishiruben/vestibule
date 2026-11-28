@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Run the Vestibule app on a synthetic demo home (no cameras, no real footage).
+"""Run the Vestibule app on a synthetic sample home (no cameras, no real footage).
 
 Replays the scripted day from eval/ask_day.json, shifted so it ends right now, adds a moment with
 a baby (so the children rule has something to hold back), connects two agents and makes a few
 requests so the audit log has entries. Then it serves the app.
 
-  .venv/bin/python scripts/demo_app.py [--port 8090] [--db /tmp/vestibule-demo.db] [--model LFM3-VL-2B-GGUF]
+  .venv/bin/python scripts/sample_home.py [--port 8090] [--db /tmp/vestibule-sample.db] [--model LFM3-VL-2B-GGUF]
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from vestibule.workouts import WorkoutStore  # noqa: E402
 from vestibule.frames import FrameStore  # noqa: E402
 from vestibule.household import Household  # noqa: E402
 
-DEMO_KEY = b"ZGVtby1rZXktbm90LXNlY3JldC0wMTIzNDU2Nzg5YWI="  # demo only: synthetic pictures
+SAMPLE_KEY = b"ZGVtby1rZXktbm90LXNlY3JldC0wMTIzNDU2Nzg5YWI="  # sample home only: synthetic pictures
 
 
 def picture(text: str, night: bool = False) -> bytes:
@@ -52,7 +52,7 @@ def picture(text: str, night: bool = False) -> bytes:
     d.rectangle([60, 250, 420, 360], outline=fg, width=4)          # a sofa
     d.rectangle([560, 80, 700, 360], outline=fg, width=4)          # a bookshelf
     d.ellipse([440, 320, 540, 380], outline=fg, width=4)           # a pet bed
-    d.text((20, 18), "SYNTHETIC DEMO FRAME", fill=fg)
+    d.text((20, 18), "SYNTHETIC SAMPLE FRAME", fill=fg)
     d.text((20, 36), text, fill=fg)
     out = io.BytesIO()
     im.save(out, format="JPEG", quality=80)
@@ -77,7 +77,7 @@ def build(db: Path) -> Memory:
     frames_dir = Path(str(db) + "-frames")
     import shutil
     shutil.rmtree(frames_dir, ignore_errors=True)
-    frames = FrameStore(mem, frames_dir, key=DEMO_KEY)
+    frames = FrameStore(mem, frames_dir, key=SAMPLE_KEY)
     ws = Watchers(mem, boundaries=b)
     ws.save(Watcher("porch-deliveries", "Porch deliveries", "item_appeared",
                     params={"rooms": ["porch"], "subjects": ["package", "parcel"]}, cooldown_s=300))
@@ -156,7 +156,7 @@ def build(db: Path) -> Memory:
     set_id = workouts.save({"summary": {
         "exercise": "squat", "count": 8, "form": 88, "seconds": 16.8, "pose_coverage": 0.98,
         "issues": [{"id": "shallow", "say": "Not deep enough: lower your hips", "reps": [7]}],
-        "reps": reps, "version": "demo-1",
+        "reps": reps, "version": "sample-1",
     }}, camera_id="living", now=now - timedelta(hours=2))
     mem.db.execute(
         "UPDATE workout_sets SET status='done', seen_as='squat', seen_model='LFM3-VL-2B-GGUF', "
@@ -185,7 +185,7 @@ def build(db: Path) -> Memory:
 
 
 def start_heartbeat(db: str, cameras, every_s: float = 30.0) -> None:
-    """Keep the demo's cameras 'online' (a real camera checks in at least every 30 s), without new events."""
+    """Keep the sample home's cameras 'online' (a real camera checks in at least every 30 s), without new events."""
     import sqlite3
     import threading
     import time
@@ -200,25 +200,25 @@ def start_heartbeat(db: str, cameras, every_s: float = 30.0) -> None:
             con.commit()
             time.sleep(every_s)
 
-    threading.Thread(target=beat, daemon=True, name="demo-heartbeat").start()
+    threading.Thread(target=beat, daemon=True, name="sample-heartbeat").start()
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8090)
-    ap.add_argument("--db", default=str(Path(os.environ.get("TMPDIR", "/tmp")) / "vestibule-demo.db"))
+    ap.add_argument("--db", default=str(Path(os.environ.get("TMPDIR", "/tmp")) / "vestibule-sample.db"))
     ap.add_argument("--model", default="LFM3-VL-2B-GGUF")
     a = ap.parse_args()
     mem = build(Path(a.db))
     import uvicorn
     b = Boundaries(mem)
     pipe = Pipeline(mem, boundaries=b, household=Household(mem),
-                    frames=FrameStore(mem, Path(a.db + "-frames"), key=DEMO_KEY),
+                    frames=FrameStore(mem, Path(a.db + "-frames"), key=SAMPLE_KEY),
                     watchers=Watchers(mem, boundaries=b))
     app = build_app(Bridge(pipe), start_bridge=False, boundaries=b,
                     llm=LLMConfig(model=a.model))
     start_heartbeat(a.db, ("living", "porch", "kitchen"))
-    print(f"Demo home at http://localhost:{a.port}/  (database {a.db})", flush=True)
+    print(f"Sample home at http://localhost:{a.port}/  (database {a.db})", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
     return 0
 
