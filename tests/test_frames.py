@@ -21,7 +21,7 @@ from vestibule.scene import normalize
 from vestibule.web import build_app
 
 TZ = ZoneInfo("America/New_York")
-NOW = datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
+NOW = (datetime.now(timezone.utc) - timedelta(days=1)).replace(hour=15, minute=0, second=0, microsecond=0)
 KEY = Fernet.generate_key()
 
 

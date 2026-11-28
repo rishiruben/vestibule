@@ -70,15 +70,35 @@ function pushupPose(elbowAngle, hipDrop = 0) {
   return skeleton({ l: one(0), r: one(0.005) });
 }
 
-function curlPose(elbowAngle, upperArm = 2, lean = 2) {
-  const one = (dx) => {
+function curlPose(elbowAngle, upperArm = 2, lean = 2, rightElbow = elbowAngle) {
+  const one = (dx, e) => {
     const leg = standingLeg({ x: 0.5 + dx, y: 0.92 }, 176, 1);
     const shoulder = step(leg.hip, 0.27, lean);
     const elbow = step(shoulder, 0.15, 180 - upperArm);
-    const wrist = step(elbow, 0.13, 180 - upperArm - (180 - elbowAngle));
+    const wrist = step(elbow, 0.13, 180 - upperArm - (180 - e));
     return { ...leg, shoulder, elbow, wrist };
   };
-  return skeleton({ l: one(0), r: one(0.01) });
+  return skeleton({ l: one(0, elbowAngle), r: one(0.01, rightElbow) });
+}
+
+/** Filmed from the front: shoulders apart, each arm bending in the picture plane. */
+function frontCurlPose(left, right) {
+  const arm = (sx, sign, e) => {
+    const shoulder = { x: sx, y: 0.35 }, elbow = { x: sx + sign * 0.01, y: 0.5 };
+    const wrist = step(elbow, 0.13, 180 + sign * (180 - e));   // forearm swings up and in
+    return { shoulder, elbow, wrist };
+  };
+  const leg = (hx) => ({ hip: { x: hx, y: 0.6 }, knee: { x: hx, y: 0.75 }, ankle: { x: hx, y: 0.9 } });
+  return skeleton({ l: { ...arm(0.6, 1, left), ...leg(0.56) }, r: { ...arm(0.4, -1, right), ...leg(0.44) } });
+}
+
+/** Standing on one leg, the other knee bending behind: hips stay put. */
+function legCurlPose(knee) {
+  const base = frontCurlPose(170, 170);
+  const hip = base[24], k = { x: hip.x, y: hip.y + 0.15 };
+  const ankle = step(k, 0.15, 180 - (180 - knee));
+  base[26] = { ...k, z: 0, visibility: 0.95 }; base[28] = { ...ankle, z: 0, visibility: 0.95 };
+  return base;
 }
 
 /** A cycle signal: top for `hold` seconds, smooth dip to `low`, back up. */
@@ -197,4 +217,36 @@ test("bending over to pick something up is not a squat rep (filmed from the fron
   for (let k = 80; k <= 175; k += 5) feed(k, 0.23 - (175 - k) * 0.0005);
   feed(175, 0.23, 10);
   assert.equal(c.reps.length, 1);
+});
+
+test("front view, one arm curling and the other hand on the hip: every curl counts", () => {
+  const s = run(cycles(6, { top: 172, low: 25, period: 3 }), (v) => frontCurlPose(95, v), { seed: 9 });
+  assert.equal(s.exercise, "curl");
+  assert.equal(s.count, 6);
+  assert.equal(s.form, 100);
+});
+
+test("alternating curls are one rep per arm; both arms together are one rep", () => {
+  const gen = cycles(8, { top: 170, low: 40, period: 2.4 });
+  let i = 0;
+  const alt = run(gen, (v, t) => {
+    i = Math.floor(Math.max(0, t / 1000 - 1.0) / 2.8);
+    return i % 2 ? curlPose(170, 2, 2, v) : curlPose(v, 2, 2, 170);
+  }, { seed: 10 });
+  assert.equal(alt.count, 8);
+  const both = run(cycles(6, { top: 170, low: 40, period: 3 }), (v) => curlPose(v, 2, 2, v), { seed: 11 });
+  assert.equal(both.count, 6);
+});
+
+test("curls that never straighten are counted and flagged", () => {
+  const s = run(cycles(5, { top: 132, low: 40, period: 3 }), (v) => curlPose(v), { exercise: "curl", seed: 12 });
+  assert.equal(s.count, 5);
+  assert.deepEqual(s.issues.map((i) => i.id), ["extend"]);
+});
+
+test("a standing leg curl bends the knee but isn't a squat or a lunge", () => {
+  for (const exercise of ["auto", "squat", "lunge"]) {
+    const s = run(cycles(6, { top: 172, low: 70, period: 2.5 }), (v) => legCurlPose(v), { exercise, seed: 13 });
+    assert.equal(s.count, 0, exercise);
+  }
 });

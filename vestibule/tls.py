@@ -10,7 +10,10 @@ from typing import Any, Dict, Iterable, Optional
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+
+MAX_DAYS = 397  # Apple platforms refuse server certificates valid for longer
 
 
 def _san_entries(hosts: Optional[Iterable[str]]) -> list:
@@ -48,7 +51,23 @@ def ensure_lan_cert(cert_dir: Path, hosts: Optional[Iterable[str]] = None,
     if cert_path.is_file() and key_path.is_file():
         try:
             existing = x509.load_pem_x509_certificate(cert_path.read_bytes())
-            if existing.not_valid_after_utc > now + timedelta(days=30):
+            san = existing.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            existing_ips = set(san.get_values_for_type(x509.IPAddress))
+            existing_dns = set(san.get_values_for_type(x509.DNSName))
+            hosts_ok = True
+            for h in hosts or ():
+                s = str(h).strip()
+                if not s:
+                    continue
+                try:
+                    if ipaddress.ip_address(s) not in existing_ips:
+                        hosts_ok = False
+                        break
+                except ValueError:
+                    if s not in existing_dns:
+                        hosts_ok = False
+                        break
+            if hosts_ok and existing.not_valid_after_utc > now + timedelta(days=30):
                 return {
                     "cert": cert_path,
                     "key": key_path,
@@ -60,6 +79,7 @@ def ensure_lan_cert(cert_dir: Path, hosts: Optional[Iterable[str]] = None,
 
     key = ec.generate_private_key(ec.SECP256R1())
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "vestibule.local")])
+    ttl_days = min(MAX_DAYS, max(31, int(days)))
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -67,8 +87,10 @@ def ensure_lan_cert(cert_dir: Path, hosts: Optional[Iterable[str]] = None,
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(minutes=5))
-        .not_valid_after(now + timedelta(days=max(31, int(days))))
+        .not_valid_after(now + timedelta(days=ttl_days))
         .add_extension(x509.SubjectAlternativeName(_san_entries(hosts)), critical=False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .sign(key, hashes.SHA256())
     )
 

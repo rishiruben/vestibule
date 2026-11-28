@@ -23,7 +23,7 @@ from vestibule.web import build_app
 from vestibule.workouts import WorkoutStore, coach_facts, plain_summary
 
 TZ = ZoneInfo("America/New_York")
-NOW = datetime(2026, 11, 26, 18, 0, tzinfo=timezone.utc)
+NOW = (datetime.now(timezone.utc) - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
 LM = [{"x": 0.5, "y": 0.5, "visibility": 0.9}] * 33
 
 

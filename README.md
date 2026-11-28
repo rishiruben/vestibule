@@ -32,7 +32,13 @@ python3 install.py
 ```
 
 Add cameras from the app: this computer's webcam, a phone's browser, any snapshot URL on your
-network, or a Reolink camera.
+network, or a Reolink camera. For phones, start with `vestibule start --phone` (phone browsers need
+HTTPS for the camera; see [docs/CAMERAS.md](docs/CAMERAS.md)).
+
+**Rep coach:** open **Workouts** in the app, or `/workout` on a paired phone. It counts squats,
+push-ups, bicep curls and lunges and checks form with pose tracking on the device. After each set,
+the local model writes two sentences of coaching. Agents with the "workouts" permission see the
+numbers and the coaching, never the frames.
 
 ## How it works
 

@@ -1,7 +1,7 @@
 import asyncio
 import io
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -24,7 +24,7 @@ from vestibule.vlm import SceneResult, VLMConfig, describe_tiered, should_escala
 from vestibule.web import build_app
 
 TZ = ZoneInfo("America/New_York")
-NOW = datetime(2026, 11, 26, 18, 0, tzinfo=TZ).astimezone(timezone.utc)
+NOW = (datetime.now(timezone.utc) - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
 
 
 def make_jpeg(color=(120, 180, 120)):

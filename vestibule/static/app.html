@@ -690,9 +690,13 @@ views.cameras = async (main) => {
     if (!confirm("Create a new pairing link? Any device paired before stops working.")) return;
     const r = await api(`/api/cameras/${b.dataset.pair}/pair`, { method: "POST" });
     const box = b.closest(".card").querySelector(".pair");
-    box.innerHTML = `<div class="field" style="margin-top:10px"><span>Open on the phone or computer that will be the camera</span><pre>${esc(r.link)}</pre>
-      <div class="row" style="margin-top:6px"><button class="btn sm">Copy link</button></div><p class="faint small">Phones need HTTPS for the camera: see docs/CAMERAS.md.</p></div>`;
-    box.querySelector("button").onclick = () => copy(r.link, "Link copied");
+    box.innerHTML = `${r.phone_ready ? "" : `<div class="notice" style="margin-top:10px">These links only open on this computer. To pair a phone, restart with <code>vestibule start --phone</code> and make a new link.</div>`}
+      <div class="field" style="margin-top:10px"><span>As a home camera</span><pre>${esc(r.link)}</pre>
+        <div class="row" style="margin-top:6px"><button class="btn sm" data-copy="link">Copy link</button></div></div>
+      <div class="field" style="margin-top:10px"><span>For workouts (counts reps on the phone)</span><pre>${esc(r.workout)}</pre>
+        <div class="row" style="margin-top:6px"><button class="btn sm" data-copy="workout">Copy link</button></div></div>
+      <p class="faint small">Either link pairs the device.${r.phone_ready ? " The phone warns about the certificate the first time: it was made by Vestibule on this computer." : ""}</p>`;
+    box.querySelectorAll("[data-copy]").forEach((c) => c.onclick = () => copy(r[c.dataset.copy], "Link copied"));
   });
   $("#addCamBtn").onclick = () => {
     const box = $("#addCam"); box.classList.toggle("hidden");
