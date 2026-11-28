@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="1000" height="330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
   <title id="t">How Vestibule works</title>
-  <desc id="d">Camera frames go through a change check and a vision model on a computer in your home and become a timeline of text. House rules and each agent's access decide which text an agent receives over MCP. Pictures never leave the home.</desc>
+  <desc id="d">Camera frames are checked for changes and described by a vision model on a computer in your home. House rules and each agent's access decide what that agent receives over MCP. Footage stays home unless you choose to share it.</desc>
   <style>
     .home { fill: #eef4f0; stroke: #2e6b4f; }
     .box { fill: #ffffff; stroke: #d9d7cf; }
@@ -26,7 +26,7 @@
   </defs>
 
   <rect class="home" x="10" y="34" width="750" height="230" rx="16" stroke-width="1.5"/>
-  <text class="lab" x="30" y="60">INSIDE YOUR HOME · pictures stay here</text>
+  <text class="lab" x="30" y="60">INSIDE YOUR HOME · your footage stays here</text>
 
   <g>
     <rect class="box" x="30" y="84" width="130" height="150" rx="12"/>
@@ -61,16 +61,17 @@
 
   <g>
     <rect class="box" x="524" y="84" width="220" height="150" rx="12"/>
-    <text class="h" x="540" y="112">Timeline + house rules</text>
-    <text class="s" x="540" y="136">"keys moved from coffee table</text>
-    <text class="s" x="540" y="154">to bookshelf · living room"</text>
-    <text class="s" x="540" y="184">Children, valuables, health,</text>
-    <text class="s" x="540" y="202">private rooms, quiet hours,</text>
-    <text class="s" x="540" y="220">per-agent access</text>
+    <text class="h" x="540" y="112">You decide what's shared</text>
+    <text class="s" x="540" y="136">House rules: children, valuables,</text>
+    <text class="s" x="540" y="154">health, private rooms, quiet hours</text>
+    <text class="s" x="540" y="184">Per agent: rooms, kinds of facts,</text>
+    <text class="s" x="540" y="202">detail, history</text>
+    <text class="s" x="540" y="220">Every request logged</text>
   </g>
 
   <path class="arrow" d="M746 159H826" marker-end="url(#a)"/>
-  <text class="txt" x="793" y="148" text-anchor="middle">text only</text>
+  <text class="txt" x="793" y="148" text-anchor="middle">only what</text>
+  <text class="txt" x="793" y="180" text-anchor="middle">you allow</text>
 
   <g>
     <rect class="out" x="830" y="84" width="160" height="150" rx="12"/>
@@ -81,5 +82,5 @@
     <text class="s" x="846" y="206">any MCP client</text>
   </g>
 
-  <text class="note" x="30" y="300">Every request is checked against the house rules and that agent's access, and written to an audit log.</text>
+  <text class="note" x="30" y="300">Text by default. Redacted images, opt-in per agent and room, are planned.</text>
 </svg>

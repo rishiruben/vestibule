@@ -1,10 +1,10 @@
 # Vestibule
 
-**Your AI agents can know what's happening at home without ever seeing your cameras.**
+**You decide what your AI agents know about your home.**
 
-Vestibule is a privacy layer between your home cameras and your AI agents. It runs on a computer in
-your home, turns each camera frame into a few words of text with a vision model running on that same
-computer, and gives each agent only the text you allow. Pictures never leave the house.
+Vestibule sits between your home's cameras and the AI agents you use, such as Hermes, Claude or any
+MCP client. Everything your cameras see is processed on a computer in your home, and each agent gets
+only what you choose to share with it. You can see every request, and take access back at any time.
 
 <picture>
   <source srcset="docs/assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
@@ -13,24 +13,38 @@ computer, and gives each agent only the text you allow. Pictures never leave the
 
 ## Why
 
-Agents like Hermes, Claude and other MCP clients are getting good at running errands for a household:
-"is anyone home?", "where did I leave my keys?", "did the package arrive?", "has the dog been fed?".
-To answer, they need to know what's happening in the home. Giving an agent your camera feeds means
-sending video of your family to a cloud model.
+Agents are getting useful around the house: "is anyone home?", "where did I leave my keys?", "did the
+package arrive?", "has the dog eaten?". To help, they need to know what's going on at home. Today that
+usually means handing a cloud service your camera feeds and trusting it with everything they show.
 
-A vestibule is the small room between the front door and the rest of the house, where visitors wait.
-Vestibule plays that role for agents: they can ask questions at the door, and you decide what the
-answers say.
+Vestibule puts you in charge of that instead. A vestibule is the small room between the front door and
+the rest of the house, where visitors wait. Agents ask at the door, and you decide what they're told.
 
-1. **Images become text, locally.** A small vision model on your own hardware describes each frame.
-   No image goes to any cloud model, agent or app. This is enforced in code before any network call.
-2. **You set the boundaries.** House rules such as children, valuables, health, private rooms, quiet
-   hours and whether anyone is home apply to every agent, and no agent's access can override them.
-   A recommended set is on from the start.
+- **Your footage stays home.** A model on your own hardware watches the cameras. Nothing goes to a
+  cloud model, agent or app unless you've chosen to share it.
+- **You choose what each agent gets.** You set which rooms, which kinds of facts (who's home, pets,
+  where things are, workouts), how much detail and how far back. A cloud assistant can be told only
+  whether anyone is home, while your own agent can know what's happening in the living room.
+- **House rules come first.** Children, valuables, health, private rooms and quiet hours are held back
+  from every agent, whatever its access. A recommended set is on from the start.
+- **Nothing is shared silently.** Every request is logged with what was answered and what was held
+  back. You can test what an agent would see before it asks.
+
+## What you can share
+
+You set the level of detail for each agent. Text is the default, and it will stay the main way agents
+learn about your home.
+
+| Level | An agent asking about the living room gets |
+|---|---|
+| Yes or no | Whether anyone is home. No rooms, and times only to the hour. |
+| Summary | "2 people, watching TV. Dog lying down. Keys on the bookshelf." |
+| Full | A plain-language answer written by the local model, using only the facts that agent may see |
+| Redacted image *(planned, opt-in)* | A picture with people and anything your house rules cover blurred out, for only the agents and rooms you turn it on for |
 
 ## How it works
 
-<img src="docs/assets/how-it-works.svg" width="1000" alt="Camera frames go through a change check and a vision model on a computer in your home and become a timeline of text. House rules and each agent's access decide which text reaches an agent over MCP.">
+<img src="docs/assets/how-it-works.svg" width="1000" alt="Camera frames are checked for changes and described by a vision model on a computer in your home. House rules and each agent's access decide what reaches that agent over MCP.">
 
 1. A camera sends a frame, every 30 seconds by default, faster in short bursts when there's motion.
 2. If the picture hasn't changed, nothing else happens. In one 90-second test, 89 frames needed 10
@@ -38,9 +52,9 @@ answers say.
 3. Otherwise the local vision model describes the frame: people, pets, objects and where they are,
    and what people are doing.
 4. Vestibule compares that with the previous description and records only what changed.
-5. When an agent asks, the answer is built only from the changes its access allows, after the house
-   rules. A room it can't see gets the same reply as a room with no camera, so it can't even tell a
-   rule applied.
+5. When an agent asks, Vestibule answers from the changes that agent may see, after the house rules.
+   A room it can't see gets the same reply as a room with no camera, so it can't even tell a rule
+   applied.
 
 ## Features
 
@@ -151,17 +165,23 @@ clients and manual setup are covered in [docs/AGENTS.md](docs/AGENTS.md).
 | `routine_status` | Routine baselines and anything unusual |
 | `recent_alerts` | Recent watcher alerts |
 
-## Privacy, enforced in code
+## What leaves your home
 
-- Frames can only be sent to an address on this computer or your home network. The check runs before
-  any network call ([`vestibule/privacy.py`](vestibule/privacy.py)).
-- House rules apply to every agent and every answer, including answers phrased by the local model,
-  which only ever sees facts the agent is allowed to see.
-- For each change, one frame is kept so you can check the label. It's encrypted, deleted after 3 days
-  by default, never kept for private rooms, and no agent tool can read it
+- Camera frames go only to a model on this computer or your home network. The check runs before any
+  network call ([`vestibule/privacy.py`](vestibule/privacy.py)).
+- Agents receive only what their access and your house rules allow. Answers written by the local
+  model come from that same filtered set of facts, so nothing outside it can slip into the wording.
+- For each change, one frame is kept on this computer so you can check the label. It's encrypted,
+  deleted after 3 days by default, never kept for private rooms, and no agent can read it
   ([`vestibule/frames.py`](vestibule/frames.py)).
-- Camera passwords are kept out of the database and out of error messages.
-- Agent tokens are stored as hashes and shown once.
+- Camera passwords are kept out of the database and out of error messages. Agent tokens are stored
+  as hashes and shown once.
+
+## What's next
+
+- **Redacted images, opt-in.** For agents and rooms you choose, share a picture with people and
+  anything your house rules cover blurred out on your computer before it leaves. Off unless you turn it on.
+- **More sensors.** Sound events are in; more kinds of sensors will arrive as modules.
 
 ## Hardware and accuracy
 

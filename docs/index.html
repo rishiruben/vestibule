@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vestibule</title>
-<meta name="description" content="Vestibule turns your home cameras into text on a computer at home, and gives your AI agents only the parts you allow. Pictures never leave the house.">
+<meta name="description" content="You decide what your AI agents know about your home. Vestibule processes your cameras on a computer at home and gives each agent only what you choose to share.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232e6b4f'/%3E%3Cpath d='M5 12l7-5.5 7 5.5M7 11v7.5h10V11' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
@@ -84,9 +84,9 @@ footer a { display: inline-flex; min-height: 44px; align-items: center; }
 
   <main id="main">
     <div class="text">
-      <h1>Your AI agents can know what's happening at home without seeing your cameras</h1>
-      <p>Vestibule runs on a computer in your home. It takes a frame from each camera, asks a small vision model running on that computer what's in it, and keeps the answer as text: "2 people in the kitchen, cooking", "keys moved from the coffee table to the bookshelf".</p>
-      <p>Agents such as Hermes or Claude connect over MCP and ask things like who's home or where the keys are. They get text, filtered by house rules you set. They never get a picture.</p>
+      <h1>You decide what your AI agents know about your home</h1>
+      <p>Vestibule sits between your home's cameras and the AI agents you use, such as Hermes, Claude or any MCP client. Everything your cameras see is processed on a computer in your home.</p>
+      <p>Each agent gets only what you choose to share with it: which rooms, which kinds of facts, how much detail and how far back, always within your house rules. You can see every request and take access back at any time.</p>
     </div>
     <div class="ctas">
       <a class="btn primary" href="#install">Install</a>
@@ -165,12 +165,13 @@ footer a { display: inline-flex; min-height: 44px; align-items: center; }
     </section>
 
     <section aria-labelledby="priv-h" class="text">
-      <h2 id="priv-h">Privacy</h2>
+      <h2 id="priv-h">What leaves your home</h2>
+      <p>You set the level of detail for each agent: yes or no, a summary, or a full answer written by the local model. Text is the default and will stay the main way agents learn about your home. Opt-in redacted images, with people and anything your house rules cover blurred out, are planned.</p>
       <ul>
-        <li>Frames from your cameras can only be sent to an address on this computer or your home network. The check runs before any network call (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/privacy.py">privacy.py</a>).</li>
+        <li>Camera frames go only to a model on this computer or your home network. The check runs before any network call (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/privacy.py">privacy.py</a>).</li>
         <li>House rules apply to every agent, whatever access it has: children, valuables, health, private rooms, quiet hours and whether anyone is home. A recommended set is on from the start.</li>
         <li>A room an agent can't see gets the same reply as a room with no camera.</li>
-        <li>For each change, one frame is kept so you can check the label. It's encrypted, deleted after 3 days by default, never kept for private rooms, and no MCP tool can read it (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/frames.py">frames.py</a>).</li>
+        <li>For each change, one frame is kept so you can check the label. It's encrypted, deleted after 3 days by default, never kept for private rooms, and no agent can read it (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/frames.py">frames.py</a>).</li>
         <li>Each agent has its own token. Every request, answered or refused, is logged with what was held back, and you can revoke access at any time.</li>
       </ul>
     </section>

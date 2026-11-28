@@ -1,8 +1,8 @@
 # Connecting an agent
 
 Vestibule exposes the home to other agents (Hermes, Muse, Claude, any MCP client) through an MCP
-server. Each agent gets its own **grant** and token. Only text crosses the boundary, and only the
-text that grant allows. Every call, allowed or denied, is written to the audit log.
+server. Each agent gets its own **grant** and token, and receives only what that grant and your house
+rules allow. Every call, allowed or denied, is written to the audit log.
 
 ## 1. Give the agent access
 
