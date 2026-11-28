@@ -52,7 +52,7 @@ def test_frames_are_encrypted_private_and_round_trip(tmp_path):
     o = obs(m)
     img = jpeg()
     assert fs.save(o, "living", NOW, img)
-    files = list((tmp_path / "frames").iterdir())
+    files = list((tmp_path / "frames").glob("*.hbf"))
     assert len(files) == 1 and files[0].suffix == ".hbf" and len(files[0].stem) == 32
     raw = files[0].read_bytes()
     assert b"\xff\xd8" not in raw[:4] and b"JFIF" not in raw  # not a readable JPEG on disk
@@ -71,7 +71,7 @@ def test_retention_disable_and_delete_all(tmp_path):
     fs.save(new, "living", NOW, jpeg())
     assert fs.load(old) is None  # past the 3-day default even before a purge runs
     fs.purge(NOW)
-    assert not fs.has(old) and fs.has(new) and len(list((tmp_path / "frames").iterdir())) == 1
+    assert not fs.has(old) and fs.has(new) and len(list((tmp_path / "frames").glob("*.hbf"))) == 1
     fs.set_settings(enabled=False)
     assert not fs.save(obs(m), "living", NOW, jpeg())
     assert fs.settings()["enabled"] is False and fs.settings()["saved"] == 1
@@ -80,14 +80,14 @@ def test_retention_disable_and_delete_all(tmp_path):
         raise AssertionError("90 days accepted")
     except ValueError:
         pass
-    assert fs.delete_all() == 1 and not list((tmp_path / "frames").iterdir())
+    assert fs.delete_all() == 1 and not list((tmp_path / "frames").glob("*.hbf"))
     # deleting an observation (forget) drops its frame row; purge removes the orphaned file
     fs.set_settings(enabled=True)
     o = obs(m)
     fs.save(o, "living", NOW, jpeg())
     m.forget(observation_id=o)
     fs.purge(NOW)
-    assert not list((tmp_path / "frames").iterdir())
+    assert not list((tmp_path / "frames").glob("*.hbf"))
 
 
 def test_key_lives_in_the_secrets_file(tmp_path, monkeypatch):
@@ -180,3 +180,36 @@ def test_agents_have_no_way_to_frames():
     from vestibule import agent_api, mcp_server
     for mod in (agent_api, mcp_server):
         assert "frames" not in inspect.getsource(mod).replace("frames_", "")
+
+
+def test_another_database_never_deletes_the_homes_frames(tmp_path):
+    """Regression: a second database pointed at the same folder (the test suite, a script) used to
+    sweep away every frame it didn't know, leaving the home's events with broken pictures."""
+    home, fs = store(tmp_path)
+    home.add_camera("living", "Living", "living room")
+    o = obs(home)
+    assert fs.save(o, "living", NOW, jpeg())
+    other = Memory()
+    stranger = FrameStore(other, tmp_path / "frames", key=KEY)   # opening it runs a purge
+    stranger.purge()
+    assert stranger.delete_all() == 0
+    assert fs.has(o) and fs.load(o) == jpeg()
+    (tmp_path / "frames" / ("0" * 32 + ".hbf")).write_bytes(b"left behind")   # a file no event knows
+    FrameStore(home, tmp_path / "frames", key=KEY).purge()                    # the owner still tidies its folder
+    assert sorted(p.name for p in (tmp_path / "frames").glob("*.hbf")) == sorted(
+        r["file"] for r in home.db.execute("SELECT file FROM frames"))
+
+
+def test_an_event_only_offers_a_picture_that_can_be_shown(tmp_path):
+    m, fs = store(tmp_path)
+    m.add_camera("living", "Living", "living room")
+    o = obs(m)
+    fs.save(o, "living", NOW, jpeg())
+    (f,) = (tmp_path / "frames").glob("*.hbf")
+    f.unlink()                                  # the file went missing
+    assert not fs.has(o) and fs.load(o) is None
+    fs.purge()
+    assert m.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == 0   # the dead row is dropped
+    o2 = obs(m, ts=NOW - timedelta(days=10))
+    fs.save(o2, "living", NOW - timedelta(days=10), jpeg())
+    assert not fs.has(o2)                       # past retention, even before the hourly purge runs

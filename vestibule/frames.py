@@ -7,6 +7,9 @@ resident can check what the model saw and fix a wrong label. It is not a video r
 - Encrypted on disk (Fernet: AES-128-CBC + HMAC). The key lives in the private secrets file
   (~/.vestibule/secrets.json, mode 600), not next to the frames or in the database.
 - Deleted after `retention_days` (default 3), or all at once from the app.
+- A frames folder belongs to one database. Its `.owner` file holds that database's store id, and
+  only the owning database sweeps files it doesn't know. Another database pointed at the same
+  folder (a test, a script, the sample home) deletes only its own frames, never the home's.
 - Never saved when a house rule touched the moment, or for a camera or room under a house rule
   (private rooms included). If in doubt, no frame.
 - Only the resident app on this machine can open them. Agents can't: no MCP tool, grant or
@@ -87,7 +90,8 @@ class FrameStore:
     def settings(self) -> Dict[str, Any]:
         s = dict(DEFAULTS)
         for r in self.db.execute("SELECT key, value FROM frame_settings"):
-            s[r["key"]] = json.loads(r["value"])
+            if not r["key"].startswith("_"):   # internal keys (the store id) aren't settings
+                s[r["key"]] = json.loads(r["value"])
         s["saved"] = self.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
         s["checked"] = self.db.execute(f"SELECT COUNT(*) FROM frames WHERE {self._CHECKED}").fetchone()[0]
         return s
@@ -126,6 +130,7 @@ class FrameStore:
             self.purge()
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
+        self._claim_dir()
         name = pysecrets.token_hex(16) + ".hbf"  # random name: the file says nothing about when or where
         fd = os.open(self.dir / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
@@ -136,7 +141,11 @@ class FrameStore:
         return True
 
     def has(self, observation_id: int) -> bool:
-        return self.db.execute("SELECT 1 FROM frames WHERE observation_id=?", (observation_id,)).fetchone() is not None
+        """Whether load() would find a picture: saved, inside the retention window (or kept), file present."""
+        r = self.db.execute("SELECT file, ts FROM frames WHERE observation_id=?", (observation_id,)).fetchone()
+        if r is None or (r["ts"] < self._cutoff() and not self._kept(observation_id)):
+            return False
+        return (self.dir / r["file"]).is_file()
 
     def load(self, observation_id: int) -> Optional[bytes]:
         r = self.db.execute("SELECT file, ts FROM frames WHERE observation_id=?", (observation_id,)).fetchone()
@@ -155,28 +164,64 @@ class FrameStore:
         spare = f" AND NOT ({self._CHECKED})" if self.settings()["keep_checked"] else ""
         old = [r["file"] for r in self.db.execute(f"SELECT file FROM frames WHERE ts < ?{spare}", (cutoff,))]
         self.db.execute(f"DELETE FROM frames WHERE ts < ?{spare}", (cutoff,))
+        for name in old:                       # expired: these files are ours, delete them by name
+            (self.dir / name).unlink(missing_ok=True)
+        # a row whose file is gone can never be shown: drop it so the app doesn't offer a broken picture
+        gone = [r["observation_id"] for r in self.db.execute("SELECT observation_id, file FROM frames")
+                if not (self.dir / r["file"]).is_file()]
+        self.db.executemany("DELETE FROM frames WHERE observation_id=?", [(o,) for o in gone])
         self.db.commit()
-        keep = {r["file"] for r in self.db.execute("SELECT file FROM frames")}
         n = 0
-        if self.dir.exists():
+        if self._owns_dir():                   # files whose event was deleted: only in our own folder
+            keep = {r["file"] for r in self.db.execute("SELECT file FROM frames")}
             for p in self.dir.glob("*.hbf"):
                 if p.name not in keep:
                     p.unlink(missing_ok=True)
                     n += 1
         return max(n, len(old))
 
+    # A frames folder belongs to the database that first saved into it (see the module docstring).
+
+    @property
+    def store_id(self) -> str:
+        r = self.db.execute("SELECT value FROM frame_settings WHERE key='_store_id'").fetchone()
+        if r:
+            return json.loads(r["value"])
+        sid = pysecrets.token_hex(16)
+        self._set("_store_id", sid)
+        return sid
+
+    def _owns_dir(self) -> bool:
+        try:
+            return (self.dir / ".owner").read_text().strip() == self.store_id
+        except OSError:
+            return False
+
+    def _claim_dir(self) -> None:
+        owner = self.dir / ".owner"
+        if owner.exists():
+            return
+        try:
+            fd = os.open(owner, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:   # another process claimed it first
+            return
+        with os.fdopen(fd, "w") as f:
+            f.write(self.store_id)
+
     def _cutoff(self, now: Optional[datetime] = None) -> str:
         now = now or datetime.now(timezone.utc)
         return utc_iso(now - timedelta(days=int(self.settings()["retention_days"])))
 
     def delete_all(self) -> int:
-        n = self.db.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+        files = [r["file"] for r in self.db.execute("SELECT file FROM frames")]
         self.db.execute("DELETE FROM frames")
         self.db.commit()
-        if self.dir.exists():
+        for name in files:
+            (self.dir / name).unlink(missing_ok=True)
+        if self._owns_dir():
             for p in self.dir.glob("*.hbf"):
                 p.unlink(missing_ok=True)
-        return n
+        return len(files)
 
     # ---------------------------------------------------------------- checked frames (labels)
 
