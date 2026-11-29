@@ -244,9 +244,42 @@ test("curls that never straighten are counted and flagged", () => {
   assert.deepEqual(s.issues.map((i) => i.id), ["extend"]);
 });
 
-test("a standing leg curl bends the knee but isn't a squat or a lunge", () => {
-  for (const exercise of ["auto", "squat", "lunge"]) {
+test("a standing leg curl isn't a squat or a lunge, but in auto mode it's counted as an exercise of its own", () => {
+  for (const exercise of ["squat", "lunge"]) {
     const s = run(cycles(6, { top: 172, low: 70, period: 2.5 }), (v) => legCurlPose(v), { exercise, seed: 13 });
     assert.equal(s.count, 0, exercise);
   }
+  const auto = run(cycles(6, { top: 172, low: 70, period: 2.5 }), (v) => legCurlPose(v), { seed: 13 });
+  assert.equal(auto.count, 6);
+  assert.equal(auto.exercise, "other");
+  assert.equal(auto.counter, "any");
+});
+
+/** Seated machine fly from the front: both arms swing out to the sides and back in. */
+function flyPose(open) {   // open: 0 (hands together in front) .. 1 (arms wide)
+  const arm = (sx, sign) => {
+    const shoulder = { x: sx, y: 0.35 };
+    const elbow = { x: sx + sign * (0.02 + 0.13 * open), y: 0.42 };
+    const wrist = { x: sx + sign * (-0.08 + 0.26 * open), y: 0.36 };
+    return { shoulder, elbow, wrist };
+  };
+  const leg = (hx) => ({ hip: { x: hx, y: 0.62 }, knee: { x: hx + 0.02, y: 0.7 }, ankle: { x: hx + 0.02, y: 0.88 } });
+  return skeleton({ l: { ...arm(0.58, 1), ...leg(0.55) }, r: { ...arm(0.42, -1), ...leg(0.45) } });
+}
+
+test("an exercise with no rule of its own (a machine fly) is counted from how the body repeats", () => {
+  const s = run(cycles(9, { top: 1, low: 0, period: 1.8, hold: 0.3 }), (v) => flyPose(Math.max(0, Math.min(1, v / 1))), { noise: 0.03, seed: 21 });
+  assert.equal(s.count, 9);
+  assert.equal(s.exercise, "other");
+  assert.equal(s.label, "Exercise");   // the local vision model names it after the set
+});
+
+test("walking into frame and sitting down before the set doesn't add reps", () => {
+  const set = [...cycles(8, { top: 1, low: 0, period: 1.8, hold: 0.3, lead: 0 })];
+  const frames = [];
+  for (let i = 0; i < 4 * FPS; i++) frames.push({ t: (i * 1000) / FPS, pose: flyPose(0.2 + 0.6 * (i / (4 * FPS))) });   // one slow drift
+  for (const { t, v } of set) frames.push({ t: t + 4000, pose: flyPose(v) });
+  const r = rng(22), s = new Session();
+  for (const f of frames) s.push(f.t, jitter(f.pose, r), 1);
+  assert.equal(s.summary().count, 8);
 });

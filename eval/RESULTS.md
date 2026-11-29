@@ -337,3 +337,80 @@ Synthetic tests: 14 (4 new: one arm from the front, alternating vs both arms, pa
 
 **Still not covered:** form flags on real bad reps (no freely licensed clips found), and the
 resident's own sets.
+
+## Two home videos: close-ups and counting any exercise — 2026-11-29
+
+Two phone videos recorded at home, scored against what actually happened in them. Both were checked
+frame by frame. The videos aren't in the repo.
+
+### A wide kitchen camera: small items
+
+**Setup:** one 2-minute video of an open kitchen and living room, filmed from across the room like a
+fixed camera. Replayed into a throwaway home on the live settings: a frame every 30 s, every 3 s
+for 18 s after a change, described by LFM3-VL-2B on Lemonade (M2, 16 GB). The answer key is 5 people
+moments (arrive or leave) and 6 item changes: a bowl and a saucepan taken off the island, a small dark
+item (a wallet) left on it, a laptop put on a dresser, something put away in a drawer, and a milk
+carton moved along the island. Two of the people moments are a 6-second absence, which is ignored on
+purpose (leaving takes 3 empty frames in a row), so 3 of 5 is the most the live settings should get.
+
+| Version | Model calls | People moments | Item changes | Made-up items |
+|---|---|---|---|---|
+| Before | 4 | 1 of 5 | 0 of 6 | 0 |
+| Patch-based change check only (2 runs) | 15–17 | 3 of 5 in both | 0 of 6 | 2–3, from the room-wide description |
+| Change check + close-ups, 2B (2 runs) | 8–9 + close-ups | 1–3 of 5 | 2 of 6 in both runs: bowl gone, dark item on the island | 0 and 2 |
+| Same, with Qwen3-VL-4B for close-ups (1 run) | 5 + close-ups | 2 of 5 | 2 of 6, plus the drawer opening noticed | 0 |
+
+**What changed:**
+- **The change check missed a person across the room.** It averaged the whole picture, and someone
+  small in a wide view moved that average by 2–3 out of 6. It now also measures how much of the picture
+  changed (0.25% or more counts; an empty room stays at 0.00–0.03%).
+- **Small items were invisible at 768 px.** When the room empties, each spot that changed since
+  before is cut out of the full-resolution frame and described on its own, before and after. The two
+  lists are compared in code, and each difference has to hold up to a yes/no question ("is there a
+  bowl in this close-up?") on both pictures. Asking the 2B model to compare the two pictures directly
+  got the direction wrong (the removed bowl came back as "added").
+- **Things put away** need a stronger model. A 2B model said "a drawer is open" next to the person
+  in 9 of 11 close-ups; the 4B model said so for the real one and one other. So stops at drawers are
+  only checked with `--closeup-model`.
+
+**Limits:**
+- The wallet is about 40 × 25 px in the original video. Both models call it a computer mouse
+  ("is there a wallet?": no). Fixing the label once in the app relabels it from then on.
+- The laptop and the milk weren't caught. The laptop's spot wasn't reached in the close-up budget
+  for that frame, and the milk moved while someone was still in the room at the end of the video.
+- With one 2B model doing both jobs, close-ups take time from describing frames, which can cost a
+  people moment (3 of 5 in both runs without close-ups, 1–3 of 5 with them). Lemonade here keeps one
+  model loaded at a time, so a separate close-up model means swapping.
+- An earlier version of the list prompt gave "black wallet" as an example, and the model then
+  found black wallets. The prompts now give no example names.
+
+### A home gym: counting any exercise
+
+**Setup:** one 3-minute video with five sets, cut into clips, run through the workout page in headless
+Chrome (MediaPipe pose, same code as a live workout). Hand counts from 3 fps contact sheets and
+motion traces.
+
+The new counter has no list of exercises. It computes about 20 body-relative signals per frame (joint
+angles, hands and feet relative to the torso, hand spread), lets them vote on how long one rep takes,
+and counts the clearest signal's cycles within the stretch that repeats. When left and right take turns,
+it counts each side. The local vision model names the exercise after the set. Squats, push-ups,
+curls and lunges still get their detailed form checks when they're recognised and both counters agree.
+
+| Set | Hand count | Old counter (auto) | New counter |
+|---|---|---|---|
+| Push-ups, filmed head-on | 10 | 10, called curls, with curl warnings | **10** |
+| Pec-deck fly | 9 | 15 | **9** |
+| Seated leg extension | 8 | 3 | **8** |
+| Dumbbell curls, front | 5 | 5 | **5** |
+| Standing cable pull-down | 7 | 1 | **7** |
+
+The 10 public clips from earlier, including the standing leg curl (5 reps, now counted as an exercise
+of its own): **10 of 10**. Synthetic tests: 16, including a machine fly with no rule of its own,
+walking up before a set, and alternating curls and lunges.
+
+**Robustness:** the numbers above come from one recording of each clip. The pose model gives slightly
+different landmarks each run, and headless Chrome samples a different number of frames depending on
+load. Across three recordings of the gym clips and the public clips at full, half and a third of the
+frame rate: **30 of 38 exact**. The misses are the pec deck (7–8 in two of six), the leg extension
+(1–7 in four of six, where the ankle's confidence drops below 0.5 at the top of every rep) and the
+cable pull-down (2 and 6 in two of six).

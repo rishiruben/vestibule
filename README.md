@@ -80,7 +80,9 @@ request, answered or refused, is logged with what was held back. Revoke access a
 </picture>
 
 **Item finder.** Vestibule tracks where portable things were last seen and follows them from room to
-room: keys, phones, parcels, mugs.
+room: keys, phones, parcels, mugs. In a wide view, when a room empties it takes close-ups of the spots
+that changed, from the full-resolution frame, so a small item left on a counter isn't missed. With a
+larger local model (`--closeup-model`) it also notices things put in or taken out of drawers.
 
 <picture>
   <source srcset="docs/assets/app-items-dark.webp" media="(prefers-color-scheme: dark)">
@@ -99,9 +101,11 @@ same house rules.
 **Routines.** Over several days Vestibule learns what's normal, such as when pets are seen and which rooms are
 active at which hours, and points out what's unusual.
 
-**Rep coach.** Film yourself with a phone or laptop. Pose tracking runs on that device and counts
-squats, push-ups, bicep curls and lunges, flags form problems, and optionally says the count out loud.
-After each set the local model writes two sentences of coaching. Agents with the "workouts" permission
+**Rep coach.** Film yourself with a phone or laptop. Pose tracking runs on that device and counts reps
+of any exercise, with no list to choose from: it finds the movement your body repeats. The local
+vision model names the exercise after the set. Squats, push-ups, curls and lunges also get detailed
+form checks. It can say the count out loud, and after each set the local model writes two sentences
+of coaching. Agents with the "workouts" permission
 see the numbers, never the frames.
 
 <picture>
@@ -194,6 +198,10 @@ Hermes. Accuracy on public test images and exercise clips is measured, not claim
 
 - In the dark, the 2B model sometimes calls a dog a cat. Telling Vestibule which pets you have, and
   fixing labels, corrects it.
+- Small items far from the camera are noticed but not always named right (a wallet across the room
+  came out as a computer mouse). Fixing the label once relabels it from then on.
+- The rep counter can be off by a rep or more when the pose model loses a joint during the movement
+  (measured in [eval/RESULTS.md](eval/RESULTS.md)).
 - The installer supports Windows and Linux, but has mostly been tested on macOS.
 - The agent server uses plain HTTP on your home network unless you start it with `--tls-auto`.
 

@@ -839,7 +839,7 @@ function drawPose(canvas, img, lm, hot) {
     ctx.beginPath(); ctx.arc(p.x * w, p.y * h, H.has(i) ? lw * 2 : lw * 1.3, 0, Math.PI * 2); ctx.fill();
   }
 }
-const repWord = (s) => `${s.reps} ${s.summary.label.toLowerCase()}${s.reps === 1 ? "" : "s"}`;
+const repWord = (s) => s.summary.label === "Exercise" ? `${s.reps} rep${s.reps === 1 ? "" : "s"}` : `${s.reps} ${s.summary.label.toLowerCase()}${s.reps === 1 ? "" : "s"}`;
 
 views.workouts = async (main) => {
   const draw = async () => {
@@ -857,7 +857,8 @@ views.workouts = async (main) => {
                                      : `<p class="small muted" style="margin:0 0 8px">No form problems detected.</p>`}
           ${s.status === "done" ? (s.coach ? `<div class="answer" style="margin-top:0">${esc(s.coach)}${s.coach_model ? `<div class="src">Written by ${esc(s.coach_model)} on this computer</div>` : ""}</div>` : "")
                                 : `<p class="small muted">Writing coaching on this computer…</p>`}
-          ${s.seen_as && s.seen_as !== "other" && s.seen_as !== s.exercise ? `<p class="notice small" style="margin-top:8px">From one frame, the vision model thought this looked more like a ${esc(s.seen_as === "pushup" ? "push-up" : s.seen_as)}.</p>` : ""}
+          ${s.seen_note ? `<p class="notice small" style="margin-top:8px">From one frame, the vision model thought this looked more like ${esc(s.seen_note.toLowerCase())}.</p>` : ""}
+          ${s.summary.counter === "any" ? `<p class="small muted" style="margin:6px 0 0">Counted from how your body repeated the movement${s.seen_as ? `; named by ${esc(s.seen_model || "the vision model")} on this computer` : ""}.</p>` : ""}
           <div class="row" style="margin-top:10px"><button class="btn sm" data-review="${s.id}">Show frames</button>
             <button class="btn sm danger" data-del="${s.id}">Delete</button></div>
           <div class="frames" id="frames-${s.id}"></div>

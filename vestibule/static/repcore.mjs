@@ -2,12 +2,15 @@
 // Node tests run exactly this file.
 //
 // Input: MediaPipe Pose landmarks (33 points, x/y normalised to the image, visibility 0..1).
-// Every supported exercise has the same shape: a joint angle starts high (straight), dips low
+// Counting any exercise lives in anyrep.mjs (no list of exercises). The four exercises below add
+// detailed form checks when one of them is recognised and both counters agree. Each has the same shape: a joint angle starts high (straight), dips low
 // (bent) and comes back. A rep is one full high -> low -> high cycle that clears a minimum range
 // of motion. Smoothing, a few stable frames on each threshold and a short cooldown keep pose
 // jitter from adding reps.
 
-export const VERSION = "1.1.0";
+import { AnyRepCounter } from "./anyrep.mjs";
+
+export const VERSION = "2.0.0";
 
 const P = { lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
             lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28 };
@@ -76,6 +79,9 @@ export function features(lm, aspect = 1) {
   if (seen(lS) && seen(rS) && seen(lH) && seen(rH)) {
     const torso = Math.max(1e-3, Math.hypot(((lS.x + rS.x) - (lH.x + rH.x)) / 2 * aspect, ((lS.y + rS.y) - (lH.y + rH.y)) / 2));
     f.torso = torso;
+    // Torso length against shoulder width: about 1.3+ upright facing the camera (more from the side),
+    // well under 1 when the body points at the camera (a plank or push-up filmed head-on).
+    f.upright = torso / Math.max(1e-3, Math.hypot((lS.x - rS.x) * aspect, lS.y - rS.y));
     f.sideView = Math.abs(lS.x - rS.x) * aspect / torso < 0.35;   // shoulders overlap: filmed from the side
     if (seen(lA) && seen(rA)) {
       // Split stance: one foot ahead of the other. From the side that's horizontal distance; from the
@@ -269,7 +275,8 @@ export function detectExercise(window) {
   if (horiz != null && horiz < 35 && elbow > 35) return "pushup";
   if (horiz != null && horiz < 35) return null;
   if (knee > 35) return null;   // squat or lunge: decided from the first real rep (Session.push)
-  if (eitherElbow > 60 && knee < 20) return "curl";
+  const up = median("upright");
+  if (eitherElbow > 60 && knee < 20 && (up == null || up > 0.8)) return "curl";   // curls are done standing up
   return null;
 }
 
@@ -282,21 +289,39 @@ function isLunge(rep, window, ref) {
   return Math.max(moved("lx", "ly"), moved("rx", "ry")) > 0.35;
 }
 
-/** One workout set: detection (unless the exercise was chosen), counting and the summary. */
+/** One workout set: counting (any exercise), the detailed checks when a known exercise is recognised,
+ *  and the summary. */
 export class Session {
   constructor({ exercise = "auto", windowMs = 4000 } = {}) {
-    this.chosen = exercise === "auto" ? null : exercise;
+    this.explicit = exercise !== "auto";           // the person picked one of the known exercises
+    this.chosen = this.explicit ? exercise : null;
     this.counters = Object.fromEntries(Object.entries(EXERCISES).map(([k, ex]) => [k, ex.perArm ? new EitherArm(k) : new RepCounter(k)]));
+    this.any = new AnyRepCounter();
     this.windowMs = windowMs; this.window = []; this.startedT = null; this.lastT = null; this.frames = 0; this.posed = 0;
+    this.shown = 0;
   }
-  get exercise() { return this.chosen; }
-  get reps() { return this.chosen ? this.counters[this.chosen].reps : []; }
+  /** The known exercise, if one was picked, or recognised with a count that agrees with the general counter. */
+  get exercise() { return this.usesKnown ? this.chosen : null; }
+  get usesKnown() {
+    if (this.explicit) return true;
+    if (!this.chosen) return false;
+    return this.counters[this.chosen].reps.length === this.any.count;   // both counters agree
+  }
+  get label() { return this.usesKnown ? EXERCISES[this.chosen].label : this.any.count ? "Exercise" : null; }
+  get reps() {
+    if (this.usesKnown) return this.counters[this.chosen].reps;
+    return this.any.result.reps.map((r) => ({
+      n: r.n, t: r.t, bottomT: r.bottom_t, min: null, rom: r.rom,
+      flags: r.short ? [{ id: "short", say: "Shorter than your best reps: use the full range", joints: [], value: null }] : [],
+    }));
+  }
 
   /** Feed one frame of landmarks (or null when no person was found). */
   push(t, landmarks, aspect = 1) {
     this.frames++; this.lastT = t;
+    if (!this.explicit) this.any.push(t, landmarks, aspect);
     const f = landmarks ? features(landmarks, aspect) : { ok: false };
-    if (!f.ok) return { features: f, rep: null, newLow: false };
+    if (!f.ok) return { features: f, ...this._newRep({ rep: null, newLow: false }) };
     this.posed++;
     if (this.startedT == null) this.startedT = t;
     if (!this.chosen) {
@@ -315,25 +340,37 @@ export class Session {
       // Squat or lunge? Look at the first rep that passed the rep checks (a bend to pick something
       // up doesn't): a lunge has one foot ahead at the bottom, or a foot that stepped during the rep.
       const first = this.counters.lunge.reps[0] || this.counters.squat.reps[0];
-      if (first) {
-        this.chosen = isLunge(first, this.window, this.counters.lunge.refTorso || this.counters.squat.refTorso) ? "lunge" : "squat";
-        out = { rep: first, newLow: false };
-      }
+      if (first) this.chosen = isLunge(first, this.window, this.counters.lunge.refTorso || this.counters.squat.refTorso) ? "lunge" : "squat";
     }
-    return { features: f, ...out };
+    return { features: f, ...this._newRep(out) };
+  }
+
+  /** A rep event whenever the set's count goes up, whichever counter it comes from. */
+  _newRep(out) {
+    const reps = this.reps;
+    if (this.explicit) return out;
+    if (reps.length > this.shown) { this.shown = reps.length; return { rep: reps[reps.length - 1], newLow: out.newLow }; }
+    this.shown = reps.length;
+    return { rep: null, newLow: out.newLow };
   }
 
   summary() {
-    const reps = this.reps, clean = reps.filter((r) => !r.flags.length).length;
+    if (!this.explicit) this.any.flush();
+    const reps = this.reps, clean = reps.filter((r) => !r.flags.length).length, known = this.usesKnown;
     const issues = {};
     for (const r of reps) for (const fl of r.flags) (issues[fl.id] ||= { id: fl.id, say: fl.say, reps: [] }).reps.push(r.n);
     return {
-      exercise: this.chosen, label: this.chosen ? EXERCISES[this.chosen].label : null, count: reps.length,
+      exercise: known ? this.chosen : reps.length ? "other" : null,
+      label: known ? EXERCISES[this.chosen].label : reps.length ? "Exercise" : null,
+      counter: known ? "known" : "any",
+      signal: known ? null : this.any.result.signal ?? null,
+      count: reps.length,
       form: reps.length ? Math.round((100 * clean) / reps.length) : null,
       seconds: this.startedT != null ? Math.round((this.lastT - this.startedT) / 100) / 10 : 0,
       pose_coverage: this.frames ? Math.round((1000 * this.posed) / this.frames) / 1000 : 0,
       issues: Object.values(issues),
-      reps: reps.map((r) => ({ n: r.n, t: Math.round(r.t), bottom_t: Math.round(r.bottomT), depth: Math.round(r.min), rom: Math.round(r.rom),
+      reps: reps.map((r) => ({ n: r.n, t: Math.round(r.t), bottom_t: Math.round(r.bottomT), depth: r.min == null ? null : Math.round(r.min),
+                               rom: known ? Math.round(r.rom) : Math.round(100 * r.rom) / 100,
                                flags: r.flags.map(({ id, say, joints, value }) => ({ id, say, joints, value })) })),
       version: VERSION,
     };

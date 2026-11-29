@@ -7,8 +7,8 @@ from typing import Any, Dict, List, Optional
 
 from .changes import Change, Tracker, facts
 from .memory import Memory
-from .privacy import Provenance
-from .scene import Scene
+from .privacy import PrivacyError, Provenance
+from .scene import Scene, Thing
 from .vlm import SCENE_PROMPT, SceneResult, VLMConfig, describe, describe_tiered, prepare_image
 
 
@@ -41,8 +41,9 @@ def _key(c: Change) -> tuple:
 class Pipeline:
     def __init__(self, memory: Memory, vlm: Optional[VLMConfig] = None, *,
                  confirm_in: int = 2, confirm_out: int = 3, boundaries=None, household=None,
-                 frames=None, watchers=None):
+                 frames=None, watchers=None, closeups=None):
         self.memory = memory
+        self.closeups = closeups      # close-ups of small changes in a wide view (closeup.py)
         self.boundaries = boundaries
         self.household = household    # the resident's profile + corrections (household.py)
         self.frames = frames          # encrypted key frames for the resident (frames.py)
@@ -65,7 +66,7 @@ class Pipeline:
         return self.trackers[camera_id]
 
     def process_scene(self, camera_id: str, scene: Scene, ts: Optional[datetime] = None,
-                      image: Optional[bytes] = None) -> FrameOutcome:
+                      image: Optional[bytes] = None, extra: Optional[List[Change]] = None) -> FrameOutcome:
         if self.memory.camera(camera_id) is None:
             return FrameOutcome(camera_id, ok=False, error=f"unknown camera {camera_id}")
         ts = ts or datetime.now(timezone.utc)
@@ -88,6 +89,11 @@ class Pipeline:
             for f in facts(scene):
                 sticky.setdefault(f[:2], set()).update(tags)
         change_tags = [sorted(sticky.get(_key(c), set())) for c in changes]
+        for c in extra or ():
+            kept = self._closeup_change(camera_id, c)
+            if kept is not None:
+                changes.append(kept[0])
+                change_tags.append(kept[1])
         obs = self.memory.record(camera_id, ts, scene, changes, t.confirmed, tags, change_tags)
         if image is not None:
             self._image[camera_id] = image
@@ -106,6 +112,25 @@ class Pipeline:
         )
         return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs,
                             scene=scene, frame_saved=saved, alerts=alerts)
+
+    def _closeup_change(self, camera_id: str, c: Change) -> Optional[tuple]:
+        """A close-up finding, after the resident's corrections and the house rules: (change, tags) or None."""
+        mini = Scene(summary=c.detail, objects=[Thing(name=c.subject, location=c.after or c.before or "")])
+        if self.household is not None:
+            mini = self.household.apply(camera_id, mini)
+            if not mini.objects:      # the resident said this thing isn't real
+                return None
+            if mini.objects[0].name != c.subject:
+                c = Change(c.kind, mini.objects[0].name, c.detail, before=c.before, after=c.after)
+        tags: list = []
+        if self.boundaries is not None:
+            tags = self.boundaries.scene_tags(mini)
+            if self.boundaries.record_blocked_by_tags(tags):
+                return None
+            kept, _ = self.boundaries.filter_scene_for_record(camera_id, mini)
+            if not kept.objects:
+                return None
+        return c, sorted(tags)
 
     def _may_keep_frame(self, camera_id: str, tags: list, sticky: dict, changes: List[Change]) -> bool:
         """Fail closed: no frame if a house rule touched this moment or covers this camera/room."""
@@ -148,6 +173,14 @@ class Pipeline:
                 keep = prepare_image(image, self.vlm.max_side)  # what the model saw: downscaled, no EXIF
             except Exception:  # noqa: BLE001
                 keep = None
-        out = self.process_scene(camera_id, res.scene, ts, image=keep)
+        extra: List[Change] = []
+        if self.closeups is not None:
+            try:
+                extra = await self.closeups.observe(camera_id, image, res.scene, ts or datetime.now(timezone.utc))
+            except PrivacyError:
+                raise
+            except Exception:  # noqa: BLE001  (a failed close-up never loses the frame)
+                extra = []
+        out = self.process_scene(camera_id, res.scene, ts, image=keep, extra=extra)
         out.seconds = res.seconds
         return out

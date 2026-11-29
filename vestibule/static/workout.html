@@ -64,7 +64,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
   <div class="controls">
     <label class="field">Exercise
       <select id="exercise">
-        <option value="auto">Detect automatically</option><option value="squat">Squat</option><option value="pushup">Push-up</option>
+        <option value="auto">Any exercise (counted automatically)</option><option value="squat">Squat</option><option value="pushup">Push-up</option>
         <option value="curl">Bicep curl</option><option value="lunge">Lunge</option>
       </select></label>
     <label class="field">Camera
@@ -169,8 +169,9 @@ function newSession() {
   session = new Session({ exercise: $("exercise").value });
   kept = []; keptGood = false; lastRepT = 0;
   $("count").textContent = "0"; cue(""); hinting = false;
-  $("ex").textContent = session.exercise ? EXERCISES[session.exercise].label : "Detecting…";
+  $("ex").textContent = session.label || "Detecting…";
 }
+const setWord = (s, n) => (s.label === "Exercise" ? "rep" : s.label.toLowerCase()) + (n === 1 ? "" : "s");
 
 function draw(lm) {
   const c = $("view"), ctx = c.getContext("2d");
@@ -223,6 +224,7 @@ function onFrame() {
     if (trace) {
       const f = out.features, row = { t: Math.round(t), ex: session.exercise, rep: out.rep ? out.rep.n : null };
       if (f.ok) for (const [k, v] of Object.entries(f)) if (typeof v === "number") row[k] = Math.abs(v) < 5 ? r2(v) : r1(v); else if (typeof v === "boolean") row[k] = v;
+      if (lm) { row.lm = lm.map((p) => [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000, r2(p.visibility ?? 1)]); row.aspect = r2(video.videoWidth / video.videoHeight); }
       trace.push(row);
     }
     draw(lm);
@@ -234,7 +236,13 @@ function onFrame() {
       snap.getContext("2d").drawImage(video, 0, 0, snap.width, snap.height);
       snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
     }
-    if (session.exercise) $("ex").textContent = EXERCISES[session.exercise].label;
+    $("ex").textContent = session.label || "Detecting…";
+    if (out.rep && lm && !session.exercise) {   // any exercise: keep this moment as the picture of the rep
+      const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+      snap.width = Math.round(video.videoWidth * s); snap.height = Math.round(video.videoHeight * s);
+      snap.getContext("2d").drawImage(video, 0, 0, snap.width, snap.height);
+      snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
+    }
     if (out.rep) {
       lastRepT = t;
       $("count").textContent = String(session.reps.length);
@@ -256,7 +264,7 @@ async function endSet() {
   newSession();
   if (!summary.count) { status("No reps counted in that set."); return; }
   showResult(summary, null);
-  say(`Set done. ${summary.count} ${summary.label.toLowerCase()}${summary.count === 1 ? "" : "s"}.`);
+  say(`Set done. ${summary.count} ${setWord(summary, summary.count)}.`);
   if (benchVideo && !benchSave) return;
   try {
     const headers = { "Content-Type": "application/json" };
@@ -280,7 +288,7 @@ async function pollCoach(id, summary) {
 function showResult(s, coach) {
   const el = $("result");
   const issues = s.issues.map((i) => `<li>${escape(i.say)} (rep${i.reps.length > 1 ? "s" : ""} ${i.reps.join(", ")})</li>`).join("");
-  el.innerHTML = `<h2>${s.count} ${escape(s.label.toLowerCase())}${s.count === 1 ? "" : "s"}</h2>
+  el.innerHTML = `<h2>${s.count} ${escape(setWord(s, s.count))}</h2>
     <div>${s.form === 100 ? "Every rep looked good." : `${s.form}% of reps had no form problem.`}</div>
     ${issues ? `<ul>${issues}</ul>` : ""}
     ${coach ? `<div class="coach">${escape(coach)}</div>` : ""}`;

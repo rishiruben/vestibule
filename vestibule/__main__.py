@@ -223,6 +223,11 @@ def main(argv=None) -> int:
     rn.add_argument("--tls-auto", action="store_true", help="generate/reuse a self-signed LAN TLS certificate")
     rn.add_argument("--phone-port", type=int, default=None,
                     help="also serve phones on your network over HTTPS on this port (certificate made for you)")
+    rn.add_argument("--closeup-model", default=None,
+                    help="a more capable local vision model for close-ups (e.g. Qwen3-VL-4B-Instruct-GGUF); also turns on "
+                         "noticing things put in or taken out of drawers and cabinets (default: VLM_CLOSEUP_MODEL env)")
+    rn.add_argument("--no-closeups", action="store_true",
+                    help="don't take close-ups of small changes (fewer model calls; small items go unnoticed)")
     rn.add_argument("--vlm-model", default=None, help=f"Lemonade model name (default: VLM_MODEL env, else {DEFAULT_MODEL})")
 
     st = sub.add_parser("start", help="run the app and the agent server together")
@@ -373,8 +378,13 @@ def main(argv=None) -> int:
         from .frames import FrameStore
         from .household import Household
         from .watchers import Watchers
+        from dataclasses import replace as _replace
+        from .closeup import Closeups, local_asker
+        strong_model = a.closeup_model or os.environ.get("VLM_CLOSEUP_MODEL", "")
+        closeups = None if a.no_closeups else Closeups(
+            local_asker(vcfg), strong=local_asker(_replace(vcfg, model=strong_model)) if strong_model else None)
         pipe = Pipeline(mem, vcfg, boundaries=bounds, household=Household(mem), frames=FrameStore(mem),
-                        watchers=Watchers(mem, boundaries=bounds))
+                        watchers=Watchers(mem, boundaries=bounds), closeups=closeups)
         phone_ip = None
         if a.phone_port:
             from .resident import _lan_ip

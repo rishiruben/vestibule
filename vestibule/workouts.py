@@ -52,8 +52,8 @@ MAX_FRAME_BYTES = 600_000
 MAX_REPS = 300
 EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't know
 
-SEEN_PROMPT = ("Look at the person in this picture. Which exercise are they doing? Reply with exactly one of: "
-               "squat, push-up, bicep curl, lunge, other.")
+SEEN_PROMPT = ("Look at the person in this picture. What exercise are they doing? Reply with only the exercise's usual "
+               "name, in at most five words.")
 COACH_SYSTEM = ("You are a strength coach reviewing one set. Reply with exactly two sentences, using ONLY the "
                 "measurements. Sentence 1: what went well, with the numbers given. Sentence 2: the main form problem and "
                 "how to fix it, naming the reps; if there was no problem, a cue to keep doing. Never add plans, future "
@@ -74,6 +74,19 @@ def _jpeg(data: bytes, max_side: int = 640) -> tuple[bytes, int, int]:
         out = io.BytesIO()
         im.save(out, format="JPEG", quality=82)
         return out.getvalue(), im.width, im.height
+
+
+def _name(text: str) -> Optional[str]:
+    """The vision model's name for an exercise, tidied: 'Seated leg extension.' -> 'Seated leg extension'."""
+    t = re.sub(r"[*_`\"]", "", text or "").strip().splitlines()[0] if (text or "").strip() else ""
+    prefix = re.compile(r"^(the person is|the person|they are|he is|she is|this is|it is|doing|performing|a|an)\s+", re.I)
+    t = t.strip()
+    while prefix.match(t):
+        t = prefix.sub("", t, count=1)
+    t = t.strip(" .:!")
+    if not t or len(t) > 60 or len(t.split()) > 6:
+        return None
+    return t[0].upper() + t[1:]
 
 
 def _seen_as(text: str) -> str:
@@ -101,7 +114,7 @@ class WorkoutStore:
         s = payload.get("summary") or {}
         ex = s.get("exercise")
         if ex not in EXERCISES:
-            raise ValueError("unknown exercise")
+            ex = "other"    # counted by how the body repeats; the local vision model names it in review()
         reps = s.get("reps") or []
         if not isinstance(reps, list) or len(reps) > MAX_REPS or int(s.get("count", -1)) != len(reps):
             raise ValueError("the rep list doesn't match the count")
@@ -109,7 +122,8 @@ class WorkoutStore:
             raise ValueError("a house rule says nothing from this camera is recorded right now")
         seconds = max(0.0, min(float(s.get("seconds") or 0), 4 * 3600))
         started = now.timestamp() - seconds
-        clean = {"exercise": ex, "label": EXERCISES[ex], "count": len(reps),
+        clean = {"exercise": ex, "label": EXERCISES.get(ex, "Exercise"), "count": len(reps),
+                 "counter": "known" if ex in EXERCISES else "any",
                  "form": None if s.get("form") is None else max(0, min(100, int(s["form"]))),
                  "seconds": seconds, "pose_coverage": float(s.get("pose_coverage") or 0),
                  "issues": [{"id": str(i.get("id"))[:20], "say": str(i.get("say"))[:120],
@@ -158,6 +172,9 @@ class WorkoutStore:
     def _row(self, r) -> Dict[str, Any]:
         d = dict(r)
         d["summary"] = json.loads(d["summary"])
+        seen = d.get("seen_as")
+        # Worth a note only when a known exercise was counted and the vision model saw a different one.
+        d["seen_note"] = seen if (d["exercise"] in EXERCISES and seen and _seen_as(seen) not in ("other", d["exercise"])) else None
         return d
 
     def list(self, since: Optional[datetime] = None, limit: int = 50) -> List[Dict[str, Any]]:
@@ -224,9 +241,12 @@ class WorkoutStore:
         img = self.frame(set_id, pick["rep"]) if pick else None
         if img is not None:
             seen, seen_model = await self._ask_vision(img, vlm or VLMConfig.from_env())
-        coach, coach_model = await self._coach(summary, seen, llm or LLMConfig.from_env())
-        self.db.execute("UPDATE workout_sets SET status='done', seen_as=?, seen_model=?, coach=?, coach_model=? WHERE id=?",
-                        (seen, seen_model, coach, coach_model, set_id))
+        if summary.get("exercise") not in EXERCISES and seen:
+            summary["label"] = seen     # no list of exercises: the model's own name for it
+        coach, coach_model = await self._coach(summary, seen if summary.get("exercise") in EXERCISES else None,
+                                               llm or LLMConfig.from_env())
+        self.db.execute("UPDATE workout_sets SET status='done', seen_as=?, seen_model=?, coach=?, coach_model=?, summary=? "
+                        "WHERE id=?", (seen, seen_model, coach, coach_model, json.dumps(summary), set_id))
         self.db.commit()
         return self.get(set_id)
 
@@ -245,7 +265,7 @@ class WorkoutStore:
         except Exception:  # noqa: BLE001
             return None, None
         text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        return (_seen_as(text) if text.strip() else None), (data.get("model") or cfg.model)
+        return _name(text), (data.get("model") or cfg.model)
 
     async def _coach(self, summary: Dict[str, Any], seen: Optional[str], cfg: LLMConfig) -> tuple[str, Optional[str]]:
         facts = coach_facts(summary, seen)
@@ -275,14 +295,16 @@ def coach_facts(summary: Dict[str, Any], seen: Optional[str] = None) -> List[str
         out.append(f"{i['say']}: reps {', '.join(map(str, i['reps']))}")
     if not summary.get("issues"):
         out.append("No form problems were detected")
-    if seen and seen not in ("other", summary.get("exercise")):
-        out.append(f"Note: from one still frame it looked more like a {EXERCISES.get(seen, seen).lower()}")
+    if seen and _seen_as(seen) not in ("other", summary.get("exercise")):
+        out.append(f"Note: from one still frame it looked more like {seen.lower()}")
     return out
 
 
 def plain_summary(summary: Dict[str, Any]) -> str:
     """Deterministic text, used when no model is available and at 'summary' detail for agents."""
     n, label = summary.get("count", 0), (summary.get("label") or "rep").lower()
+    if label == "exercise":
+        label = "rep"
     s = f"{n} {label}{'' if n == 1 else 's'}"
     issues = summary.get("issues") or []
     if not issues:

@@ -64,9 +64,12 @@ def test_a_set_is_saved_with_encrypted_frames_and_bad_input_is_refused(tmp_path)
     assert b"JFIF" not in files[0].read_bytes() and ws.frame(sid, 2)[:2] == b"\xff\xd8"
     fs.purge(NOW)  # the saved-frames purge must not treat workout frames as orphans
     assert len(list((tmp_path / "frames").glob("*.hbw"))) == 2
-    for bad in ({"summary": summary(exercise="yoga")}, {"summary": {**summary(), "count": 9}}, {"summary": {}}):
+    for bad in ({"summary": {**summary(), "count": 9}}, {"summary": {}}):
         with pytest.raises(ValueError):
             ws.save(bad, now=NOW)
+    other = ws.get(ws.save({"summary": summary(exercise="yoga")}, camera_id="gym", now=NOW))   # no list: any exercise counts
+    assert other["exercise"] == "other" and other["summary"]["label"] == "Exercise" and other["summary"]["counter"] == "any"
+    ws.delete(other["id"])
     private = ws.save(payload(), camera_id="bedroom", now=NOW)  # private room: kept here, never shared (see the agent test)
     b.save(Rule("no-garage", "cameras", "record", True, {"cameras": ["gym"]}))
     with pytest.raises(ValueError):  # a "never record" rule: the set isn't stored at all
@@ -105,11 +108,27 @@ def test_review_names_the_exercise_and_coaches_from_the_numbers_only(tmp_path, m
     assert s2["coach"] == "5 squats, no form problems detected." and s2["coach_model"] is None
 
 
+def test_an_unlisted_exercise_is_named_by_the_vision_model(tmp_path, monkeypatch):
+    m, b, fs, ws = home(tmp_path)
+    p = payload(shallow=())
+    p["summary"] = {**p["summary"], "exercise": "other", "label": "Exercise", "count": 5}
+    sid = ws.save(p, camera_id="gym", now=NOW)
+
+    async def vision(self, img, cfg):
+        return wk._name("The person is doing a seated leg extension."), "fake-vlm"
+    monkeypatch.setattr(WorkoutStore, "_ask_vision", vision)
+    s = asyncio.run(ws.review(sid, llm=LLMConfig(model="")))
+    assert s["summary"]["label"] == "Seated leg extension" and s["seen_note"] is None
+    assert s["coach"] == "5 seated leg extensions, no form problems detected."
+    assert wk._name("") is None and wk._name("x " * 20) is None
+
+
 def test_text_helpers():
     s = summary()
     assert plain_summary(s) == "5 squats. Go lower on reps 2, 4."
-    assert any("looked more like a push-up" in f for f in coach_facts(s, seen="pushup"))
-    assert not any("looked more like" in f for f in coach_facts(s, seen="squat"))
+    assert any("looked more like push-ups" in f for f in coach_facts(s, seen="Push-ups"))
+    assert not any("looked more like" in f for f in coach_facts(s, seen="Barbell squat"))
+    assert plain_summary({**s, "label": "Exercise", "issues": []}) == "5 reps, no form problems detected."
 
 
 def app_for(tmp_path, monkeypatch):
@@ -142,7 +161,7 @@ def test_workout_api_local_and_paired_phone(tmp_path, monkeypatch):
     assert ok.status_code == 200
     assert c.get("/api/workouts", headers=phone).status_code == 403          # reading stays on this machine
     assert c.get(f"/api/workouts/{sid}/frames/2", headers=phone).status_code == 403
-    assert c.post("/api/workouts", json={"summary": summary(exercise="yoga")}).status_code == 400
+    assert c.post("/api/workouts", json={"summary": {**summary(), "count": 9}}).status_code == 400
     assert c.delete(f"/api/workouts/{sid}").json()["deleted"] is True
 
 

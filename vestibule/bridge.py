@@ -33,6 +33,7 @@ from urllib.parse import urlencode
 import httpx
 from PIL import Image
 
+from .closeup import GATE_AREA, changed_area, small
 from .ingest import FrameOutcome, Pipeline
 from .memory import CameraSource
 from .privacy import PrivacyError, is_local_url
@@ -94,7 +95,7 @@ class PrivacyModeOn(Exception):
 
 class Bridge:
     def __init__(self, pipeline: Pipeline, *, analyze: Optional[Analyzer] = None,
-                 gate_threshold: float = 6.0, heartbeat_s: float = 300.0,
+                 gate_threshold: float = 6.0, gate_area: float = GATE_AREA, heartbeat_s: float = 300.0,
                  burst_poll_s: float = 3.0, burst_window_s: float = 18.0,
                  adaptive_polling: bool = True,
                  monotonic: Callable[[], float] = time.monotonic,
@@ -104,6 +105,7 @@ class Bridge:
         self.memory = pipeline.memory
         self.analyze: Analyzer = analyze or pipeline.process_frame
         self.gate_threshold, self.heartbeat_s = gate_threshold, heartbeat_s
+        self.gate_area = gate_area      # % of the picture that changed: catches a small figure in a wide view
         self.burst_poll_s = max(0.05, float(burst_poll_s))
         self.burst_window_s = max(0.0, float(burst_window_s))
         self.adaptive_polling = bool(adaptive_polling)
@@ -113,6 +115,7 @@ class Bridge:
         self.stats: Dict[str, CamStats] = {}
         self.paused = False
         self._thumb: Dict[str, bytes] = {}            # thumbnail of the last frame the model saw
+        self._small: Dict[str, object] = {}           # its low-resolution picture, for the changed-area check
         self._sent_at: Dict[str, float] = {}
         self._burst_until: Dict[str, float] = {}       # camera_id -> monotonic deadline for fast burst polling
         self._poll_wake: Dict[str, asyncio.Event] = {} # per-camera wakeup event for immediate burst polling
@@ -167,21 +170,26 @@ class Bridge:
             return {"queued": False, "unchanged": False, "paused": True}
         try:
             th = thumbnail(jpeg)
+            sm = small(jpeg)
         except Exception as exc:  # noqa: BLE001
             st.errors += 1
             st.last_error = f"unreadable frame: {exc.__class__.__name__}"
             return {"queued": False, "unchanged": False, "paused": False, "error": st.last_error}
+        cl = getattr(self.pipeline, "closeups", None)
+        if cl is not None:
+            cl.see(camera_id, jpeg, ts, sm)   # cheap: where someone stayed, for close-ups later
         diff = frame_diff(self._thumb.get(camera_id), th)
+        moved = changed_area(self._small.get(camera_id), sm) >= self.gate_area
         stale = self._monotonic() - self._sent_at.get(camera_id, 0.0) > self.heartbeat_s
-        if camera_id in self._scene and diff < self.gate_threshold and not stale:
+        if camera_id in self._scene and diff < self.gate_threshold and not moved and not stale:
             self.same(camera_id, ts)
             return {"queued": False, "unchanged": True, "paused": False, "bursting": self.is_bursting(camera_id)}
         if camera_id in self._slot:
             st.dropped += 1
-        self._slot[camera_id] = (jpeg, th, ts)
+        self._slot[camera_id] = (jpeg, th, ts, sm)
         if camera_id not in self._order:
             self._order.append(camera_id)
-        if (camera_id not in self._scene) or (diff >= self.gate_threshold):
+        if (camera_id not in self._scene) or (diff >= self.gate_threshold) or moved:
             self.trigger_burst(camera_id)
         self._wake.set()
         return {"queued": True, "unchanged": False, "paused": False, "bursting": self.is_bursting(camera_id)}
@@ -208,7 +216,7 @@ class Bridge:
             cid = self._order.pop(0)
             self._order.append(cid)
             if cid in self._slot:
-                jpeg, th, ts = self._slot.pop(cid)
+                jpeg, th, ts, sm = self._slot.pop(cid)
                 st = self.stat(cid)
                 t0 = time.monotonic()
                 try:
@@ -228,6 +236,7 @@ class Bridge:
                     st.last_summary = out.scene.summary[:200]
                     self._scene[cid] = out.scene
                     self._thumb[cid] = th
+                    self._small[cid] = sm
                     self._sent_at[cid] = self._monotonic()
                     st.last_error = ""
                     if out.alerts and getattr(self.pipeline, "watchers", None) is not None:

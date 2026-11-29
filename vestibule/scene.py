@@ -128,12 +128,13 @@ def _scan(s: str):
     return None, cuts
 
 
-def extract_json(text: str) -> Optional[dict]:
+def extract_json(text: str, keys: Optional[set] = SCENE_KEYS) -> Optional[dict]:
     """Parse the scene object from model output.
 
     Tolerates markdown fences, chatter around the JSON, trailing commas, and answers cut off by
     the token limit (closed at the last complete element). Only ever returns the OUTERMOST object,
-    and only if it looks like a scene; a nested fragment is never mistaken for a whole answer.
+    and only if it looks like a scene (has one of `keys`; None accepts any object); a nested fragment
+    is never mistaken for a whole answer.
     """
     if not text:
         return None
@@ -149,7 +150,7 @@ def extract_json(text: str) -> Optional[dict]:
             obj = _loads(s[:idx].rstrip().rstrip(",") + closers)
             if obj is not None:
                 break
-    if obj is None or not (SCENE_KEYS & set(obj)):
+    if obj is None or not isinstance(obj, dict) or (keys is not None and not (keys & set(obj))):
         return None
     return obj
 
