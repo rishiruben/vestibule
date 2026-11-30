@@ -214,6 +214,28 @@ async def yes_prob(images: list, question: str, *, provenance: Provenance, confi
     return yes / (yes + no) if yes + no > 0 else None
 
 
+async def count_prob(images: list, what: str, *, provenance: Provenance, config: Optional[VLMConfig] = None,
+                     client: Optional[httpx.AsyncClient] = None) -> Optional[tuple]:
+    """(count, confidence) for "how many <what> are in this picture?", read from the model's probabilities
+    for a one-digit answer. Less leading than a yes/no question about a particular number."""
+    import math
+    data = await _chat_images(images, f"How many {what} are in this picture? Answer with a single digit.",
+                              config or VLMConfig.from_env(), provenance, max_tokens=1, logprobs=True, client=client)
+    try:
+        top = data["choices"][0]["logprobs"]["content"][0]["top_logprobs"]
+    except (TypeError, KeyError, IndexError):
+        return None
+    digits: Dict[int, float] = {}
+    for t in top:
+        tok = t["token"].strip()
+        if tok.isdigit() and len(tok) == 1:
+            digits[int(tok)] = digits.get(int(tok), 0.0) + math.exp(t["logprob"])
+    if not digits:
+        return None
+    n = max(digits, key=digits.get)
+    return n, digits[n] / sum(digits.values())
+
+
 def should_escalate(res: SceneResult, *, image: Optional[bytes] = None,
                     watch_items: Iterable[str] = (), escalate_on_dim: bool = True) -> Optional[str]:
     if not res.ok or res.scene is None:

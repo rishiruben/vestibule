@@ -30,8 +30,8 @@ from PIL import Image, ImageChops, ImageFilter
 from .changes import Change, canon_name
 from .scene import Scene
 
-SMALL_W = 160          # width of the low-resolution comparison picture
-CHANGE_PX = 25         # grey-level difference (0-255) at which a pixel counts as changed
+SMALL_W = 320          # width of the low-resolution comparison picture (a wallet across a room is a few pixels at 160)
+CHANGE_PX = 20         # grey-level difference (0-255) at which a pixel counts as changed
 GATE_AREA = 0.1        # % of the picture that must change (in patches, not speckle) for a frame to count as new
 MIN_SPOT = 3           # smallest lasting change worth a close-up, in comparison pixels
 MAX_SPOT = 0.15        # a "spot" bigger than this share of the picture is a person or the lighting
@@ -257,7 +257,7 @@ def action_change(ans: Optional[dict]) -> Optional[Change]:
 
 SURE = 0.8             # a name is recorded when the model is at least this sure of it, on two crops...
 MARGIN = 0.15          # ...clearly ahead of the next guess, and the item wasn't there before
-ASK_MIN = 0.3          # below SURE but at least this: ask the resident instead of guessing
+ASK_MIN = 0.45         # below SURE but at least this: ask the resident instead of guessing
 GONE_BEFORE, GONE_AFTER = 0.75, 0.35   # an item is gone if it was surely there before and isn't now
 DRAWER_SURE = 0.8      # stops at drawers: how sure the capable model must be that one was opened
 NAME_PROMPT = (
@@ -267,6 +267,7 @@ NAME_PROMPT = (
 PRESENT_Q = "Is there a {item} in this close-up?"
 DRAWER_Q = "Is the person opening a drawer?"
 Prober = Callable[[List[bytes], str], Awaitable[Optional[float]]]
+TRACE: Optional[list] = None   # set to a list to record what each look decided (debugging)
 
 
 @dataclass
@@ -394,6 +395,9 @@ class Closeups:
             cand = ImageChops.multiply(ImageChops.multiply(diff, still), moving.point(lambda v: 0 if v else 255))
         boxes = [bx for bx in spots(cand) if (bx[2] - bx[0]) * (bx[3] - bx[1]) <= MAX_SPOT * total
                  and not self._waiting(c, bx, cur)]
+        if TRACE is not None:
+            TRACE.append({"ts": ts.isoformat(), "people": scene.people.count, "all": len(spots(cand)), "boxes": boxes,
+                          "diff_area": round(area(diff), 2)})
         # Biggest change first: a laptop matters more than a flicker of light.
         strength = lambda bx: sum(ImageChops.difference(c.ref_small.crop(bx), cur.crop(bx)).getdata())
         left = 0

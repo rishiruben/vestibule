@@ -183,6 +183,9 @@ class Bridge:
         stale = self._monotonic() - self._sent_at.get(camera_id, 0.0) > self.heartbeat_s
         if camera_id in self._scene and diff < self.gate_threshold and not moved and not stale:
             self.same(camera_id, ts)
+            tick = getattr(self.pipeline, "closeup_tick", None)
+            if tick is not None and getattr(self.pipeline, "closeups", None) is not None:
+                tick(camera_id, jpeg, self._scene[camera_id], ts)
             return {"queued": False, "unchanged": True, "paused": False, "bursting": self.is_bursting(camera_id)}
         if camera_id in self._slot:
             st.dropped += 1

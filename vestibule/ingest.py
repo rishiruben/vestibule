@@ -88,6 +88,11 @@ class Pipeline:
             scene, _ = self.boundaries.filter_scene_for_record(camera_id, scene)
         t = self.tracker(camera_id)
         changes = t.update(scene)
+        if self.closeups is not None:
+            # Items come from close-ups (before and after, confidence-checked). The room-wide description
+            # still keeps track of what's in view, but its sightings of items aren't timeline events:
+            # a small model notices things that were always there, and loses and re-finds them.
+            changes = [c for c in changes if not c.kind.startswith(("object_", "food_"))]
         sticky = self.sticky.setdefault(camera_id, {})
         if tags:
             for f in facts(scene):
@@ -170,7 +175,17 @@ class Pipeline:
             cache[name] = ((p or 0.0) >= self.VERIFY_SURE, ts)
             if cache[name][0]:
                 keep.append(o)
-        return scene.model_copy(update={"objects": keep})
+        update = {"objects": keep}
+        people_now = next((int(f[1]) for f in t.confirmed if f[0] == "people"), 0)
+        if scene.people.count >= 2 and scene.people.count > people_now:
+            # A small model sometimes counts one person twice. More people than before is checked with a
+            # one-digit count and its confidence; a different, sure answer replaces the description's.
+            from .vlm import count_prob
+            small = small or prepare_image(image, self.vlm.max_side)
+            got = await count_prob([small], "people", provenance=Provenance.HOME, config=self.vlm)
+            if got is not None and got[1] >= self.VERIFY_SURE and got[0] != scene.people.count:
+                update["people"] = scene.people.model_copy(update={"count": got[0]})
+        return scene.model_copy(update=update)
 
     async def _run_closeups(self, camera_id: str, image: bytes, scene: Scene, ts: datetime) -> None:
         """Close-ups in the background, so describing frames never waits for them. Findings become
@@ -188,6 +203,22 @@ class Pipeline:
             raise
         except Exception:  # noqa: BLE001  (a failed close-up never loses anything else)
             pass
+
+    def closeup_tick(self, camera_id: str, image: bytes, scene: Scene, ts: datetime) -> None:
+        """Every frame, described or not: close-ups carry on in the background (one spot at a time), so a
+        quiet, empty room still gets its changed spots looked at."""
+        if self.closeups is None:
+            return
+        busy = self._cl_tasks.get(camera_id)
+        if busy is None or busy.done():
+            import asyncio
+            try:
+                self._cl_tasks[camera_id] = asyncio.get_running_loop().create_task(
+                    self._run_closeups(camera_id, image, scene, ts))
+            except RuntimeError:            # no event loop (a synchronous caller): just keep the picture
+                self.closeups.see(camera_id, image, ts)
+        else:
+            self.closeups.see(camera_id, image, ts)   # still keep its picture of the room up to date
 
     async def drain_closeups(self) -> None:
         """Wait for close-ups still running (tests, replays, shutdown)."""
@@ -265,13 +296,7 @@ class Pipeline:
                 raise
             except Exception:  # noqa: BLE001
                 pass
-        if self.closeups is not None:
-            busy = self._cl_tasks.get(camera_id)
-            if busy is None or busy.done():
-                import asyncio
-                self._cl_tasks[camera_id] = asyncio.create_task(self._run_closeups(camera_id, image, scene, when))
-            else:
-                self.closeups.see(camera_id, image, when)   # still keep its picture of the room up to date
+        self.closeup_tick(camera_id, image, scene, when)
         out = self.process_scene(camera_id, scene, ts, image=keep)
         out.seconds = res.seconds
         return out

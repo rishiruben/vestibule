@@ -54,7 +54,8 @@ EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't k
 
 SEEN_PROMPT = ("Look at the person in this picture. What exercise are they doing? Reply with only the exercise's usual "
                "name, in at most five words.")
-NAME_SURE = 0.75
+NAME_SURE = 0.85
+NAME_QUESTIONS = ("Is the person doing {}?", "Is the exercise in this picture {}?", "Would a trainer call this exercise {}?")
 ALT_PROMPT = ("This picture shows two moments of one rep of an exercise, side by side. List 4 exercises it could be, "
               'most likely first. Reply only with JSON: {"items": [str]}')
 PAIR_PROMPT = ("This picture shows two moments of one rep of an exercise, side by side. What exercise is the person doing? "
@@ -255,7 +256,7 @@ class WorkoutStore:
             # No list of exercises: the model's own name and its alternatives, each scored with a yes/no
             # confidence on the picture. A sure winner names the set; otherwise the resident is asked.
             scored, seen_model = await self._name_by_confidence(img, cfg)
-            if scored and scored[0][1] >= NAME_SURE and (len(scored) < 2 or scored[0][1] - scored[1][1] >= 0.15):
+            if scored and scored[0][1] >= NAME_SURE and (len(scored) < 2 or scored[0][1] - scored[1][1] >= 0.01):
                 seen = scored[0][0]
                 summary["label"] = seen
             elif scored and self.questions is not None:
@@ -281,8 +282,10 @@ class WorkoutStore:
                 seen.add(t.lower()); names.append(t)
         scored = []
         for n in names[:5]:
-            p = await yes_prob([jpeg], f"Is the person doing {n.lower()}?", provenance=Provenance.HOME, config=cfg)
-            scored.append((n, round(p, 2) if p is not None else 0.0))
+            # Three wordings, averaged: one wording's quirks don't decide the name.
+            ps = [await yes_prob([jpeg], q.format(n.lower()), provenance=Provenance.HOME, config=cfg) for q in NAME_QUESTIONS]
+            ps = [p for p in ps if p is not None]
+            scored.append((n, round(sum(ps) / len(ps), 2) if ps else 0.0))
         scored.sort(key=lambda x: -x[1])
         return scored, model
 
