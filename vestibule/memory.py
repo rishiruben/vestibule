@@ -244,6 +244,25 @@ class Memory:
             })
         return out
 
+    def add_events(self, camera_id: str, ts: datetime, changes: List[Change], summary: str,
+                   change_tags: Optional[List[Iterable[str]]] = None) -> Optional[int]:
+        """Events that don't come from describing a frame (the resident answered a question). The camera's
+        live state is left alone."""
+        if not changes:
+            return None
+        t = utc_iso(ts)
+        cur = self.db.execute("INSERT INTO observations(ts, camera_id, summary, scene) VALUES (?,?,?,?)",
+                              (t, camera_id, summary, "{}"))
+        obs_id = cur.lastrowid
+        self.db.executemany(
+            "INSERT INTO events(ts, camera_id, observation_id, kind, subject, detail, before, after, text, tags) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            [(t, camera_id, obs_id, c.kind, c.subject, c.detail, c.before, c.after, c.text(),
+              json.dumps(sorted(set(change_tags[i]) if change_tags else [])))
+             for i, c in enumerate(changes)])
+        self.db.commit()
+        return obs_id
+
     def events(self, start: Optional[datetime] = None, end: Optional[datetime] = None, *,
                camera_ids: Optional[Iterable[str]] = None, kinds: Optional[Iterable[str]] = None,
                subject: Optional[str] = None, limit: int = 500, newest_first: bool = False) -> List[Dict[str, Any]]:

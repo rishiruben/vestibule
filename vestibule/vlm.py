@@ -150,14 +150,8 @@ async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLM
                        usage=usage)
 
 
-async def ask_images(images: list, prompt: str, *, provenance: Provenance, config: Optional[VLMConfig] = None,
-                     client: Optional[httpx.AsyncClient] = None, max_tokens: int = 300) -> Optional[dict]:
-    """One question about one or more pictures (close-ups); the answer's JSON object, or None.
-
-    The same privacy check as describe(): a HOME picture never goes to a non-local address.
-    Pictures are sent as given (callers crop and size them), re-encoded so no metadata survives.
-    """
-    cfg = config or VLMConfig.from_env()
+async def _chat_images(images: list, prompt: str, cfg: VLMConfig, provenance: Provenance, *, max_tokens: int,
+                       logprobs: bool = False, client: Optional[httpx.AsyncClient] = None) -> Optional[dict]:
     base = cfg.base_url.rstrip("/")
     check_frame_destination(provenance, base)
     parts: list = [{"type": "text", "text": prompt}]
@@ -169,13 +163,14 @@ async def ask_images(images: list, prompt: str, *, provenance: Provenance, confi
                       "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()}})
     body: Dict[str, Any] = {"model": cfg.model, "messages": [{"role": "user", "content": parts}],
                             "temperature": 0, "max_tokens": max_tokens, **cfg.extra_body}
+    if logprobs:
+        body.update({"logprobs": True, "top_logprobs": 8})
     own = client is None
     http = client or httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False)
     try:
-        r = await http.post(f"{base}/chat/completions", json=body,
-                            headers={"Authorization": f"Bearer {cfg.api_key}"})
+        r = await http.post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {cfg.api_key}"})
         r.raise_for_status()
-        text = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        return r.json()
     except PrivacyError:
         raise
     except Exception:  # noqa: BLE001
@@ -183,7 +178,40 @@ async def ask_images(images: list, prompt: str, *, provenance: Provenance, confi
     finally:
         if own:
             await http.aclose()
+
+
+async def ask_images(images: list, prompt: str, *, provenance: Provenance, config: Optional[VLMConfig] = None,
+                     client: Optional[httpx.AsyncClient] = None, max_tokens: int = 300) -> Optional[dict]:
+    """One question about one or more pictures (close-ups); the answer's JSON object, or None.
+
+    The same privacy check as describe(): a HOME picture never goes to a non-local address.
+    Pictures are sent as given (callers crop and size them), re-encoded so no metadata survives.
+    """
+    data = await _chat_images(images, prompt, config or VLMConfig.from_env(), provenance,
+                              max_tokens=max_tokens, client=client)
+    if data is None:
+        return None
+    text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     return extract_json(text.strip(), keys=None)
+
+
+async def yes_prob(images: list, question: str, *, provenance: Provenance, config: Optional[VLMConfig] = None,
+                   client: Optional[httpx.AsyncClient] = None) -> Optional[float]:
+    """How sure the model is that the answer to a yes/no question about the pictures is yes (0..1).
+
+    Read from the probabilities of its first answer token rather than from the word it writes, so
+    "yes, 55%" and "yes, 99%" can be told apart. None if the server gives no probabilities.
+    """
+    data = await _chat_images(images, question.rstrip() + " Answer yes or no.", config or VLMConfig.from_env(),
+                              provenance, max_tokens=1, logprobs=True, client=client)
+    try:
+        first = data["choices"][0]["logprobs"]["content"][0]["top_logprobs"]
+    except (TypeError, KeyError, IndexError):
+        return None
+    import math
+    yes = sum(math.exp(t["logprob"]) for t in first if t["token"].strip().lower() == "yes")
+    no = sum(math.exp(t["logprob"]) for t in first if t["token"].strip().lower() == "no")
+    return yes / (yes + no) if yes + no > 0 else None
 
 
 def should_escalate(res: SceneResult, *, image: Optional[bytes] = None,

@@ -54,6 +54,9 @@ EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't k
 
 SEEN_PROMPT = ("Look at the person in this picture. What exercise are they doing? Reply with only the exercise's usual "
                "name, in at most five words.")
+NAME_SURE = 0.75
+ALT_PROMPT = ("This picture shows two moments of one rep of an exercise, side by side. List 4 exercises it could be, "
+              'most likely first. Reply only with JSON: {"items": [str]}')
 PAIR_PROMPT = ("This picture shows two moments of one rep of an exercise, side by side. What exercise is the person doing? "
                "Reply with only the exercise's usual name, in at most five words.")
 COACH_SYSTEM = ("You are a strength coach reviewing one set. Reply with exactly two sentences, using ONLY the "
@@ -103,11 +106,12 @@ def _seen_as(text: str) -> str:
 
 
 class WorkoutStore:
-    def __init__(self, memory: Memory, frames: FrameStore, boundaries=None):
+    def __init__(self, memory: Memory, frames: FrameStore, boundaries=None, questions=None):
         self.memory = memory
         self.db = memory.db
         self.frames = frames
         self.boundaries = boundaries
+        self.questions = questions      # an exercise it can't name with confidence becomes a question
         self.db.executescript(SCHEMA)
         self.db.commit()
 
@@ -244,17 +248,53 @@ class WorkoutStore:
         seen, seen_model = None, None
         pick = next((f for f in s["frames"] if f["kind"] == "good"), s["frames"][0] if s["frames"] else None)
         img = self.frame(set_id, pick["rep"]) if pick else None
-        if img is not None:
-            prompt = SEEN_PROMPT if summary.get("exercise") in EXERCISES else PAIR_PROMPT
-            seen, seen_model = await self._ask_vision(img, vlm or VLMConfig.from_env(), prompt)
-        if summary.get("exercise") not in EXERCISES and seen:
-            summary["label"] = seen     # no list of exercises: the model's own name for it
+        cfg = vlm or VLMConfig.from_env()
+        if img is not None and summary.get("exercise") in EXERCISES:
+            seen, seen_model = await self._ask_vision(img, cfg, SEEN_PROMPT)
+        elif img is not None:
+            # No list of exercises: the model's own name and its alternatives, each scored with a yes/no
+            # confidence on the picture. A sure winner names the set; otherwise the resident is asked.
+            scored, seen_model = await self._name_by_confidence(img, cfg)
+            if scored and scored[0][1] >= NAME_SURE and (len(scored) < 2 or scored[0][1] - scored[1][1] >= 0.15):
+                seen = scored[0][0]
+                summary["label"] = seen
+            elif scored and self.questions is not None:
+                from .questions import Question
+                self.questions.ask(Question(s.get("camera_id") or "workout", parse_iso(s["started"]), "exercise",
+                                            scored, image=img, ref=str(set_id)))
         coach, coach_model = await self._coach(summary, seen if summary.get("exercise") in EXERCISES else None,
                                                llm or LLMConfig.from_env())
         self.db.execute("UPDATE workout_sets SET status='done', seen_as=?, seen_model=?, coach=?, coach_model=?, summary=? "
                         "WHERE id=?", (seen, seen_model, coach, coach_model, json.dumps(summary), set_id))
         self.db.commit()
         return self.get(set_id)
+
+    async def _name_by_confidence(self, jpeg: bytes, cfg: VLMConfig) -> tuple:
+        """[(name, confidence)], best first, and the model used."""
+        from .vlm import ask_images, yes_prob
+        first, model = await self._ask_vision(jpeg, cfg, PAIR_PROMPT)
+        alts = await ask_images([jpeg], ALT_PROMPT, provenance=Provenance.HOME, config=cfg)
+        names, seen = [], set()
+        for n in ([first] if first else []) + [str(x) for x in ((alts or {}).get("items") or []) if x]:
+            t = _name(n)
+            if t and t.lower() not in seen:
+                seen.add(t.lower()); names.append(t)
+        scored = []
+        for n in names[:5]:
+            p = await yes_prob([jpeg], f"Is the person doing {n.lower()}?", provenance=Provenance.HOME, config=cfg)
+            scored.append((n, round(p, 2) if p is not None else 0.0))
+        scored.sort(key=lambda x: -x[1])
+        return scored, model
+
+    def rename(self, set_id: int, name: str) -> None:
+        """The resident named the exercise."""
+        s = self.get(set_id)
+        if s is None:
+            return
+        summary = s["summary"]
+        summary["label"] = name
+        self.db.execute("UPDATE workout_sets SET seen_as=?, summary=? WHERE id=?", (name, json.dumps(summary), set_id))
+        self.db.commit()
 
     async def _ask_vision(self, jpeg: bytes, cfg: VLMConfig, prompt: str = SEEN_PROMPT) -> tuple[Optional[str], Optional[str]]:
         base = cfg.base_url.rstrip("/")

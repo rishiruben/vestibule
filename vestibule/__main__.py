@@ -379,12 +379,14 @@ def main(argv=None) -> int:
         from .household import Household
         from .watchers import Watchers
         from dataclasses import replace as _replace
-        from .closeup import Closeups, local_asker
+        from .closeup import Closeups, local_asker, local_prober
         strong_model = a.closeup_model or os.environ.get("VLM_CLOSEUP_MODEL", "")
+        strong_cfg = _replace(vcfg, model=strong_model) if strong_model else None
         closeups = None if a.no_closeups else Closeups(
-            local_asker(vcfg), strong=local_asker(_replace(vcfg, model=strong_model)) if strong_model else None)
+            local_asker(vcfg), prob=local_prober(vcfg),
+            strong=local_asker(strong_cfg) if strong_cfg else None, strong_prob=local_prober(strong_cfg) if strong_cfg else None)
         pipe = Pipeline(mem, vcfg, boundaries=bounds, household=Household(mem), frames=FrameStore(mem),
-                        watchers=Watchers(mem, boundaries=bounds), closeups=closeups)
+                        watchers=Watchers(mem, boundaries=bounds), closeups=closeups, verify_objects=True)
         phone_ip = None
         if a.phone_port:
             from .resident import _lan_ip

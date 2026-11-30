@@ -41,9 +41,13 @@ def _key(c: Change) -> tuple:
 class Pipeline:
     def __init__(self, memory: Memory, vlm: Optional[VLMConfig] = None, *,
                  confirm_in: int = 2, confirm_out: int = 3, boundaries=None, household=None,
-                 frames=None, watchers=None, closeups=None):
+                 frames=None, watchers=None, closeups=None, questions=None, verify_objects: bool = False):
         self.memory = memory
         self.closeups = closeups      # close-ups of small changes in a wide view (closeup.py)
+        self.questions = questions    # what to ask the resident instead of guessing (questions.py)
+        self.verify_objects = verify_objects
+        self._cl_tasks: Dict[str, Any] = {}
+        self._verified: Dict[str, Dict[str, tuple]] = {}   # camera -> {object name: (really there?, when checked)}
         self.boundaries = boundaries
         self.household = household    # the resident's profile + corrections (household.py)
         self.frames = frames          # encrypted key frames for the resident (frames.py)
@@ -113,6 +117,85 @@ class Pipeline:
         return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs,
                             scene=scene, frame_saved=saved, alerts=alerts)
 
+    # Things the room-wide description names that are part of the room, not items that come and go.
+    FURNITURE = {"island", "kitchen island", "counter", "countertop", "table", "coffee table", "dining table", "sofa",
+                 "couch", "chair", "stool", "bar stool", "cabinet", "cupboard", "shelf", "bookshelf", "dresser",
+                 "sideboard", "fridge", "refrigerator", "oven", "stove", "sink", "rug", "carpet", "plant", "window",
+                 "door", "wall", "floor", "ceiling", "lamp", "light", "pendant light", "tv", "television", "bed", "desk",
+                 "staircase", "stairs", "railing", "curtain", "picture frame", "frame", "mirror", "fireplace",
+                 "radiator", "cushion", "pillow", "blanket", "chandelier", "faucet", "tap", "range hood", "artwork"}
+    VERIFY_FOR = 600     # seconds a check of "is that object really there?" is trusted
+    VERIFY_SURE = 0.6
+
+    async def _check_objects(self, camera_id: str, image: bytes, scene: Scene, ts: datetime) -> Scene:
+        """Keep only objects that are items and really there. A small model's description of a whole room
+        lists furniture and things it half-sees; each new name gets a yes/no confidence check on the frame
+        (remembered for a while), and furniture is never an item."""
+        from .changes import canon_name as _canon
+        from .vlm import yes_prob
+        fixed = set(self.FURNITURE)
+        if self.household is not None:
+            view = (self.household.profile().get("cameras") or {}).get(camera_id, {}).get("in_view", "")
+            for part in view.replace(" and ", ",").replace(":", ",").split(","):
+                words = [w for w in _canon(part).split() if w not in ("a", "an", "the", "with", "three", "two", "open")]
+                if words:
+                    fixed.add(" ".join(words)); fixed.add(words[-1])
+        t = self.tracker(camera_id)
+        known = {f[1] for f in t.confirmed if f[0] == "object"}
+        # Only an object about to be confirmed (seen in the frames before this one) can become an event,
+        # so only those are checked: a few checks per visit, not several per frame.
+        due = {f[1] for f, n in t._seen.items() if f[0] == "object" and n >= t.confirm_in - 1}
+        cache = self._verified.setdefault(camera_id, {})
+        small = None
+        keep, checks = [], 0
+        for o in scene.objects:
+            name = _canon(o.name)
+            head = name.split()[-1] if name else ""
+            if not name or name in fixed or head in fixed:
+                continue
+            if name in known:
+                keep.append(o); continue
+            hit = cache.get(name)
+            if hit is not None and (ts - hit[1]).total_seconds() <= self.VERIFY_FOR:
+                if hit[0]:
+                    keep.append(o)
+                continue
+            if name not in due:
+                keep.append(o); continue        # not confirmed this frame whatever happens; checked when it is
+            if checks >= 2:
+                continue                        # at most two checks a frame; the rest wait a frame
+            checks += 1
+            small = small or prepare_image(image, self.vlm.max_side)
+            p = await yes_prob([small], f"Is there a {name} in this picture?", provenance=Provenance.HOME, config=self.vlm)
+            cache[name] = ((p or 0.0) >= self.VERIFY_SURE, ts)
+            if cache[name][0]:
+                keep.append(o)
+        return scene.model_copy(update={"objects": keep})
+
+    async def _run_closeups(self, camera_id: str, image: bytes, scene: Scene, ts: datetime) -> None:
+        """Close-ups in the background, so describing frames never waits for them. Findings become
+        events (after corrections and house rules); uncertain ones become questions."""
+        try:
+            changes = await self.closeups.observe(camera_id, image, scene, ts)
+            kept = [k for k in (self._closeup_change(camera_id, c) for c in changes) if k is not None]
+            if kept:
+                self.memory.add_events(camera_id, ts, [k[0] for k in kept], "close-up", [k[1] for k in kept])
+            while self.closeups.questions:
+                q = self.closeups.questions.pop(0)
+                if self.questions is not None:
+                    self.questions.ask(q)
+        except PrivacyError:
+            raise
+        except Exception:  # noqa: BLE001  (a failed close-up never loses anything else)
+            pass
+
+    async def drain_closeups(self) -> None:
+        """Wait for close-ups still running (tests, replays, shutdown)."""
+        import asyncio
+        tasks = [t for t in self._cl_tasks.values() if not t.done()]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
     def _closeup_change(self, camera_id: str, c: Change) -> Optional[tuple]:
         """A close-up finding, after the resident's corrections and the house rules: (change, tags) or None."""
         mini = Scene(summary=c.detail, objects=[Thing(name=c.subject, location=c.after or c.before or "")])
@@ -173,14 +256,22 @@ class Pipeline:
                 keep = prepare_image(image, self.vlm.max_side)  # what the model saw: downscaled, no EXIF
             except Exception:  # noqa: BLE001
                 keep = None
-        extra: List[Change] = []
-        if self.closeups is not None:
+        when = ts or datetime.now(timezone.utc)
+        scene = res.scene
+        if self.verify_objects:
             try:
-                extra = await self.closeups.observe(camera_id, image, res.scene, ts or datetime.now(timezone.utc))
+                scene = await self._check_objects(camera_id, image, scene, when)
             except PrivacyError:
                 raise
-            except Exception:  # noqa: BLE001  (a failed close-up never loses the frame)
-                extra = []
-        out = self.process_scene(camera_id, res.scene, ts, image=keep, extra=extra)
+            except Exception:  # noqa: BLE001
+                pass
+        if self.closeups is not None:
+            busy = self._cl_tasks.get(camera_id)
+            if busy is None or busy.done():
+                import asyncio
+                self._cl_tasks[camera_id] = asyncio.create_task(self._run_closeups(camera_id, image, scene, when))
+            else:
+                self.closeups.see(camera_id, image, when)   # still keep its picture of the room up to date
+        out = self.process_scene(camera_id, scene, ts, image=keep)
         out.seconds = res.seconds
         return out

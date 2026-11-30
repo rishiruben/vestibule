@@ -9,8 +9,8 @@ from PIL import Image, ImageDraw
 
 from vestibule.boundaries import Boundaries
 from vestibule.bridge import Bridge
-from vestibule.closeup import (CHECK_PROMPT, GATE_AREA, LIST_PROMPT, OPEN_PROMPT, Closeups, changed_area, item_list,
-                               list_diff, small)
+from vestibule.closeup import (CHECK_PROMPT, DRAWER_Q, GATE_AREA, LIST_PROMPT, NAME_PROMPT, Closeups, changed_area,
+                               item_list, list_diff, small)
 from vestibule.ingest import Pipeline
 from vestibule.memory import Memory
 from vestibule.privacy import PrivacyError, Provenance
@@ -38,27 +38,34 @@ def room(wallet=False, person_at=None, w=1280, h=720) -> bytes:
 
 
 class FakeModel:
-    """Answers close-up questions from a script, and records what it was asked."""
+    """Answers close-up questions from a script, and records what it was asked.
 
-    def __init__(self, lists=None, present=None, furniture="kitchen island", opened="none", action=None):
+    `present` gives, per item, the confidence for each yes/no check in the order they're asked."""
+
+    def __init__(self, lists=None, present=None, names=None, furniture="kitchen island", drawer=None, action=None):
         self.lists = list(lists or [])
-        self.present = present or {}
-        self.furniture, self.opened, self.action = furniture, opened, action
+        self.present = {k: list(v) for k, v in (present or {}).items()}
+        self.names = names or []
+        self.furniture, self.drawer, self.action = furniture, drawer, action
         self.asked = []
 
     async def __call__(self, images, prompt):
         self.asked.append(prompt.split(".")[0])
         if prompt == LIST_PROMPT:
             return {"items": self.lists.pop(0) if self.lists else []}
-        if prompt.startswith("Is there a"):
-            item = prompt[len("Is there a "):].split(" in this")[0]
-            answers = self.present.get(item, [False, False])
-            return {"present": answers.pop(0) if answers else False}
+        if prompt == NAME_PROMPT:
+            return {"items": self.names}
         if "What piece of furniture" in prompt:
             return {"furniture": self.furniture}
-        if prompt == OPEN_PROMPT:
-            return {"open": self.opened, "person": True}
         return self.action
+
+    async def prob(self, images, question):
+        self.asked.append(question)
+        if question == DRAWER_Q:
+            return self.drawer
+        item = question[len("Is there a "):].split(" in this")[0]
+        seq = self.present.get(item, [])
+        return seq.pop(0) if seq else 0.0
 
 
 def test_the_change_check_notices_a_small_figure_in_a_wide_view_but_not_noise():
@@ -86,42 +93,53 @@ def test_the_bridge_sends_a_frame_with_someone_small_in_it_to_the_model():
 
 
 def test_an_item_left_behind_is_found_once_the_room_is_empty():
-    model = FakeModel(lists=[["notepad", "bowl"], ["notepad", "mouse"]],
-                      present={"mouse": [False, True], "bowl": [True, False]})
-    cl = Closeups(model)
-    out = asyncio.run(cl.observe("k", room(), EMPTY, T0))                       # how the room looks
-    assert out == [] and model.asked == []
+    # The list says "mouse"; asked one by one, the model is sure only of "wallet" (on both crops) and it
+    # wasn't there before. The bowl was surely there before and surely isn't now.
+    model = FakeModel(lists=[["notepad", "bowl"], ["notepad", "mouse"]], names=["wallet", "mouse", "phone"],
+                      present={"bowl": [0.95, 0.1], "mouse": [0.3], "wallet": [0.9, 0.92, 0.1], "phone": [0.2]})
+    cl = Closeups(model, prob=model.prob)
+    assert asyncio.run(cl.observe("k", room(), EMPTY, T0)) == []
     asyncio.run(cl.observe("k", room(wallet=True, person_at=900), SOMEONE, T0 + timedelta(seconds=10)))
-    assert LIST_PROMPT.split(".")[0] not in model.asked                         # nobody asks while someone's there
     out = asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=40)))
     kinds = {(c.kind, c.subject, c.after or c.before) for c in out}
-    assert ("object_appeared", "mouse", "kitchen island") in kinds
+    assert ("object_appeared", "wallet", "kitchen island") in kinds
     assert ("object_gone", "bowl", "kitchen island") in kinds
-    assert "notepad" not in {c.subject for c in out}                            # in both lists: not a change
+    assert not cl.questions
     before = len(model.asked)
     assert asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=70))) == []
     assert len(model.asked) == before                                           # accounted for: not asked again
 
 
-def test_a_difference_between_two_descriptions_must_hold_up_to_a_yes_no_check():
-    # The model listed a "tablet" before and "sunglasses" after, but asked directly it sees no difference.
-    model = FakeModel(lists=[["tablet"], ["sunglasses"]],
-                      present={"sunglasses": [True, True], "tablet": [True, True]})
-    cl = Closeups(model)
+def test_when_no_name_is_sure_it_asks_instead_of_guessing():
+    model = FakeModel(lists=[["notepad"], ["notepad", "mouse"]], names=["wallet", "remote control"],
+                      present={"mouse": [0.57, 0.6, 0.1], "wallet": [0.35], "remote control": [0.44]})
+    cl = Closeups(model, prob=model.prob)
     asyncio.run(cl.observe("k", room(), EMPTY, T0))
     out = asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30)))
-    assert out == []
+    assert not [c for c in out if c.kind == "object_appeared"]                  # nothing recorded on a guess
+    (q,) = cl.questions
+    assert q.kind == "object" and q.place == "kitchen island" and q.image
+    assert [n for n, _ in q.candidates] == ["mouse", "remote control", "wallet"]
+
+
+def test_a_difference_between_two_descriptions_must_hold_up_to_a_confidence_check():
+    # The lists differ by chance; asked directly, the model is unsure the "sunglasses" are there at all.
+    model = FakeModel(lists=[["tablet"], ["sunglasses"]], names=[], present={"sunglasses": [0.1], "tablet": [0.9, 0.85]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", room(), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30))) == []
+    assert not cl.questions
 
 
 def test_a_person_in_the_close_up_means_try_again_later():
     model = FakeModel(lists=[[], ["person", "wallet"]])
-    cl = Closeups(model)
+    cl = Closeups(model, prob=model.prob)
     asyncio.run(cl.observe("k", room(), EMPTY, T0))
     assert asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30))) == []
-    assert cl.cams["k"].ref_jpeg == room() or cl.cams["k"].ref_small is not None   # reference kept for the retry
+    assert cl.cams["k"].waiting                                                 # remembered, so it isn't re-asked
 
 
-def test_stops_at_drawers_need_a_capable_model_and_an_open_drawer():
+def test_stops_at_drawers_need_a_capable_model_and_a_sure_answer():
     def visit(cl):
         frames = [room(), room(person_at=180), room(person_at=180), room(person_at=180), room()]
         outs = []
@@ -131,12 +149,17 @@ def test_stops_at_drawers_need_a_capable_model_and_an_open_drawer():
         return outs
 
     small_model = FakeModel()
-    assert visit(Closeups(small_model)) == [] and OPEN_PROMPT.split(".")[0] not in small_model.asked
-    strong = FakeModel(opened="drawer", action={"action": "put in", "item": "keys", "place": "top drawer of the dresser"})
-    out = visit(Closeups(FakeModel(), strong=strong))
+    assert visit(Closeups(small_model, prob=small_model.prob)) == [] and DRAWER_Q not in small_model.asked
+    action = {"action": "put in", "item": "keys", "place": "top drawer of the dresser"}
+    strong = FakeModel(drawer=0.97, action=action)
+    out = visit(Closeups(FakeModel(), prob=FakeModel().prob, strong=strong, strong_prob=strong.prob))
     assert [(c.kind, c.subject, c.after) for c in out] == [("object_appeared", "keys", "top drawer of the dresser")]
-    nothing_open = FakeModel(opened="none", action={"action": "put in", "item": "keys", "place": "drawer"})
-    assert visit(Closeups(FakeModel(), strong=nothing_open)) == []
+    unsure = FakeModel(drawer=0.4, action=action)
+    assert visit(Closeups(FakeModel(), prob=FakeModel().prob, strong=unsure, strong_prob=unsure.prob)) == []
+    unseen = FakeModel(drawer=0.97, action={"action": "put in", "item": "not visible", "place": "top drawer"})
+    cl = Closeups(FakeModel(), prob=FakeModel().prob, strong=unseen, strong_prob=unseen.prob)
+    assert visit(cl) == [] and cl.questions and cl.questions[0].place == "top drawer"   # saw the drawer, not the item: ask
+    assert cl.questions[0].kind == "put_away"
 
 
 def test_close_up_findings_go_through_corrections_and_house_rules():

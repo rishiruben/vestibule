@@ -49,6 +49,10 @@ def _lan_ip() -> str:
         return "127.0.0.1"
 
 
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
                     llm: Optional[LLMConfig] = None,
                     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> List[Route]:
@@ -60,6 +64,10 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         pipe.household = Household(mem)
     household = pipe.household
     frames = getattr(pipe, "frames", None)
+    if getattr(pipe, "questions", None) is None:
+        from .questions import QuestionStore
+        pipe.questions = QuestionStore(mem, frames)
+    questions = pipe.questions
     fixable = {k for kinds in CATEGORIES.values() for k in kinds}
     checkable = fixable - {"pet_left", "object_gone"}  # the thing is in the frame (not a frame of it missing)
 
@@ -103,9 +111,63 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             "now": local_time(now.strftime("%Y-%m-%dT%H:%M:%SZ"), tz), "paused": bridge.paused,
             "rooms": rooms, "events": events, "stats": mem.stats(day0, now),
             "rules_on": len(boundaries.rules(enabled_only=True)), "household_set": household.profile()["set"],
-            "agents": len(grants), "agent_calls_today": len(today_calls),
+            "agents": len(grants), "agent_calls_today": len(today_calls), "questions": questions.count_open(),
             "withheld_today": sum(1 for a in today_calls if a["reason"].startswith("withheld") or a["decision"] == "denied"),
         })
+
+    async def get_questions(request: Request):
+        now = clock()
+        out = []
+        for q in questions.open():
+            q["when"] = local_when(q["ts"], tz, now)
+            out.append(q)
+        return JSONResponse({"questions": out})
+
+    async def question_image(request: Request):
+        img = questions.image(int(request.path_params["qid"]))
+        if img is None:
+            return JSONResponse({"error": "no picture for that question"}, status_code=404)
+        return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    async def answer_question(request: Request):
+        """The resident says what it was (or that nothing was there). It becomes an ordinary event, and a
+        correction for that camera when the model's best guess was a different thing."""
+        from .changes import Change, canon_name
+        qid = int(request.path_params["qid"])
+        q = questions.get(qid)
+        if q is None or q["status"] != "open":
+            return JSONResponse({"error": "that question was already answered or has expired"}, status_code=404)
+        body = await request.json()
+        raw = body.get("answer")
+        name = canon_name(str(raw)) if raw else ""
+        if not name:
+            questions.close(qid, None, status="dismissed")
+            return JSONResponse({"ok": True, "recorded": None})
+        if q["kind"] == "exercise":
+            workouts = getattr(pipe, "workouts", None)
+            if workouts is not None and q.get("ref"):
+                workouts.rename(int(q["ref"]), str(raw).strip()[:60])
+            questions.close(qid, str(raw).strip()[:60])
+            return JSONResponse({"ok": True, "recorded": str(raw).strip()[:60]})
+        place = q.get("place") or ""
+        if q["kind"] == "taken_out":
+            change = Change("object_gone", name, before=place or None)
+        elif q["kind"] == "put_away":
+            change = Change("object_appeared", name, f"{place} (put away)" if place else "put away", after=place or None)
+        else:
+            change = Change("object_appeared", name, place, after=place or None)
+        kept = pipe._closeup_change(q["camera_id"], change)
+        recorded = None
+        if kept is not None:
+            mem.add_events(q["camera_id"], parse_iso(q["ts"]), [kept[0]], "answered by the resident", [kept[1]])
+            recorded = kept[0].text()
+        guess = canon_name(q["candidates"][0]["name"]) if q["candidates"] else ""
+        if guess and guess != name:
+            mem.db.execute("INSERT OR REPLACE INTO corrections(camera_id, category, wrong, right, created) VALUES (?,?,?,?,?)",
+                           (q["camera_id"], "object", guess, name, now_iso()))
+            mem.db.commit()
+        questions.close(qid, name)
+        return JSONResponse({"ok": True, "recorded": recorded})
 
     async def ask_route(request: Request):
         body = await request.json()
@@ -555,4 +617,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/frames/settings", frame_settings, ("PUT",)),
         R("/api/frames/delete-all", frames_delete_all, ("POST",)),
         R("/api/frames/{obs_id}", frame_image),
+        R("/api/questions", get_questions),
+        R("/api/questions/{qid}/image", question_image),
+        R("/api/questions/{qid}/answer", answer_question, ("POST",)),
     ]

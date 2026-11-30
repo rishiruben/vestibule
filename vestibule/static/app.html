@@ -117,6 +117,9 @@ th { color: var(--muted); font-weight: 520; border-top: 0; font-size: 12.5px; }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 6px 0 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.qimg { width: 180px; max-width: 40%; border-radius: 10px; border: 1px solid var(--line); }
+.qbadge { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--accent, #2e6b4f); color: #fff; font-size: 12px; font-weight: 650; text-align: center; }
+.question-card { border-color: var(--accent, #2e6b4f); }
 .checks label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--fg); }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.show { opacity: 1; }
@@ -203,6 +206,7 @@ views.home = async (main) => {
       <button class="btn sm" id="pauseBtn">Pause all cameras</button></div></div>
     <p class="lead">Only you see this page. Agents get only what your boundaries allow.</p>
     <div id="setupNudge"></div>
+    <div id="questions"></div>
     <div id="quickConfirm"></div>
     <div id="routineNotes"></div>
     <div class="kpis" id="kpis"></div>
@@ -227,6 +231,42 @@ views.home = async (main) => {
     $("#recap").innerHTML = `<div class="answer muted" style="margin-top:10px">Writing on this computer…</div>`;
     try { const r = await api("/api/recap"); $("#recap").innerHTML = `<div style="margin-top:10px">${answerHTML(r.answer, r.facts, r.citations, r.warnings, r.source === "model" ? r.model : "Vestibule (no model)")}</div>`; }
     catch (err) { $("#recap").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
+  };
+  const drawQuestions = async () => {
+    const box = $("#questions"); if (!box) return;
+    if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // don't redraw under typing
+    const d = await api("/api/questions").catch(() => ({ questions: [] }));
+    const qs = d.questions || [];
+    const tab = document.querySelector('a.tab[data-tab="home"]');
+    if (tab) { let b = tab.querySelector(".qbadge"); if (!b) { b = document.createElement("span"); b.className = "qbadge"; tab.appendChild(b); } b.textContent = qs.length || ""; b.hidden = !qs.length; }
+    if (!qs.length) { box.innerHTML = ""; return; }
+    const ask = (q) => q.kind === "exercise" ? "What exercise was this?"
+      : q.kind === "put_away" ? `Something was put in the ${q.place || "drawer"}. What was it?`
+      : q.kind === "taken_out" ? `Something was taken out of the ${q.place || "drawer"}. What was it?`
+      : `Something appeared${q.place ? ` on the ${q.place}` : ""}. What is it?`;
+    box.innerHTML = `<div class="card question-card" style="margin-bottom:14px">
+      <div class="row between"><h2 style="margin:0">Vestibule isn't sure</h2><span class="small muted">It asks instead of guessing. Agents see nothing until you answer.</span></div>
+      <div class="stack" style="margin-top:10px">${qs.map((q) => `
+        <div class="question row" data-q="${q.id}" style="gap:14px;align-items:flex-start">
+          ${q.has_image ? `<img class="qimg" alt="Close-up from ${esc(q.camera || "")}" src="/api/questions/${q.id}/image">` : ""}
+          <div style="flex:1;min-width:0">
+            <div><strong>${esc(ask(q))}</strong></div>
+            <div class="small muted" style="margin:2px 0 8px">${esc(q.room || q.camera || "")} · ${esc(q.when || "")}${q.candidates.length ? " · the model's guesses, with how sure it was:" : ""}</div>
+            <div class="row" style="flex-wrap:wrap;gap:6px">${q.candidates.map((c) => `<button class="btn sm" data-answer="${esc(c.name)}">${esc(c.name)} <span class="faint">${Math.round(c.confidence * 100)}%</span></button>`).join("")}</div>
+            <form class="row qform" style="gap:6px;margin-top:8px"><input type="text" placeholder="${q.kind === "exercise" ? "Name the exercise" : "Type what it is"}" aria-label="Answer"><button class="btn sm primary">Save</button>
+              <button type="button" class="btn sm" data-answer="">${q.kind === "exercise" ? "Skip" : "Nothing there"}</button></form>
+          </div>
+        </div>`).join("")}</div></div>`;
+    const send = async (id, answer) => {
+      const r = await api(`/api/questions/${id}/answer`, { method: "POST", body: { answer: answer || null } });
+      toast(r.recorded ? `Recorded: ${r.recorded}` : "Thanks, dismissed");
+      drawQuestions(); draw().catch(() => {});
+    };
+    box.querySelectorAll("[data-q]").forEach((row) => {
+      const id = Number(row.dataset.q);
+      row.querySelectorAll("[data-answer]").forEach((b) => b.onclick = () => send(id, b.dataset.answer));
+      row.querySelector(".qform").onsubmit = (e) => { e.preventDefault(); const v = row.querySelector("input").value.trim(); if (v) send(id, v); };
+    });
   };
   let qcDismissed = false;
   const drawQuickConfirm = async () => {
@@ -263,6 +303,7 @@ views.home = async (main) => {
     if (openEvent === null) drawTimeline(o.events);   // don't redraw under an open review panel
   };
   await draw();
+  await drawQuestions();
   await drawQuickConfirm();
   api("/api/pets").then((p) => {
     const box = $("#routineNotes");
@@ -271,7 +312,7 @@ views.home = async (main) => {
       box.innerHTML = `<div class="ok-notice" style="margin-bottom:14px"><strong>Routine insights:</strong> ${notes.map((n) => esc(n)).join(" · ")}</div>`;
     }
   }).catch(() => {});
-  refreshTimer = setInterval(() => draw().catch(() => {}), 5000);
+  refreshTimer = setInterval(() => { draw().catch(() => {}); drawQuestions().catch(() => {}); }, 5000);
 };
 
 /* ------------------------------------------------------------------ timeline review */

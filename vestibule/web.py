@@ -147,7 +147,11 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
     from .workouts import WorkoutStore
     pipe = bridge.pipeline
     frames = getattr(pipe, "frames", None) or FrameStore(memory)
-    workouts = WorkoutStore(memory, frames, boundaries=boundaries)
+    if getattr(pipe, "questions", None) is None:
+        from .questions import QuestionStore
+        pipe.questions = QuestionStore(memory, frames)
+    workouts = WorkoutStore(memory, frames, boundaries=boundaries, questions=pipe.questions)
+    pipe.workouts = workouts
     reviews: set = set()
 
     async def workout_page(request: Request):

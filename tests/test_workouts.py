@@ -121,19 +121,33 @@ def test_a_set_from_the_general_counter_is_saved(tmp_path):
     assert saved["reps"] == 2 and saved["summary"]["reps"][0]["depth"] is None and saved["summary"]["reps"][1]["rom"] == 0.41
 
 
-def test_an_unlisted_exercise_is_named_by_the_vision_model(tmp_path, monkeypatch):
-    m, b, fs, ws = home(tmp_path)
+def test_an_unlisted_exercise_is_named_by_confidence_or_asked(tmp_path, monkeypatch):
+    from vestibule.questions import QuestionStore
+    m, b, fs, _ = home(tmp_path)
+    qs = QuestionStore(m, fs)
+    ws = WorkoutStore(m, fs, boundaries=b, questions=qs)
     p = payload(shallow=())
     p["summary"] = {**p["summary"], "exercise": "other", "label": "Exercise", "count": 5}
-    sid = ws.save(p, camera_id="gym", now=NOW)
+    sure = ws.save(p, camera_id="gym", now=NOW)
+    unsure = ws.save(p, camera_id="gym", now=NOW)
+    answers = {sure: [("Seated leg extension", 0.97), ("Chest press machine", 0.22)],
+               unsure: [("Chest press machine", 0.55), ("Leg extension", 0.5)]}
+    current = {}
 
-    async def vision(self, img, cfg, prompt=None):
-        return wk._name("The person is doing a seated leg extension."), "fake-vlm"
-    monkeypatch.setattr(WorkoutStore, "_ask_vision", vision)
-    s = asyncio.run(ws.review(sid, llm=LLMConfig(model="")))
-    assert s["summary"]["label"] == "Seated leg extension" and s["seen_note"] is None
-    assert s["coach"] == "5 seated leg extensions, no form problems detected."
-    assert wk._name("") is None and wk._name("x " * 20) is None
+    async def scored(self, img, cfg):
+        return answers[current["id"]], "fake-vlm"
+    monkeypatch.setattr(WorkoutStore, "_name_by_confidence", scored)
+    current["id"] = sure
+    s = asyncio.run(ws.review(sure, llm=LLMConfig(model="")))
+    assert s["summary"]["label"] == "Seated leg extension" and s["coach"] == "5 seated leg extensions, no form problems detected."
+    current["id"] = unsure
+    s = asyncio.run(ws.review(unsure, llm=LLMConfig(model="")))
+    assert s["summary"]["label"] == "Exercise" and s["seen_as"] is None          # not sure: no guess recorded...
+    (q,) = qs.open()
+    assert q["kind"] == "exercise" and q["ref"] == str(unsure) and q["candidates"][0]["name"] == "Chest press machine"
+    ws.rename(unsure, "Leg extension")                                            # ...the resident names it
+    assert ws.get(unsure)["summary"]["label"] == "Leg extension"
+    assert wk._name("") is None and wk._name("x " * 20) is None and wk._name("Squat exercise.") == "Squat"
 
 
 def test_text_helpers():

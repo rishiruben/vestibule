@@ -32,7 +32,7 @@ from .scene import Scene
 
 SMALL_W = 160          # width of the low-resolution comparison picture
 CHANGE_PX = 25         # grey-level difference (0-255) at which a pixel counts as changed
-GATE_AREA = 0.25       # % of the picture that must change for a frame to count as new (the model gate)
+GATE_AREA = 0.1        # % of the picture that must change (in patches, not speckle) for a frame to count as new
 MIN_SPOT = 3           # smallest lasting change worth a close-up, in comparison pixels
 MAX_SPOT = 0.15        # a "spot" bigger than this share of the picture is a person or the lighting
 DWELL = 2              # frames in a row someone must stay at a spot for it to count as a stay
@@ -91,10 +91,12 @@ def area(mask: Image.Image) -> float:
 
 
 def changed_area(a: Optional[Image.Image], b: Image.Image) -> float:
-    """% of the picture that changed between two small pictures (100 if there's nothing to compare)."""
+    """% of the picture that changed between two small pictures (100 if there's nothing to compare).
+    Isolated changed pixels (sensor noise, especially at night) are ignored: only patches at least
+    3 pixels across count, which a person even far away still is."""
     if a is None or a.size != b.size:
         return 100.0
-    return area(changed(a, b))
+    return area(changed(a, b).filter(ImageFilter.MinFilter(3)))
 
 
 def spots(mask: Image.Image, *, grow: int = 5, min_px: int = MIN_SPOT) -> List[Box]:
@@ -253,6 +255,20 @@ def action_change(ans: Optional[dict]) -> Optional[Change]:
 
 # ---------------------------------------------------------------- per camera
 
+SURE = 0.8             # a name is recorded when the model is at least this sure of it, on two crops...
+MARGIN = 0.15          # ...clearly ahead of the next guess, and the item wasn't there before
+ASK_MIN = 0.3          # below SURE but at least this: ask the resident instead of guessing
+GONE_BEFORE, GONE_AFTER = 0.75, 0.35   # an item is gone if it was surely there before and isn't now
+DRAWER_SURE = 0.8      # stops at drawers: how sure the capable model must be that one was opened
+NAME_PROMPT = (
+    "A close-up of one small object on a surface in a home. What could it be? List up to 4 possibilities, most "
+    'likely first. Reply only with JSON: {"items": [str]}'
+)
+PRESENT_Q = "Is there a {item} in this close-up?"
+DRAWER_Q = "Is the person opening a drawer?"
+Prober = Callable[[List[bytes], str], Awaitable[Optional[float]]]
+
+
 @dataclass
 class _Frame:
     ts: datetime
@@ -267,6 +283,7 @@ class _Cam:
     history: Deque[_Frame] = field(default_factory=lambda: deque(maxlen=HISTORY))
     stay: List[int] = field(default_factory=list)         # frames in a row each pixel has differed from the reference
     stays: List[Tuple[Box, _Frame]] = field(default_factory=list)   # ended stays waiting for a close-up
+    waiting: List[Tuple[Box, Image.Image]] = field(default_factory=list)   # spots that showed a person: skip until they change
     looks: int = 0                                         # close-ups asked, for the stats
 
 
@@ -274,18 +291,23 @@ class Closeups:
     """Finds spots worth a closer look and asks the model about them. One per pipeline.
 
     `see()` runs on every frame a camera sends (cheap, low resolution): it keeps recent frames and
-    notices where someone stayed. `observe()` runs on frames the model described: it asks about
-    those stays, and, once the room is empty, compares it with how it looked before.
+    notices where someone stayed. `observe()` runs on frames the model described: it compares spots
+    that changed with how they looked before, and asks about stops at drawers.
+
+    Every name is checked with a yes/no confidence score (`prob`) before it's recorded. A spot where
+    something is clearly there but no name is sure becomes a question for the resident (`questions`),
+    not a guess.
     """
 
-    def __init__(self, ask: Asker, *, strong: Optional[Asker] = None, max_looks: int = MAX_LOOKS):
-        """`ask` answers the empty-room comparisons (the home's usual model is enough). `strong`, a more
-        capable model, also checks the spots where someone stopped: small models see an open drawer in
-        every picture of a person, so without one that check is off."""
-        self.ask = strong or ask
-        self.strong = strong
+    def __init__(self, ask: Asker, *, prob: Optional[Prober] = None, strong: Optional[Asker] = None,
+                 strong_prob: Optional[Prober] = None, max_looks: int = MAX_LOOKS):
+        """`ask`/`prob` use the home's usual model. `strong`/`strong_prob`, a more capable model, also check
+        the spots where someone stopped: small models can't tell when a drawer is opened."""
+        self.ask, self.prob = ask, prob
+        self.strong, self.strong_prob = strong, strong_prob
         self.max_looks = max_looks
         self.cams: Dict[str, _Cam] = {}
+        self.questions: list = []        # Question objects for the resident; the pipeline takes them
 
     def reset(self, camera_id: str) -> None:
         self.cams.pop(camera_id, None)
@@ -323,7 +345,7 @@ class Closeups:
             del c.stays[:-4]   # only the latest few; a busy room doesn't queue up close-ups
 
     async def observe(self, camera_id: str, jpeg: bytes, scene: Scene, ts: datetime) -> List[Change]:
-        """A frame the model described: ask about recent stays, and compare an empty room with before."""
+        """A frame the model described: look at changed spots and at stops at drawers."""
         self.see(camera_id, jpeg, ts)
         c = self.cams.get(camera_id)
         if c is None or c.ref_small is None or not c.history:
@@ -332,74 +354,132 @@ class Closeups:
         out: List[Change] = []
         looks = 0
 
-        # 1. Someone stopped at a spot and moved on: did they open a drawer, cabinet or bag there?
-        while c.stays and looks < self.max_looks and self.strong is not None:
+        # 1. Someone stopped at a spot and moved on: did they open a drawer there? (capable model only)
+        while c.stays and looks < self.max_looks and self.strong_prob is not None:
             box, frame = c.stays.pop(0)
             looks += 1
             c.looks += 1
             close = crop(frame.jpeg, box, cur.size, pad=0.35, min_side=0.18)
-            seen = await self.strong([close], OPEN_PROMPT)
-            opened = str((seen or {}).get("open") or "none").lower()
-            if not isinstance(seen, dict) or not seen.get("person") or opened not in ("drawer", "cabinet", "bag"):
+            p = await self.strong_prob([close], DRAWER_Q)
+            if p is None or p < DRAWER_SURE:
                 continue
-            ans = await self.strong([context(frame.jpeg, box, cur.size), close], ACTION_PROMPT.format(open=opened))
+            ans = await (self.strong or self.ask)([context(frame.jpeg, box, cur.size), close], ACTION_PROMPT.format(open="drawer"))
             ch = action_change(ans)
-            if ch is not None:
+            if ch is None:
+                continue
+            if ch.subject == "something":       # it saw the drawer but not what went in: ask
+                from .questions import Question
+                kind = "taken_out" if ch.kind == "object_gone" else "put_away"
+                self.questions.append(Question(camera_id, frame.ts, kind, [], place=ch.after or ch.before or "a drawer",
+                                               image=close))
+            else:
                 out.append(ch)
-        if self.strong is None:
+        if self.strong_prob is None:
             c.stays.clear()
 
-        # 2. The room is empty: what's different at each changed spot? Each close-up is described on its
-        # own and the lists compared here, so the model never has to keep "before" and "after" apart.
-        if scene.people.count == 0 and c.ref_small.size == cur.size:
-            total = cur.width * cur.height
-            left = 0
-            for box in sorted(spots(changed(c.ref_small, cur)), key=lambda b: (b[2] - b[0]) * (b[3] - b[1])):
-                if (box[2] - box[0]) * (box[3] - box[1]) > MAX_SPOT * total:
-                    continue      # the lighting or something big: the new reference takes it
-                if looks >= self.max_looks:
-                    left += 1
-                    continue
-                looks += 1
-                c.looks += 1
-                before = item_list(await self.ask([crop(c.ref_jpeg, box, cur.size, pad=0.3)], LIST_PROMPT))
-                after = item_list(await self.ask([crop(jpeg, box, cur.size, pad=0.3)], LIST_PROMPT))
-                if before is None or after is None:
-                    left += 1     # try again on a later empty frame
-                    continue
-                person, added, removed = list_diff(before, after)
-                if person:
-                    left += 1
-                    continue
-                # Two descriptions of the same spot can differ by chance. Keep a difference only if a
-                # yes/no question about that item flips between the before and after close-ups.
-                b_img, a_img = crop(c.ref_jpeg, box, cur.size, pad=0.3), crop(jpeg, box, cur.size, pad=0.3)
-                real_added, real_removed = [], []
-                for name, keep, was, now in [(n, real_added, False, True) for n in added[:1]] + \
-                                            [(n, real_removed, True, False) for n in removed[:1]]:
-                    if looks + 2 > self.max_looks * 3:
-                        break
-                    before_yes = _present(await self.ask([b_img], CHECK_PROMPT.format(item=name)))
-                    after_yes = _present(await self.ask([a_img], CHECK_PROMPT.format(item=name)))
-                    if before_yes is was and after_yes is now:
-                        keep.append(name)
-                if real_added or real_removed:
-                    named = (real_added or real_removed)[0]
-                    w = await self.ask([context(jpeg if real_added else c.ref_jpeg, box, cur.size)],
-                                       WHERE_PROMPT.format(item=named))
-                    where = _where((w or {}).get("furniture")) if isinstance(w, dict) else ""
-                    out += [Change("object_appeared", n, where, after=where or None) for n in real_added]
-                    out += [Change("object_gone", n, before=where or None) for n in real_removed]
-                self._absorb(c, jpeg, cur, box)
-            if not left:
-                self._set_ref(c, jpeg, cur)   # everything accounted for: this is how the room looks now
+        if c.ref_small.size != cur.size or (scene.people.count > 0 and len(c.history) < 3):
+            return _moves(out)
+        total = cur.width * cur.height
+        diff = changed(c.ref_small, cur)
+        if scene.people.count == 0:
+            # 2a. The room is empty: every spot that differs from before.
+            cand = diff
+        else:
+            # 2b. Someone is here: only lasting changes well away from where they're moving (a bottle put
+            # down while they carry on elsewhere). Spots that showed a person wait until they change.
+            prev, prev2 = c.history[-2].small, c.history[-3].small
+            still = ImageChops.multiply(changed(prev, cur).point(lambda v: 0 if v else 255),
+                                        changed(prev2, prev).point(lambda v: 0 if v else 255))
+            moving = ImageChops.lighter(changed(prev2, cur), changed(prev, cur)).filter(ImageFilter.MaxFilter(9))
+            cand = ImageChops.multiply(ImageChops.multiply(diff, still), moving.point(lambda v: 0 if v else 255))
+        boxes = [bx for bx in spots(cand) if (bx[2] - bx[0]) * (bx[3] - bx[1]) <= MAX_SPOT * total
+                 and not self._waiting(c, bx, cur)]
+        # Biggest change first: a laptop matters more than a flicker of light.
+        strength = lambda bx: sum(ImageChops.difference(c.ref_small.crop(bx), cur.crop(bx)).getdata())
+        left = 0
+        for box in sorted(boxes, key=strength, reverse=True):
+            if looks >= self.max_looks:
+                left += 1
+                continue
+            looks += 1
+            c.looks += 1
+            status, changes = await self._look(c, camera_id, box, jpeg, cur, ts)
+            if status == "person":
+                c.waiting.append((box, cur.crop(box)))
+                left += 1
+                continue
+            if status == "retry":
+                left += 1
+                continue
+            if not changes and scene.people.count > 0:
+                c.waiting.append((box, cur.crop(box)))   # nothing to name while someone's here: wait for it to change
+                continue
+            out += changes
+            self._absorb(c, jpeg, cur, box)
+        if scene.people.count == 0 and not left:
+            self._set_ref(c, jpeg, cur)   # everything accounted for: this is how the room looks now
         return _moves(out)
+
+    async def _look(self, c: _Cam, camera_id: str, box: Box, jpeg: bytes, cur: Image.Image, ts: datetime):
+        """One changed spot: ("done" | "retry" | "person", changes)."""
+        size = cur.size
+        b_med, a_med = crop(c.ref_jpeg, box, size, pad=0.3), crop(jpeg, box, size, pad=0.3)
+        a_tight = crop(jpeg, box, size, pad=0.1, min_side=0.06)
+        before = item_list(await self.ask([b_med], LIST_PROMPT))
+        after = item_list(await self.ask([a_med], LIST_PROMPT))
+        if before is None or after is None:
+            return "retry", []
+        person, added, removed = list_diff(before, after)
+        if person:
+            return "person", []
+        prob = self.prob or (lambda imgs, q: _no_prob())
+        out: List[Change] = []
+        question = None
+        for name in removed[:1]:
+            pb, pa = await prob([b_med], PRESENT_Q.format(item=name)), await prob([a_med], PRESENT_Q.format(item=name))
+            if pb is not None and pa is not None and pb >= GONE_BEFORE and pa <= GONE_AFTER:
+                out.append(Change("object_gone", name))
+        if added:
+            names = item_list(await self.ask([a_tight], NAME_PROMPT)) or []
+            cands, seen = [], set()
+            for n in [added[0]] + names:
+                if _item(n) and _head(n) not in seen:
+                    seen.add(_head(n)); cands.append(n)
+            scored = []
+            for n in cands[:4]:
+                pt = await prob([a_tight], PRESENT_Q.format(item=n))
+                scored.append((n, pt if pt is not None else 0.0))
+            scored.sort(key=lambda x: -x[1])
+            if scored:
+                top, p_top = scored[0]
+                p_med = await prob([a_med], PRESENT_Q.format(item=top))
+                pre = await prob([b_med], PRESENT_Q.format(item=top))
+                conf = min(p_top, p_med if p_med is not None else p_top)
+                second = scored[1][1] if len(scored) > 1 else 0.0
+                if conf >= SURE and conf - second >= MARGIN and (pre is None or pre <= 0.4):
+                    out.append(Change("object_appeared", top))
+                elif max(p for _, p in scored) >= ASK_MIN and (pre is None or pre <= 0.6):
+                    from .questions import Question
+                    question = Question(camera_id, ts, "object", [(top, conf)] + scored[1:], image=a_med)
+        if out or question:
+            named = next((ch.subject for ch in out), None) or (question.candidates[0][0] if question else "object")
+            src = c.ref_jpeg if out and out[0].kind == "object_gone" else jpeg
+            w = await self.ask([context(src, box, size)], WHERE_PROMPT.format(item=named))
+            where = _where((w or {}).get("furniture")) if isinstance(w, dict) else ""
+            out = [Change(ch.kind, ch.subject, where if ch.kind == "object_appeared" else "",
+                          before=where or None if ch.kind == "object_gone" else None,
+                          after=where or None if ch.kind == "object_appeared" else None) for ch in out]
+            if question:
+                question.place = where
+                self.questions.append(question)
+        return "done", out
 
     # ------------------------------------------------------------ helpers
 
     def _set_ref(self, c: _Cam, jpeg: bytes, cur: Image.Image) -> None:
         c.ref_jpeg, c.ref_small = jpeg, cur
         c.stay = [0] * (cur.width * cur.height)
+        c.waiting.clear()
 
     def _absorb(self, c: _Cam, jpeg: bytes, cur: Image.Image, box: Box) -> None:
         c.ref_jpeg = _patch(c.ref_jpeg, jpeg, box, cur.size)
@@ -409,11 +489,24 @@ class Closeups:
         ref.paste(cur.crop(b), b[:2])
         c.ref_small = ref
 
+    def _waiting(self, c: _Cam, box: Box, cur: Image.Image) -> bool:
+        """A spot that showed a person last time, and hasn't changed since: don't ask again yet."""
+        for wb, before in c.waiting:
+            ix = max(0, min(box[2], wb[2]) - max(box[0], wb[0])) * max(0, min(box[3], wb[3]) - max(box[1], wb[1]))
+            if ix and ix >= 0.5 * min((box[2] - box[0]) * (box[3] - box[1]), (wb[2] - wb[0]) * (wb[3] - wb[1])):
+                if area(changed(before, cur.crop(wb))) < 20:
+                    return True
+        return False
+
     def _middle_of_stay(self, c: _Cam, box: Box) -> Optional[_Frame]:
         """The frame from the middle of someone's stay at a spot (where it differed from the reference)."""
         frames = [f for f in list(c.history)[:-1]
                   if f.small.size == c.ref_small.size and _frac(changed(c.ref_small, f.small), box) > 0.15]
         return frames[len(frames) // 2] if frames else None
+
+
+async def _no_prob():
+    return None
 
 
 def _moves(changes: List[Change]) -> List[Change]:
@@ -439,3 +532,14 @@ def local_asker(config=None) -> Asker:
     async def ask(images: List[bytes], prompt: str) -> Optional[dict]:
         return await ask_images(images, prompt, provenance=Provenance.HOME, config=cfg)
     return ask
+
+
+def local_prober(config=None) -> Prober:
+    """Yes/no confidence from the home's own vision model."""
+    from .privacy import Provenance
+    from .vlm import VLMConfig, yes_prob
+    cfg = config or VLMConfig.from_env()
+
+    async def prob(images: List[bytes], question: str) -> Optional[float]:
+        return await yes_prob(images, question, provenance=Provenance.HOME, config=cfg)
+    return prob
