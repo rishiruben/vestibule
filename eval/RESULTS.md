@@ -410,7 +410,13 @@ walking up before a set, and alternating curls and lunges.
 
 **Robustness:** the numbers above come from one recording of each clip. The pose model gives slightly
 different landmarks each run, and headless Chrome samples a different number of frames depending on
-load. Across three recordings of the gym clips and the public clips at full, half and a third of the
-frame rate: **30 of 38 exact**. The misses are the pec deck (7–8 in two of six), the leg extension
-(1–7 in four of six, where the ankle's confidence drops below 0.5 at the top of every rep) and the
-cable pull-down (2 and 6 in two of six).
+load. Across three recordings of the gym clips and the public clips at full and half the frame rate,
+plus a stock leg-extension clip (12 reps, slowing from 2.9 to 3.8 s a rep): **31 of 40 exact**. On the
+first recordings: 14 of 16 (the stock leg extension counts 11 of 12). The misses are the pec deck (7–8 in
+two runs), the leg extension (1 in two runs, where the ankle's confidence drops below 0.5 at the top
+of every rep), the cable pull-down (2 in one run) and the slow push-ups with long holds (7 and 4).
+The set check accepts a rep length drifting from 0.75× to 1.5× the set's typical one when the signal
+repeats very clearly, because people slow down as they tire.
+
+**Stock footage note:** many stock workout clips are slow motion. A rep slower than 7 s isn't counted,
+so those clips need to be sped back up to real time first.

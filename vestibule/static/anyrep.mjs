@@ -13,7 +13,7 @@ const HZ = 15;                 // signals are resampled to this rate
 const MIN_PERIOD = 0.6;        // seconds: faster than this is jitter, not reps
 const MAX_PERIOD = 7;          // seconds: slower than this isn't a rep we can see repeating
 // Tuned on recorded sets from a home gym and public clips (see eval/RESULTS.md).
-export const TUNE = { active: 0.4, pad: 0.5, twitch: 0.4, lo: 0.35, hi: 0.65 };
+export const TUNE = { active: 0.4, drift: 0.6, pad: 0.5, twitch: 0.4, lo: 0.35, hi: 0.65 };
 const L = { nose: 0, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16, lHip: 23, rHip: 24, lKn: 25, rKn: 26, lAn: 27, rAn: 28 };
 
 const ok = (p, min = VIS.v) => !!p && (p[2] ?? p.visibility ?? 1) >= min;
@@ -152,18 +152,23 @@ function setCycles(v, lag, n) {
   // Only the stretch that repeats is the set: around each moment, does the signal match itself one
   // rep later? Walking up, sitting down and getting off the machine don't.
   const half = Math.max(Math.round(1.5 * lag), Math.round(1.5 * HZ));
-  const local = (i) => {   // correlation of the signal with itself one rep later, in a window around i
+  const corrAt = (i, L) => {   // correlation of the signal with itself L samples later, in a window around i
     const xs = [], ys = [];
-    for (let k = Math.max(0, i - half); k + lag < Math.min(n, i + half); k++) {
-      if (v[k] != null && v[k + lag] != null) { xs.push(v[k]); ys.push(v[k + lag]); }
+    for (let k = Math.max(0, i - half); k + L < Math.min(n, i + half); k++) {
+      if (v[k] != null && v[k + L] != null) { xs.push(v[k]); ys.push(v[k + L]); }
     }
-    if (xs.length < lag) return 0;
+    if (xs.length < L) return 0;
     const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
     let num = 0, da = 0, db = 0;
     for (let k = 0; k < xs.length; k++) { num += (xs[k] - mx) * (ys[k] - my); da += (xs[k] - mx) ** 2; db += (ys[k] - my) ** 2; }
     return da && db ? num / Math.sqrt(da * db) : 0;
   };
-  const act = v.map((x, i) => x != null && local(i) >= TUNE.active);
+  // People slow down as they tire: allow the rep length to drift from the set's typical one.
+  const lags = [];
+  for (let L = Math.max(2, Math.round(lag * 0.75)); L <= Math.round(lag * 1.5); L += Math.max(1, Math.round(lag / 12))) lags.push(L);
+  // Part of the set: repeats at the set's own tempo, or very clearly at a drifted one.
+  const inSet = (i) => corrAt(i, lag) >= TUNE.active || Math.max(...lags.map((L) => corrAt(i, L))) >= TUNE.drift;
+  const act = v.map((x, i) => x != null && inSet(i));
   for (let i = 0, last = -1e9; i < n; i++) {   // rep-sized holes (a slow rep, a pause) still belong to the set
     if (act[i]) { if (i - last > 1 && i - last <= lag * 1.5) for (let k = last + 1; k < i; k++) act[k] = true; last = i; }
   }
