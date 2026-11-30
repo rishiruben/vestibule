@@ -108,6 +108,19 @@ def test_review_names_the_exercise_and_coaches_from_the_numbers_only(tmp_path, m
     assert s2["coach"] == "5 squats, no form problems detected." and s2["coach_model"] is None
 
 
+def test_a_set_from_the_general_counter_is_saved(tmp_path):
+    """Reps counted from how the body repeats have no joint-angle depth and a fractional size."""
+    m, b, fs, ws = home(tmp_path)
+    s = {"exercise": "other", "label": "Exercise", "counter": "any", "signal": "rAnkleY", "count": 2, "form": 50,
+         "seconds": 6.1, "pose_coverage": 1, "version": "2.0.0",
+         "issues": [{"id": "short", "say": "Shorter than your best reps: use the full range", "reps": [2]}],
+         "reps": [{"n": 1, "t": 2100, "bottom_t": 1500, "depth": None, "rom": 0.79, "flags": []},
+                  {"n": 2, "t": 4300, "bottom_t": 3600, "depth": None, "rom": 0.41,
+                   "flags": [{"id": "short", "say": "Shorter than your best reps: use the full range", "joints": [], "value": None}]}]}
+    saved = ws.get(ws.save({"summary": s}, camera_id="gym", now=NOW))
+    assert saved["reps"] == 2 and saved["summary"]["reps"][0]["depth"] is None and saved["summary"]["reps"][1]["rom"] == 0.41
+
+
 def test_an_unlisted_exercise_is_named_by_the_vision_model(tmp_path, monkeypatch):
     m, b, fs, ws = home(tmp_path)
     p = payload(shallow=())

@@ -129,7 +129,8 @@ class WorkoutStore:
                  "issues": [{"id": str(i.get("id"))[:20], "say": str(i.get("say"))[:120],
                              "reps": [int(n) for n in (i.get("reps") or [])][:MAX_REPS]} for i in (s.get("issues") or [])][:10],
                  "reps": [{"n": int(r.get("n")), "t": int(r.get("t", 0)), "bottom_t": int(r.get("bottom_t", 0)),
-                           "depth": int(r.get("depth", 0)), "rom": int(r.get("rom", 0)),
+                           "depth": None if r.get("depth") is None else int(r["depth"]),   # none from the general counter
+                           "rom": round(float(r.get("rom") or 0), 2),
                            "flags": [{"id": str(f.get("id"))[:20], "say": str(f.get("say"))[:120],
                                       "joints": [int(j) for j in (f.get("joints") or [])][:6],
                                       "value": f.get("value") if isinstance(f.get("value"), (int, float)) else None}
