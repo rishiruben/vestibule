@@ -237,9 +237,9 @@ function onFrame() {
       snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
     }
     $("ex").textContent = session.label || "Detecting…";
-    if (lm && !session.exercise && t - (recent.at(-1)?.t ?? -1e9) >= 200) {   // the last few seconds, small, five a second
+    if (lm && !session.exercise && t - (recent.at(-1)?.t ?? -1e9) >= 200) {   // the last six seconds, small, five a second
       const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-      const c = recent.length >= 16 ? recent.shift().c : document.createElement("canvas");
+      const c = recent.length >= 30 ? recent.shift().c : document.createElement("canvas");
       c.width = Math.round(video.videoWidth * s); c.height = Math.round(video.videoHeight * s);
       c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
       recent.push({ t, c, lm: lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 })) });
@@ -248,7 +248,9 @@ function onFrame() {
       // Any exercise: the picture of a rep is both of its ends side by side, so the vision model sees the
       // movement (which end is "rest" can't always be told from the pose alone).
       const near = (when) => recent.reduce((a, b) => (Math.abs(b.t - when) < Math.abs(a.t - when) ? b : a));
-      const far = near(out.rep.bottomT), rest = near(out.rep.t);
+      const far = near(out.rep.bottomT);
+      const apart = (p, q) => [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].reduce((s2, k) => s2 + Math.abs(p[k].x - q[k].x) + Math.abs(p[k].y - q[k].y), 0);
+      const rest = recent.reduce((a, b) => (apart(b.lm, far.lm) > apart(a.lm, far.lm) ? b : a));   // the most different pose: the other end
       snap.width = far.c.width + rest.c.width; snap.height = Math.max(far.c.height, rest.c.height);
       const g = snap.getContext("2d"); g.drawImage(far.c, 0, 0); g.drawImage(rest.c, far.c.width, 0);
       snap._lm = far.lm;
