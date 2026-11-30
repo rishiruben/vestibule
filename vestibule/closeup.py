@@ -36,7 +36,7 @@ GATE_AREA = 0.25       # % of the picture that must change for a frame to count 
 MIN_SPOT = 3           # smallest lasting change worth a close-up, in comparison pixels
 MAX_SPOT = 0.15        # a "spot" bigger than this share of the picture is a person or the lighting
 DWELL = 2              # frames in a row someone must stay at a spot for it to count as a stay
-MAX_LOOKS = 3          # spots looked at per frame, at most (a few short model calls each)
+MAX_LOOKS = 1          # spots looked at per frame (a few short model calls each); more wait for later frames, so describing frames never stalls
 HISTORY = 12           # recent frames kept in memory, for picking the middle of a stay
 
 Box = Tuple[int, int, int, int]
