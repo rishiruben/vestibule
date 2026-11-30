@@ -375,7 +375,8 @@ purpose (leaving takes 3 empty frames in a row), so 3 of 5 is the most the live 
 
 **Limits:**
 - The wallet is about 40 × 25 px in the original video. Both models call it a computer mouse
-  ("is there a wallet?": no). Fixing the label once in the app relabels it from then on.
+  ("is there a wallet?": no). Names now need a yes/no confidence of 0.8 on two crops, so instead of
+  a wrong name the app asks the resident (see below).
 - The laptop and the milk weren't caught. The laptop's spot wasn't reached in the close-up budget
   for that frame, and the milk moved while someone was still in the room at the end of the video.
 - With one 2B model doing both jobs, close-ups take time from describing frames, which can cost a
@@ -383,6 +384,27 @@ purpose (leaving takes 3 empty frames in a row), so 3 of 5 is the most the live 
   model loaded at a time, so a separate close-up model means swapping.
 - An earlier version of the list prompt gave "black wallet" as an example, and the model then
   found black wallets. The prompts now give no example names.
+
+### The same kitchen video, live — 2026-11-30
+
+**Setup:** the video's frames posted to a demo home at 1 frame a second in real time (as a camera
+would), on the live settings, 2B model only, while recording the app. Same answer key.
+
+Before these fixes, a run described 13–19 of 118 frames at 6–8 s each, caught 3–5 of the 5 people
+moments, and once wrote down something false ("cushion no longer seen": the person was standing in
+front of it). The fixes:
+- **Describing the room comes first.** Close-up checks wait between descriptions (at most 2 s), so a
+  run describes 25–27 frames at 4.2–4.7 s.
+- **Close-ups start only once the room is empty,** and nothing counts as gone while someone is in the
+  room. A look started in an empty room still finishes between descriptions if they come back.
+- **Edge spots and 3 × 3-pixel specks are skipped**, and the sharpest change is looked at first. A
+  "person" the model also sees in the empty-room picture (a stool) is checked with a yes/no question.
+- **Room-wide item guesses stay off the timeline and the room card;** only close-up findings show.
+- Lemonade on this Mac was loading the model with a 128k context (11 GB); 16k is plenty and frees about 10 GB.
+
+| Runs (final code) | People moments | Bowl taken away | Wallet | Laptop, drawer, milk | Wrong facts |
+|---|---|---|---|---|---|
+| 8 | 5 of 5 in 3 runs, 3 of 5 in 5 (the 6 s absence missed) | caught in 8 of 8 | asked in 8 of 8 (best guess remote control or mouse, shown at 0.34–0.68) | missed | 0 |
 
 ### A home gym: counting any exercise
 
@@ -417,6 +439,13 @@ two runs), the leg extension (1 in two runs, where the ankle's confidence drops 
 of every rep), the cable pull-down (2 in one run) and the slow push-ups with long holds (7 and 4).
 The set check accepts a rep length drifting from 0.75× to 1.5× the set's typical one when the signal
 repeats very clearly, because people slow down as they tire.
+
+**Naming:** each name the model suggests gets a yes/no confidence, averaged over three wordings. Held
+poses are dropped once reps were counted, wordings of one exercise are merged under the plainest
+("Goblet squat" and "Squatting down" → "Squat"), and the winner must lead the next name by 0.10 or
+the app asks. On the stock clips: "Squat" named; push-ups (push-up 0.96, burpee 0.88) and the leg
+extension (seated leg curl 0.98, leg extension 0.94) asked. Before this rule, the same pictures were
+named "Plank" and "Seated leg curl".
 
 **Stock footage note:** many stock workout clips are slow motion. A rep slower than 7 s isn't counted,
 so those clips need to be sped back up to real time first.
