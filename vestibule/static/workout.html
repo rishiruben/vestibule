@@ -169,7 +169,7 @@ function newSession() {
   session = new Session({ exercise: $("exercise").value });
   kept = []; keptGood = false; lastRepT = 0; recent = [];
   $("count").textContent = "0"; cue(""); hinting = false;
-  $("ex").textContent = session.label || "Detecting…";
+  $("ex").textContent = session.label || "Counting…";
 }
 const setWord = (s, n) => (s.label === "Exercise" ? "rep" : s.label.toLowerCase()) + (n === 1 ? "" : "s");
 
@@ -236,7 +236,8 @@ function onFrame() {
       snap.getContext("2d").drawImage(video, 0, 0, snap.width, snap.height);
       snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
     }
-    $("ex").textContent = session.label || "Detecting…";
+    $("ex").textContent = session.label || "Counting…";
+    if (!session.explicit) $("count").textContent = String(session.reps.length);   // follows the latest recount, down as well as up
     if (lm && !session.exercise && t - (recent.at(-1)?.t ?? -1e9) >= 200) {   // the last six seconds, small, five a second
       const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
       const c = recent.length >= 30 ? recent.shift().c : document.createElement("canvas");

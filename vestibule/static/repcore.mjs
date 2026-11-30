@@ -304,8 +304,10 @@ export class Session {
   get exercise() { return this.usesKnown ? this.chosen : null; }
   get usesKnown() {
     if (this.explicit) return true;
-    if (!this.chosen) return false;
-    return this.counters[this.chosen].reps.length === this.any.count;   // both counters agree
+    // During a set the count shown is always the general counter's, so it never flips between two
+    // counters. At the end, a recognised exercise whose own count agrees adds its detailed form checks.
+    if (!this.chosen || !this.finished) return false;
+    return this.counters[this.chosen].reps.length === this.any.count;
   }
   get label() { return this.usesKnown ? EXERCISES[this.chosen].label : this.any.count ? "Exercise" : null; }
   get reps() {
@@ -356,6 +358,7 @@ export class Session {
 
   summary() {
     if (!this.explicit) this.any.flush();
+    this.finished = true;
     const reps = this.reps, clean = reps.filter((r) => !r.flags.length).length, known = this.usesKnown;
     const issues = {};
     for (const r of reps) for (const fl of r.flags) (issues[fl.id] ||= { id: fl.id, say: fl.say, reps: [] }).reps.push(r.n);
