@@ -245,9 +245,9 @@ def action_change(ans: Optional[dict]) -> Optional[Change]:
         return None
     name = _item(ans.get("item")) or "something"
     if _TAKE.search(action) or "out" in action.lower():
-        return Change("object_gone", name, "taken out (close-up)", before=place)
+        return Change("object_gone", name, before=place)
     if _PUT.search(action):
-        return Change("object_appeared", name, "put away (close-up)", after=place)
+        return Change("object_appeared", name, f"{place} (put away)", after=place)
     return None
 
 
@@ -388,8 +388,8 @@ class Closeups:
                     w = await self.ask([context(jpeg if real_added else c.ref_jpeg, box, cur.size)],
                                        WHERE_PROMPT.format(item=named))
                     where = _where((w or {}).get("furniture")) if isinstance(w, dict) else ""
-                    out += [Change("object_appeared", n, "close-up", after=where or None) for n in real_added]
-                    out += [Change("object_gone", n, "close-up", before=where or None) for n in real_removed]
+                    out += [Change("object_appeared", n, where, after=where or None) for n in real_added]
+                    out += [Change("object_gone", n, before=where or None) for n in real_removed]
                 self._absorb(c, jpeg, cur, box)
             if not left:
                 self._set_ref(c, jpeg, cur)   # everything accounted for: this is how the room looks now
@@ -423,7 +423,7 @@ def _moves(changes: List[Change]) -> List[Change]:
     for c in changes:
         g = gone.get(_head(c.subject)) if c.kind == "object_appeared" else None
         if g is not None and g.before != c.after:
-            out.append(Change("object_moved", c.subject, "close-up", before=g.before, after=c.after))
+            out.append(Change("object_moved", c.subject, before=g.before, after=c.after))
             gone.pop(_head(c.subject))
         elif c.kind != "object_gone":
             out.append(c)
