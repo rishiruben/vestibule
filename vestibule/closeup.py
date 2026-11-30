@@ -34,6 +34,7 @@ SMALL_W = 320          # width of the low-resolution comparison picture (a walle
 CHANGE_PX = 20         # grey-level difference (0-255) at which a pixel counts as changed
 GATE_AREA = 0.1        # % of the picture that must change (in patches, not speckle) for a frame to count as new
 MIN_SPOT = 3           # smallest lasting change worth a close-up, in comparison pixels
+MIN_BOX = 9            # smallest spot worth a look (3 x 3 comparison pixels); a wallet is ~6 x 5
 MAX_SPOT = 0.15        # a "spot" bigger than this share of the picture is a person or the lighting
 DWELL = 2              # frames in a row someone must stay at a spot for it to count as a stay
 MAX_LOOKS = 1          # spots looked at per frame (a few short model calls each); more wait for later frames, so describing frames never stalls
@@ -393,13 +394,21 @@ class Closeups:
                                         changed(prev2, prev).point(lambda v: 0 if v else 255))
             moving = ImageChops.lighter(changed(prev2, cur), changed(prev, cur)).filter(ImageFilter.MaxFilter(9))
             cand = ImageChops.multiply(ImageChops.multiply(diff, still), moving.point(lambda v: 0 if v else 255))
-        boxes = [bx for bx in spots(cand) if (bx[2] - bx[0]) * (bx[3] - bx[1]) <= MAX_SPOT * total
-                 and not self._waiting(c, bx, cur)]
+        # A spot set aside because someone was in its close-up gets looked at again once the room is empty.
+        # Spots touching the edge of the picture are things right by the camera (a shelf catching the light),
+        # not items left in the room.
+        W_, H_ = cur.size
+        boxes = [bx for bx in spots(cand) if MIN_BOX <= (bx[2] - bx[0]) * (bx[3] - bx[1]) <= MAX_SPOT * total
+                 and bx[0] > 1 and bx[1] > 1 and bx[2] < W_ - 1 and bx[3] < H_ - 1
+                 and (scene.people.count == 0 or not self._waiting(c, bx, cur))]
         if TRACE is not None:
             TRACE.append({"ts": ts.isoformat(), "people": scene.people.count, "all": len(spots(cand)), "boxes": boxes,
                           "diff_area": round(area(diff), 2)})
-        # Biggest change first: a laptop matters more than a flicker of light.
-        strength = lambda bx: sum(ImageChops.difference(c.ref_small.crop(bx), cur.crop(bx)).getdata())
+        _trace(f"observe {camera_id} {ts:%H:%M:%S} people={scene.people.count} diff={area(diff):.2f}% spots={len(boxes)} {boxes[:4]}")
+        # Sharpest change first: an item put down is a small, high-contrast change; light shifting is big and soft.
+        def strength(bx):
+            d = list(ImageChops.difference(c.ref_small.crop(bx), cur.crop(bx)).getdata())
+            return sum(d) / max(1, len(d))
         left = 0
         for box in sorted(boxes, key=strength, reverse=True):
             if looks >= self.max_looks:
@@ -407,7 +416,7 @@ class Closeups:
                 continue
             looks += 1
             c.looks += 1
-            status, changes = await self._look(c, camera_id, box, jpeg, cur, ts)
+            status, changes = await self._look(c, camera_id, box, jpeg, cur, ts, occupied=scene.people.count > 0)
             if status == "person":
                 c.waiting.append((box, cur.crop(box)))
                 left += 1
@@ -421,11 +430,16 @@ class Closeups:
             out += changes
             self._absorb(c, jpeg, cur, box)
         if scene.people.count == 0 and not left:
+            _trace(f"new reference {camera_id} {ts:%H:%M:%S}")
             self._set_ref(c, jpeg, cur)   # everything accounted for: this is how the room looks now
         return _moves(out)
 
-    async def _look(self, c: _Cam, camera_id: str, box: Box, jpeg: bytes, cur: Image.Image, ts: datetime):
-        """One changed spot: ("done" | "retry" | "person", changes)."""
+    async def _look(self, c: _Cam, camera_id: str, box: Box, jpeg: bytes, cur: Image.Image, ts: datetime,
+                    occupied: bool = False):
+        """One changed spot: ("done" | "retry" | "person", changes).
+
+        While someone is in the room, something missing may only be hidden behind them, so removals are
+        judged only once the room is empty."""
         size = cur.size
         b_med, a_med = crop(c.ref_jpeg, box, size, pad=0.3), crop(jpeg, box, size, pad=0.3)
         a_tight = crop(jpeg, box, size, pad=0.1, min_side=0.06)
@@ -434,19 +448,29 @@ class Closeups:
         if before is None or after is None:
             return "retry", []
         person, added, removed = list_diff(before, after)
+        _trace(f"look {camera_id} {box} before={before} after={after} added={added} removed={removed} person={person}")
+        prob = self.prob or (lambda imgs, q: _no_prob())
+        if person and list_diff([], before)[0] and self.prob is not None:
+            # "Person" in the picture of the empty room too: a small model sees one in a stool or a coat.
+            # Asked directly, is someone really there?
+            pp = await prob([a_med], "Is there a person in this picture?")
+            person = pp is None or pp >= 0.5
+            _trace(f"  person in both lists; P(person now)={pp}")
         if person:
             return "person", []
-        prob = self.prob or (lambda imgs, q: _no_prob())
         out: List[Change] = []
         question = None
-        for name in removed[:1]:
+        for name in ([] if occupied else removed[:1]):
             pb, pa = await prob([b_med], PRESENT_Q.format(item=name)), await prob([a_med], PRESENT_Q.format(item=name))
             if pb is not None and pa is not None and pb >= GONE_BEFORE and pa <= GONE_AFTER:
                 out.append(Change("object_gone", name))
-        if added:
-            names = item_list(await self.ask([a_tight], NAME_PROMPT)) or []
+        # Name what's at the centre of the changed spot even if the list didn't mention anything new: the
+        # pixels already say something is different here, and a small model's list often leaves out a
+        # small dark thing. A name counts only if it wasn't there before.
+        names = item_list(await self.ask([a_tight], NAME_PROMPT)) or []
+        if added or names:
             cands, seen = [], set()
-            for n in [added[0]] + names:
+            for n in added[:1] + names:
                 if _item(n) and _head(n) not in seen:
                     seen.add(_head(n)); cands.append(n)
             scored = []
@@ -460,11 +484,15 @@ class Closeups:
                 pre = await prob([b_med], PRESENT_Q.format(item=top))
                 conf = min(p_top, p_med if p_med is not None else p_top)
                 second = scored[1][1] if len(scored) > 1 else 0.0
+                _trace(f"  scored={scored} top={top} conf={conf:.2f} before={pre}")
                 if conf >= SURE and conf - second >= MARGIN and (pre is None or pre <= 0.4):
                     out.append(Change("object_appeared", top))
-                elif max(p for _, p in scored) >= ASK_MIN and (pre is None or pre <= 0.6):
+                elif max(p for _, p in scored) >= ASK_MIN and (pre is None or pre <= 0.6) and after:
+                    # Ask only when the wider view shows something there at all: a speck the model can't
+                    # see from a step back isn't worth the resident's time.
                     from .questions import Question
-                    question = Question(camera_id, ts, "object", [(top, conf)] + scored[1:], image=a_med)
+                    shown = sorted([(top, conf)] + scored[1:], key=lambda x: -x[1])
+                    question = Question(camera_id, ts, "object", shown, image=a_med)
         if out or question:
             named = next((ch.subject for ch in out), None) or (question.candidates[0][0] if question else "object")
             src = c.ref_jpeg if out and out[0].kind == "object_gone" else jpeg
@@ -513,6 +541,13 @@ async def _no_prob():
     return None
 
 
+def _trace(msg: str) -> None:
+    """Close-up decisions on stderr, when VESTIBULE_TRACE_CLOSEUPS=1 (for tuning; off by default)."""
+    import os, sys
+    if os.environ.get("VESTIBULE_TRACE_CLOSEUPS") == "1":
+        print("closeup:", msg, file=sys.stderr, flush=True)
+
+
 def _moves(changes: List[Change]) -> List[Change]:
     """An item gone from one spot and appeared at another in the same look is one move."""
     gone = {_head(c.subject): c for c in changes if c.kind == "object_gone"}
@@ -530,10 +565,11 @@ def _moves(changes: List[Change]) -> List[Change]:
 def local_asker(config=None) -> Asker:
     """Close-up questions for the home's own vision model (refuses any non-local address)."""
     from .privacy import Provenance
-    from .vlm import VLMConfig, ask_images
+    from .vlm import TURNS, VLMConfig, ask_images
     cfg = config or VLMConfig.from_env()
 
     async def ask(images: List[bytes], prompt: str) -> Optional[dict]:
+        await TURNS.background()
         return await ask_images(images, prompt, provenance=Provenance.HOME, config=cfg)
     return ask
 
@@ -541,9 +577,10 @@ def local_asker(config=None) -> Asker:
 def local_prober(config=None) -> Prober:
     """Yes/no confidence from the home's own vision model."""
     from .privacy import Provenance
-    from .vlm import VLMConfig, yes_prob
+    from .vlm import TURNS, VLMConfig, yes_prob
     cfg = config or VLMConfig.from_env()
 
     async def prob(images: List[bytes], question: str) -> Optional[float]:
+        await TURNS.background()
         return await yes_prob(images, question, provenance=Provenance.HOME, config=cfg)
     return prob

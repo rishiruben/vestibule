@@ -92,3 +92,14 @@ def test_unknown_camera_and_home_frames_stay_local(pipe):
     pipe.vlm = VLMConfig(base_url="https://cloud.example.com/v1")
     with pytest.raises(PrivacyError):
         asyncio.run(pipe.process_frame("kitchen", b"\xff\xd8", T0))
+
+
+def test_a_late_description_never_lands_before_what_was_already_found(pipe):
+    # The empty room confirms at 12:01:00 from quiet frames; the description of the frame taken at 12:00:56
+    # (someone walking in) comes back afterwards. The arrival is filed after the departure, not before it.
+    feed(pipe, "kitchen", S(1), 3, T0)
+    feed(pipe, "kitchen", S(0), 2, T0 + timedelta(seconds=55), step=5)
+    feed(pipe, "kitchen", S(1), 3, T0 + timedelta(seconds=56), step=1)
+    ev = pipe.memory.events()
+    by_time = sorted(ev, key=lambda e: (e["ts"], e["id"]))
+    assert [e["kind"] for e in by_time] == ["arrived", "left", "arrived"]

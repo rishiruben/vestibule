@@ -81,6 +81,33 @@ class SceneResult:
     escalation_reason: str = ""
 
 
+class _Turns:
+    """The home's model answers one request at a time. Describing the room is what keeps arrivals and
+    departures on time, so it goes first: a background close-up check waits while a description is
+    pending, up to `max_wait` seconds, so a look started in an empty room still finishes (one short
+    check between descriptions) when someone walks back in."""
+
+    def __init__(self):
+        self.foreground = 0
+
+    def __enter__(self):
+        self.foreground += 1
+        return self
+
+    def __exit__(self, *exc):
+        self.foreground -= 1
+
+    async def background(self, poll: float = 0.05, max_wait: float = 2.0) -> None:
+        import asyncio
+        waited = 0.0
+        while self.foreground > 0 and waited < max_wait:
+            await asyncio.sleep(poll)
+            waited += poll
+
+
+TURNS = _Turns()
+
+
 def prepare_image(data: bytes, max_side: int = 768) -> bytes:
     """Re-encode as a downscaled JPEG. Drops EXIF (GPS, device) and fixes orientation."""
     with Image.open(io.BytesIO(data)) as im:

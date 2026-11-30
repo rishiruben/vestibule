@@ -122,6 +122,14 @@ def test_when_no_name_is_sure_it_asks_instead_of_guessing():
     assert [n for n, _ in q.candidates] == ["mouse", "remote control", "wallet"]
 
 
+def test_a_speck_the_wider_view_shows_nothing_at_is_not_worth_asking_about():
+    model = FakeModel(lists=[[], []], names=["small pebble", "coin"], present={"small pebble": [0.52, 0.27], "coin": [0.51]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", room(), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30))) == []
+    assert not cl.questions
+
+
 def test_a_difference_between_two_descriptions_must_hold_up_to_a_confidence_check():
     # The lists differ by chance; asked directly, the model is unsure the "sunglasses" are there at all.
     model = FakeModel(lists=[["tablet"], ["sunglasses"]], names=[], present={"sunglasses": [0.1], "tablet": [0.9, 0.85]})
@@ -132,11 +140,33 @@ def test_a_difference_between_two_descriptions_must_hold_up_to_a_confidence_chec
 
 
 def test_a_person_in_the_close_up_means_try_again_later():
-    model = FakeModel(lists=[[], ["person", "wallet"]])
+    model = FakeModel(lists=[[], ["person", "wallet"], [], ["wallet"]], names=["wallet"], present={"wallet": [0.9, 0.9, 0.1]})
     cl = Closeups(model, prob=model.prob)
     asyncio.run(cl.observe("k", room(), EMPTY, T0))
     assert asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30))) == []
-    assert cl.cams["k"].waiting                                                 # remembered, so it isn't re-asked
+    assert cl.cams["k"].waiting                                                 # set aside while someone's in it...
+    out = asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=60)))
+    assert [(c.kind, c.subject) for c in out] == [("object_appeared", "wallet")]   # ...and looked at again
+
+
+def test_nothing_counts_as_gone_while_someone_could_be_standing_in_front_of_it():
+    # A lasting change away from where the person is moving; the close-up no longer shows the cushion,
+    # but it may only be hidden behind them. Removals wait for an empty room.
+    model = FakeModel(lists=[["cushion"], []] * 4, names=[], present={"cushion": [0.95, 0.1] * 4})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", room(), EMPTY, T0))
+    outs = [asyncio.run(cl.observe("k", room(wallet=True, person_at=100), SOMEONE, T0 + timedelta(seconds=10 * i)))
+            for i in range(1, 5)]
+    assert not [c for o in outs for c in o if c.kind == "object_gone"]
+
+
+def test_a_person_the_model_also_saw_in_the_empty_room_is_checked_before_giving_up():
+    model = FakeModel(lists=[["person", "notepad"], ["person", "notepad", "wallet"]], names=["wallet"],
+                      present={"person": [0.1], "wallet": [0.9, 0.9, 0.1]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", room(), EMPTY, T0))
+    out = asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30)))
+    assert [(c.kind, c.subject) for c in out] == [("object_appeared", "wallet")]
 
 
 def test_stops_at_drawers_need_a_capable_model_and_a_sure_answer():
@@ -192,3 +222,44 @@ def test_close_ups_never_go_to_a_remote_model():
     cfg = VLMConfig(base_url="https://api.example.com/v1", model="x")
     with pytest.raises(PrivacyError):
         asyncio.run(ask_images([room()], LIST_PROMPT, provenance=Provenance.HOME, config=cfg))
+
+
+def test_close_up_checks_wait_while_the_room_is_being_described():
+    from vestibule.vlm import TURNS
+    order = []
+
+    async def describe():
+        with TURNS:
+            order.append("describe starts")
+            await asyncio.sleep(0.2)
+            order.append("describe done")
+
+    async def closeup_check():
+        await asyncio.sleep(0.01)
+        await TURNS.background(poll=0.01)
+        order.append("close-up check")
+
+    async def both():
+        await asyncio.gather(describe(), closeup_check())
+    asyncio.run(both())
+    assert order == ["describe starts", "describe done", "close-up check"] and TURNS.foreground == 0
+
+
+def test_close_ups_start_only_once_the_room_is_empty():
+    from vestibule.ingest import Pipeline
+    from vestibule.memory import Memory
+    m = Memory()
+    m.add_camera("k", "Kitchen", "kitchen")
+    model = FakeModel()
+    cl = Closeups(model, prob=model.prob)
+    pipe = Pipeline(m, closeups=cl)
+
+    async def tick(scene):
+        pipe.closeup_tick("k", room(), scene, T0)
+        started = pipe._cl_tasks.get("k")
+        await pipe.drain_closeups()
+        return started is not None
+
+    assert asyncio.run(tick(SOMEONE)) is False          # someone here: only keep the picture up to date
+    assert cl.cams["k"].history
+    assert asyncio.run(tick(EMPTY)) is True

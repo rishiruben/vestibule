@@ -9,7 +9,7 @@ from .changes import Change, Tracker, facts
 from .memory import Memory
 from .privacy import PrivacyError, Provenance
 from .scene import Scene, Thing
-from .vlm import SCENE_PROMPT, SceneResult, VLMConfig, describe, describe_tiered, prepare_image
+from .vlm import SCENE_PROMPT, TURNS, SceneResult, VLMConfig, describe, describe_tiered, prepare_image
 
 
 @dataclass
@@ -53,6 +53,7 @@ class Pipeline:
         self.frames = frames          # encrypted key frames for the resident (frames.py)
         self.watchers = watchers      # local event-driven watchers + alerts (watchers.py)
         self._image: Dict[str, bytes] = {}  # last frame the model described per camera (for unchanged views)
+        self._last_ts: Dict[str, datetime] = {}   # a camera's timeline only moves forward
         self.vlm = vlm or VLMConfig.from_env()
         self.confirm_in, self.confirm_out = confirm_in, confirm_out
         self.trackers: Dict[str, Tracker] = {}
@@ -74,6 +75,12 @@ class Pipeline:
         if self.memory.camera(camera_id) is None:
             return FrameOutcome(camera_id, ok=False, error=f"unknown camera {camera_id}")
         ts = ts or datetime.now(timezone.utc)
+        # A described frame comes back seconds after it was taken; a quiet frame processed meanwhile may
+        # already have moved this camera's story on. Keep events in the order they were found.
+        last = self._last_ts.get(camera_id)
+        if last is not None and ts < last:
+            ts = last
+        self._last_ts[camera_id] = ts
         if self.household is not None:
             scene = self.household.apply(camera_id, scene)
         tags: list = []
@@ -202,7 +209,9 @@ class Pipeline:
         except PrivacyError:
             raise
         except Exception:  # noqa: BLE001  (a failed close-up never loses anything else)
-            pass
+            import os, sys, traceback
+            if os.environ.get("VESTIBULE_TRACE_CLOSEUPS") == "1":
+                print("closeup: failed\n" + traceback.format_exc(), file=sys.stderr, flush=True)
 
     def closeup_tick(self, camera_id: str, image: bytes, scene: Scene, ts: datetime) -> None:
         """Every frame, described or not: close-ups carry on in the background (one spot at a time), so a
@@ -210,7 +219,11 @@ class Pipeline:
         if self.closeups is None:
             return
         busy = self._cl_tasks.get(camera_id)
-        if busy is None or busy.done():
+        # Small items are looked for once the room is empty: nothing is hidden behind anyone, and while
+        # someone is here the model's time goes to keeping up with them. (Stops at drawers need the
+        # capable model and are judged after the person moves on, so those can run any time.)
+        wait = scene.people.count > 0 and getattr(self.closeups, "strong_prob", None) is None
+        if not wait and (busy is None or busy.done()):
             import asyncio
             try:
                 self._cl_tasks[camera_id] = asyncio.get_running_loop().create_task(
@@ -272,6 +285,10 @@ class Pipeline:
             rid = self.boundaries.recording_blocked(camera_id, ts or datetime.now(timezone.utc))
             if rid:  # camera/room/hours never-record rule: the frame never reaches the model
                 return FrameOutcome(camera_id, ok=True, blocked_by=rid)
+        with TURNS:        # close-ups running in the background wait while the room is being described
+            return await self._describe_frame(camera_id, image, ts)
+
+    async def _describe_frame(self, camera_id: str, image: bytes, ts: Optional[datetime]) -> FrameOutcome:
         prompt = SCENE_PROMPT + (self.household.prompt_context(camera_id) if self.household is not None else "")
         if self.vlm.escalation_model:
             watch = self.household.profile().get("watch", []) if self.household is not None else ()
