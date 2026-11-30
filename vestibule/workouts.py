@@ -55,6 +55,8 @@ EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't k
 SEEN_PROMPT = ("Look at the person in this picture. What exercise are they doing? Reply with only the exercise's usual "
                "name, in at most five words.")
 NAME_SURE = 0.85
+NAME_MARGIN = 0.10     # the winner must be clearly ahead of the next different name, or the resident is asked
+_HELD = re.compile(r"\b(plank|hold|holding|stretch|stretching|wall sit|isometric|static)\b", re.I)
 NAME_QUESTIONS = ("Is the person doing {}?", "Is the exercise in this picture {}?", "Would a trainer call this exercise {}?")
 ALT_PROMPT = ("This picture shows two moments of one rep of an exercise, side by side. List 4 exercises it could be, "
               'most likely first. Reply only with JSON: {"items": [str]}')
@@ -256,7 +258,7 @@ class WorkoutStore:
             # No list of exercises: the model's own name and its alternatives, each scored with a yes/no
             # confidence on the picture. A sure winner names the set; otherwise the resident is asked.
             scored, seen_model = await self._name_by_confidence(img, cfg)
-            if scored and scored[0][1] >= NAME_SURE and (len(scored) < 2 or scored[0][1] - scored[1][1] >= 0.01):
+            if scored and scored[0][1] >= NAME_SURE and (len(scored) < 2 or scored[0][1] - scored[1][1] >= NAME_MARGIN):
                 seen = scored[0][0]
                 summary["label"] = seen
             elif scored and self.questions is not None:
@@ -287,7 +289,7 @@ class WorkoutStore:
             ps = [p for p in ps if p is not None]
             scored.append((n, round(sum(ps) / len(ps), 2) if ps else 0.0))
         scored.sort(key=lambda x: -x[1])
-        return scored, model
+        return _distinct_names(scored), model
 
     def rename(self, set_id: int, name: str) -> None:
         """The resident named the exercise."""
@@ -360,3 +362,35 @@ def plain_summary(summary: Dict[str, Any]) -> str:
         return s + ", no form problems detected."
     parts = [f"{i['say'].split(':')[0].lower()} on rep{'s' if len(i['reps']) > 1 else ''} {', '.join(map(str, i['reps']))}" for i in issues]
     return s + ". " + "; ".join(parts).capitalize() + "."
+
+
+def _stems(name: str) -> set:
+    out = set()
+    for w in re.findall(r"[a-z]+", name.lower()):
+        w = re.sub(r"ing$", "", w) if len(w) > 5 else w
+        w = w[:-1] if len(w) > 3 and w[-1] == w[-2] else w          # squatting -> squat
+        out.add(re.sub(r"e?s$", "", w) if len(w) > 3 else w)        # curls -> curl, ups -> up
+    return out
+
+
+def _distinct_names(scored: List[tuple]) -> List[tuple]:
+    """Exercise names scored best first, minus held poses (reps were counted, so it moved: a push-up is
+    not a plank). Wordings of one exercise are merged under the plainest of them with the best score:
+    "Goblet squat" and "Squatting down" are both a squat, and "Squat" is right whichever it was."""
+    out: List[list] = []
+    for n, p in scored:
+        if _HELD.search(n):
+            continue
+        m = re.match(r"^([a-z]+?)(\w)?\2?ing (up|down)$", n.strip().lower())
+        if m:                                              # "Squatting down" -> "Squat"
+            n = (m.group(1) + (m.group(2) or "")).capitalize()
+        st = _stems(n)
+        for e in out:
+            if st <= _stems(e[0]) or _stems(e[0]) <= st:
+                if len(st) < len(_stems(e[0])):
+                    e[0] = n
+                e[1] = max(e[1], p)
+                break
+        else:
+            out.append([n, p])
+    return sorted([(n, p) for n, p in out], key=lambda x: -x[1])

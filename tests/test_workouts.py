@@ -150,6 +150,29 @@ def test_an_unlisted_exercise_is_named_by_confidence_or_asked(tmp_path, monkeypa
     assert wk._name("") is None and wk._name("x " * 20) is None and wk._name("Squat exercise.") == "Squat"
 
 
+def test_exercise_names_drop_held_poses_and_other_wordings_and_need_a_clear_lead(tmp_path, monkeypatch):
+    # Scores the local model gave on real rep pictures: a push-up looked "more like" a plank, a leg
+    # extension and a leg curl were a coin flip, and "Goblet squat" and "Squatting down" are both just a squat.
+    d = wk._distinct_names
+    assert d([("Plank", 0.97), ("Push-up", 0.89), ("Burpee", 0.81)]) == [("Push-up", 0.89), ("Burpee", 0.81)]
+    assert d([("Squat", 0.99), ("Squatting down", 0.85), ("Push ups", 0.36)]) == [("Squat", 0.99), ("Push ups", 0.36)]
+    assert d([("Goblet squat", 0.96), ("Squatting down", 0.9), ("Push ups", 0.32)]) == [("Squat", 0.96), ("Push ups", 0.32)]
+    assert d([("Bicep curls", 0.9), ("Bicep curl", 0.88), ("Hammer curl", 0.7)]) == [("Bicep curls", 0.9), ("Hammer curl", 0.7)]
+    from vestibule.questions import QuestionStore
+    m, b, fs, _ = home(tmp_path)
+    qs = QuestionStore(m, fs)
+    ws = WorkoutStore(m, fs, boundaries=b, questions=qs)
+    p = payload(shallow=())
+    p["summary"] = {**p["summary"], "exercise": "other", "label": "Exercise", "count": 5}
+    sid = ws.save(p, camera_id="gym", now=NOW)
+
+    async def scored(self, img, cfg):
+        return [("Seated leg curl", 0.96), ("Leg extension", 0.94)], "fake-vlm"
+    monkeypatch.setattr(WorkoutStore, "_name_by_confidence", scored)
+    s = asyncio.run(ws.review(sid, llm=LLMConfig(model="")))
+    assert s["summary"]["label"] == "Exercise" and [c["name"] for c in qs.open()[0]["candidates"]] == ["Seated leg curl", "Leg extension"]
+
+
 def test_text_helpers():
     s = summary()
     assert plain_summary(s) == "5 squats. Go lower on reps 2, 4."

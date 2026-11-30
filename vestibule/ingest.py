@@ -110,7 +110,11 @@ class Pipeline:
             if kept is not None:
                 changes.append(kept[0])
                 change_tags.append(kept[1])
-        obs = self.memory.record(camera_id, ts, scene, changes, t.confirmed, tags, change_tags)
+        shown = t.confirmed
+        if self.closeups is not None:
+            # Nor are they what the app and agents are told is in view now: only close-up findings are.
+            shown = {f for f in t.confirmed if f[0] not in ("object", "food")}
+        obs = self.memory.record(camera_id, ts, scene, changes, shown, tags, change_tags)
         if image is not None:
             self._image[camera_id] = image
         saved = False

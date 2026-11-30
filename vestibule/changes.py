@@ -159,7 +159,7 @@ class Change:
             "pet_appeared": f"{self.subject} appeared" + (f", {self.detail}" if self.detail else ""),
             "pet_left": f"{self.subject} left",
             "pet_activity": f"{self.subject} went from {self.before or 'idle'} to {self.after or 'idle'}",
-            "object_appeared": f"{self.subject} appeared" + (f" on/at {self.detail}" if self.detail else ""),
+            "object_appeared": f"{self.subject} appeared" + (f" at {self.detail}" if self.detail else ""),
             "object_moved": f"{self.subject} moved from {self.before or 'somewhere'} to {self.after or 'somewhere'}",
             "object_gone": f"{self.subject} no longer seen" + (f" at {self.before}" if self.before else ""),
             "food_appeared": f"{self.subject} appeared",

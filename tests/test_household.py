@@ -114,7 +114,7 @@ def test_object_relabel_and_bad_requests():
     feed(pipe, [S(objects=[("phone", "coffee table")]), S(objects=[("phone", "coffee table")]), S(people=1), S(people=1)])
     ev = next(e for e in m.events() if e["subject"] == "phone")
     h.correct_event(ev["id"], "TV remote", pipeline=pipe)
-    assert [e["text"] for e in m.events() if e["kind"].startswith("object_")] == ["tv remote appeared on/at coffee table"]
+    assert [e["text"] for e in m.events() if e["kind"].startswith("object_")] == ["tv remote appeared at coffee table"]
     people = next(e for e in m.events() if e["kind"] == "arrived")
     with pytest.raises(ValueError):
         h.correct_event(people["id"], "dog")  # only pets and objects

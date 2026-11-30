@@ -263,3 +263,16 @@ def test_close_ups_start_only_once_the_room_is_empty():
     assert asyncio.run(tick(SOMEONE)) is False          # someone here: only keep the picture up to date
     assert cl.cams["k"].history
     assert asyncio.run(tick(EMPTY)) is True
+
+
+def test_with_close_ups_on_room_wide_item_guesses_are_not_shown_as_in_view():
+    from vestibule.ingest import Pipeline
+    from vestibule.memory import Memory
+    m = Memory()
+    m.add_camera("k", "Kitchen", "kitchen")
+    pipe = Pipeline(m, closeups=Closeups(FakeModel()))
+    box = normalize({"summary": "kitchen", "people": {"count": 0}, "objects": [{"name": "box", "location": "wooden shelf"}]})
+    for i in range(4):
+        pipe.process_scene("k", box, T0 + timedelta(seconds=10 * i))
+    (now,) = m.now()
+    assert not now.get("objects") and not [e for e in m.events() if e["kind"].startswith("object_")]

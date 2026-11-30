@@ -70,8 +70,8 @@ def test_answering_records_the_event_and_teaches_the_camera(tmp_path):
     assert c.get(f"/api/questions/{qid}/image").headers["content-type"] == "image/jpeg"
     assert c.get("/api/questions", headers={"host": "evil.example"}).status_code == 403      # this machine only
     r = c.post(f"/api/questions/{qid}/answer", json={"answer": "Wallet"}).json()
-    assert r["recorded"] == "wallet appeared on/at island"
-    assert [e["text"] for e in m.events()] == ["wallet appeared on/at island"]
+    assert r["recorded"] == "wallet appeared at island"
+    assert [e["text"] for e in m.events()] == ["wallet appeared at island"]
     assert m.db.execute("SELECT wrong, right FROM corrections WHERE camera_id='kitchen'").fetchone()[:] == ("computer mouse", "wallet")
     assert c.post(f"/api/questions/{qid}/answer", json={"answer": "wallet"}).status_code == 404   # answered already
     # "Nothing there": closed, nothing recorded
@@ -81,7 +81,7 @@ def test_answering_records_the_event_and_teaches_the_camera(tmp_path):
     # Something put away in a drawer, item unseen: the answer says what it was
     q3 = qs.ask(Question("kitchen", NOW, "put_away", [], place="top drawer of the dresser"))
     r = c.post(f"/api/questions/{q3}/answer", json={"answer": "keys"}).json()
-    assert r["recorded"] == "keys appeared on/at top drawer of the dresser (put away)"
+    assert r["recorded"] == "keys appeared at top drawer of the dresser (put away)"
 
 
 def test_agents_have_no_way_to_questions():
