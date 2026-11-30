@@ -89,7 +89,7 @@ def test_review_names_the_exercise_and_coaches_from_the_numbers_only(tmp_path, m
     sid = ws.save(payload(), camera_id="gym", now=NOW)
     seen = {}
 
-    async def vision(self, img, cfg):
+    async def vision(self, img, cfg, prompt=None):
         seen["img"] = img[:2]
         return "squat", "fake-vlm"
 
@@ -127,7 +127,7 @@ def test_an_unlisted_exercise_is_named_by_the_vision_model(tmp_path, monkeypatch
     p["summary"] = {**p["summary"], "exercise": "other", "label": "Exercise", "count": 5}
     sid = ws.save(p, camera_id="gym", now=NOW)
 
-    async def vision(self, img, cfg):
+    async def vision(self, img, cfg, prompt=None):
         return wk._name("The person is doing a seated leg extension."), "fake-vlm"
     monkeypatch.setattr(WorkoutStore, "_ask_vision", vision)
     s = asyncio.run(ws.review(sid, llm=LLMConfig(model="")))

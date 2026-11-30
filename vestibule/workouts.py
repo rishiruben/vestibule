@@ -54,6 +54,8 @@ EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't k
 
 SEEN_PROMPT = ("Look at the person in this picture. What exercise are they doing? Reply with only the exercise's usual "
                "name, in at most five words.")
+PAIR_PROMPT = ("This picture shows two moments of one rep of an exercise, side by side. What exercise is the person doing? "
+               "Reply with only the exercise's usual name, in at most five words.")
 COACH_SYSTEM = ("You are a strength coach reviewing one set. Reply with exactly two sentences, using ONLY the "
                 "measurements. Sentence 1: what went well, with the numbers given. Sentence 2: the main form problem and "
                 "how to fix it, naming the reps; if there was no problem, a cue to keep doing. Never add plans, future "
@@ -70,6 +72,8 @@ def _jpeg(data: bytes, max_side: int = 640) -> tuple[bytes, int, int]:
     """Re-encode: drops metadata, caps the size, refuses anything that isn't an image."""
     with Image.open(io.BytesIO(data)) as im:
         im = ImageOps.exif_transpose(im).convert("RGB")
+        if im.width >= 2 * im.height:      # a rep's two ends side by side: keep each half as large as a single frame
+            max_side *= 2
         im.thumbnail((max_side, max_side))
         out = io.BytesIO()
         im.save(out, format="JPEG", quality=82)
@@ -83,7 +87,7 @@ def _name(text: str) -> Optional[str]:
     t = t.strip()
     while prefix.match(t):
         t = prefix.sub("", t, count=1)
-    t = t.strip(" .:!")
+    t = re.sub(r"\s+(exercises?|workout)$", "", t.strip(" .:!"), flags=re.I)
     if not t or len(t) > 60 or len(t.split()) > 6:
         return None
     return t[0].upper() + t[1:]
@@ -241,7 +245,8 @@ class WorkoutStore:
         pick = next((f for f in s["frames"] if f["kind"] == "good"), s["frames"][0] if s["frames"] else None)
         img = self.frame(set_id, pick["rep"]) if pick else None
         if img is not None:
-            seen, seen_model = await self._ask_vision(img, vlm or VLMConfig.from_env())
+            prompt = SEEN_PROMPT if summary.get("exercise") in EXERCISES else PAIR_PROMPT
+            seen, seen_model = await self._ask_vision(img, vlm or VLMConfig.from_env(), prompt)
         if summary.get("exercise") not in EXERCISES and seen:
             summary["label"] = seen     # no list of exercises: the model's own name for it
         coach, coach_model = await self._coach(summary, seen if summary.get("exercise") in EXERCISES else None,
@@ -251,12 +256,12 @@ class WorkoutStore:
         self.db.commit()
         return self.get(set_id)
 
-    async def _ask_vision(self, jpeg: bytes, cfg: VLMConfig) -> tuple[Optional[str], Optional[str]]:
+    async def _ask_vision(self, jpeg: bytes, cfg: VLMConfig, prompt: str = SEEN_PROMPT) -> tuple[Optional[str], Optional[str]]:
         base = cfg.base_url.rstrip("/")
         check_frame_destination(Provenance.HOME, base)  # a workout frame is a home frame
         body = {"model": cfg.model, "temperature": 0, "max_tokens": 20, **cfg.extra_body,
                 "messages": [{"role": "user", "content": [
-                    {"type": "text", "text": SEEN_PROMPT},
+                    {"type": "text", "text": prompt},
                     {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]}]}
         try:
             async with httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False) as http:

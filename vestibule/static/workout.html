@@ -147,7 +147,7 @@ function framingHint(lm, t) {
   hinting = !!text;
 }
 let pose = null, video = null, stream = null, session = null, running = false, lastT = -1, lastRepT = 0;
-let mirror = false, flash = { joints: [], until: 0 }, kept = [], keptGood = false;
+let mirror = false, flash = { joints: [], until: 0 }, kept = [], keptGood = false, recent = [];
 const snap = document.createElement("canvas");
 
 function status(text, warn) { const s = $("status"); s.textContent = text || ""; s.className = "status" + (warn ? " warn" : ""); }
@@ -167,7 +167,7 @@ async function loadPose() {
 
 function newSession() {
   session = new Session({ exercise: $("exercise").value });
-  kept = []; keptGood = false; lastRepT = 0;
+  kept = []; keptGood = false; lastRepT = 0; recent = [];
   $("count").textContent = "0"; cue(""); hinting = false;
   $("ex").textContent = session.label || "Detecting…";
 }
@@ -237,11 +237,21 @@ function onFrame() {
       snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
     }
     $("ex").textContent = session.label || "Detecting…";
-    if (out.rep && lm && !session.exercise) {   // any exercise: keep this moment as the picture of the rep
+    if (lm && !session.exercise && t - (recent.at(-1)?.t ?? -1e9) >= 200) {   // the last few seconds, small, five a second
       const s = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-      snap.width = Math.round(video.videoWidth * s); snap.height = Math.round(video.videoHeight * s);
-      snap.getContext("2d").drawImage(video, 0, 0, snap.width, snap.height);
-      snap._lm = lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 }));
+      const c = recent.length >= 16 ? recent.shift().c : document.createElement("canvas");
+      c.width = Math.round(video.videoWidth * s); c.height = Math.round(video.videoHeight * s);
+      c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+      recent.push({ t, c, lm: lm.map((p) => ({ x: p.x, y: p.y, visibility: p.visibility ?? 1 })) });
+    }
+    if (out.rep && !session.exercise && recent.length) {
+      // Any exercise: the picture of a rep is both of its ends side by side, so the vision model sees the
+      // movement (which end is "rest" can't always be told from the pose alone).
+      const near = (when) => recent.reduce((a, b) => (Math.abs(b.t - when) < Math.abs(a.t - when) ? b : a));
+      const far = near(out.rep.bottomT), rest = near(out.rep.t);
+      snap.width = far.c.width + rest.c.width; snap.height = Math.max(far.c.height, rest.c.height);
+      const g = snap.getContext("2d"); g.drawImage(far.c, 0, 0); g.drawImage(rest.c, far.c.width, 0);
+      snap._lm = far.lm;
     }
     if (out.rep) {
       lastRepT = t;
