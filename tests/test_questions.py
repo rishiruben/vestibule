@@ -40,23 +40,23 @@ def wallet_question(ts=NOW):
 def test_a_question_keeps_its_close_up_encrypted_and_asks_once(tmp_path):
     m, fs, qs = setup(tmp_path)
     qid = qs.ask(wallet_question())
-    (f,) = (tmp_path / "frames").glob("*.hbq")
+    (f,) = (tmp_path / "frames").glob("*.vbq")
     assert b"JFIF" not in f.read_bytes() and qs.image(qid)[:2] == b"\xff\xd8"
     assert qs.ask(wallet_question(NOW + timedelta(minutes=5))) is None          # same spot, same best guess: not again
     (q,) = qs.open()
     assert q["place"] == "island" and q["candidates"][0] == {"name": "computer mouse", "confidence": 0.57} and q["has_image"]
     qs.close(qid, "wallet")
-    assert not qs.open() and not list((tmp_path / "frames").glob("*.hbq")) and qs.image(qid) is None
+    assert not qs.open() and not list((tmp_path / "frames").glob("*.vbq")) and qs.image(qid) is None
 
 
 def test_questions_expire_and_follow_the_saved_pictures_setting(tmp_path):
     m, fs, qs = setup(tmp_path)
     old = qs.ask(wallet_question(NOW - timedelta(days=4)))
-    assert qs.expire() == 1 and qs.get(old)["status"] == "expired" and not list((tmp_path / "frames").glob("*.hbq"))
+    assert qs.expire() == 1 and qs.get(old)["status"] == "expired" and not list((tmp_path / "frames").glob("*.vbq"))
     fs.set_settings(enabled=False)
     qid = qs.ask(wallet_question())
     # Saving off: nothing written to disk, but the close-up is still there to answer the question from
-    assert not list((tmp_path / "frames").glob("*.hbq"))
+    assert not list((tmp_path / "frames").glob("*.vbq"))
     assert qs.get(qid)["has_image"] and qs.image(qid)[:2] == b"\xff\xd8"
     qs.close(qid, "wallet")
     assert qs.image(qid) is None and not qs.get(qid)["has_image"]

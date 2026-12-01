@@ -203,8 +203,8 @@ clients and manual setup are covered in [docs/AGENTS.md](docs/AGENTS.md).
 ## Hardware and accuracy
 
 Vestibule itself uses under 50 MB of memory. The vision model needs about 2 GB. It's developed and
-used daily on an Apple M2 Mac with 16 GB of memory, with a MacBook webcam, a Reolink camera and
-Hermes. Accuracy on public test images and exercise clips is measured, not claimed:
+tested on an Apple M2 with 16 GB of memory, with a laptop webcam, a Reolink camera and Hermes
+Agent. Accuracy on public test images and exercise clips is measured, not claimed:
 [eval/RESULTS.md](eval/RESULTS.md).
 
 **Known limitations**

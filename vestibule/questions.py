@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 CREATE INDEX IF NOT EXISTS questions_status ON questions(status);
 """
-EXT = ".hbq"            # not .hbf: the saved-frames sweep only removes .hbf files it doesn't know
+EXT = ".vbq"            # not .vbf: the saved-frames sweep only removes .vbf files it doesn't know
 EXPIRE = timedelta(days=3)
 REPEAT = timedelta(minutes=30)   # don't ask the same thing about the same spot twice in this long
 

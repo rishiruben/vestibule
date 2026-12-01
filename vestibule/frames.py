@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS frame_labels (
 );
 """
 KEY_NAME = "VESTIBULE_FRAME_KEY"
-OLD_KEY_NAME = "HOMEBASE_FRAME_KEY"
 DEFAULTS = {"enabled": True, "retention_days": 3, "keep_checked": False}
 MAX_RETENTION = 30
 
@@ -59,8 +58,6 @@ def _default_dir() -> Path:
 
 def _load_or_make_key() -> bytes:
     _, key = secret_store.get(KEY_NAME)
-    if not key:
-        _, key = secret_store.get(OLD_KEY_NAME)  # saved before the rename
     if not key:
         key = Fernet.generate_key().decode()
         secret_store.put(KEY_NAME, "", key)
@@ -131,7 +128,7 @@ class FrameStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
         self._claim_dir()
-        name = pysecrets.token_hex(16) + ".hbf"  # random name: the file says nothing about when or where
+        name = pysecrets.token_hex(16) + ".vbf"  # random name: the file says nothing about when or where
         fd = os.open(self.dir / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(self.fernet.encrypt(jpeg))
@@ -174,7 +171,7 @@ class FrameStore:
         n = 0
         if self._owns_dir():                   # files whose event was deleted: only in our own folder
             keep = {r["file"] for r in self.db.execute("SELECT file FROM frames")}
-            for p in self.dir.glob("*.hbf"):
+            for p in self.dir.glob("*.vbf"):
                 if p.name not in keep:
                     p.unlink(missing_ok=True)
                     n += 1
@@ -219,7 +216,7 @@ class FrameStore:
         for name in files:
             (self.dir / name).unlink(missing_ok=True)
         if self._owns_dir():
-            for p in self.dir.glob("*.hbf"):
+            for p in self.dir.glob("*.vbf"):
                 p.unlink(missing_ok=True)
         return len(files)
 

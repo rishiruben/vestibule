@@ -85,7 +85,7 @@ def test_agents_audit_cameras_modules_and_local_only():
     m, b, pol, c = make()
     r = c.post("/api/agents", json={"name": "Hermes", "cameras": ["living"], "kinds": ["presence", "objects"],
                                     "detail": "summary", "history_hours": 24}).json()
-    assert r["token"].startswith("hb_") and "Authorization" in str(r["config"]) and "claude mcp add" in r["claude_code"]
+    assert r["token"].startswith("vst_") and "Authorization" in str(r["config"]) and "claude mcp add" in r["claude_code"]
     agents = c.get("/api/agents").json()["agents"]
     assert agents[0]["name"] == "Hermes" and agents[0]["access"]["rooms"] == ["living room"]
     assert c.post("/api/agents/hermes/revoke").json() == {"revoked": True}

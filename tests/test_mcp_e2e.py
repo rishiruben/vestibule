@@ -81,7 +81,7 @@ async def tools(url, token):
 def test_no_or_bad_token_is_rejected_at_the_door(server):
     r = httpx.post(server["url"], json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert r.status_code == 401
-    r = httpx.post(server["url"], headers={"Authorization": "Bearer hb_nope"},
+    r = httpx.post(server["url"], headers={"Authorization": "Bearer vst_nope"},
                    json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert r.status_code == 401
 
@@ -110,13 +110,13 @@ def test_aggregate_agent_gets_yes_no_only(server):
 
 def test_revocation_takes_effect_immediately_and_everything_is_audited(server):
     url, pol = server["url"], server["pol"]
-    g, tok = pol.add_grant("Muse", kinds=["presence"], detail="summary")
+    g, tok = pol.add_grant("Assistant", kinds=["presence"], detail="summary")
     assert asyncio.run(call(url, tok, "who_is_home"))["ok"]
     pol.revoke(g.id)
     with pytest.raises(Exception):
         asyncio.run(call(url, tok, "who_is_home"))  # the HTTP layer now refuses the token
     log = [(e["agent_id"], e["tool"], e["decision"]) for e in pol.audit(limit=200)]
-    assert ("muse", "who_is_home", "allowed") in log
+    assert ("assistant", "who_is_home", "allowed") in log
     assert ("cloud-assistant", "where_is", "denied") in log
 
 

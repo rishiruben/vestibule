@@ -12,8 +12,8 @@ import yaml
 from vestibule.connect import ConnectCodes, hermes_script
 from vestibule.memory import Memory
 
-URL = "http://10.0.0.174:8765/mcp"
-TOKEN = "hb_test-token-123"
+URL = "http://192.168.1.20:8765/mcp"
+TOKEN = "vst_test-token-123"
 
 
 def test_codes_are_single_use_and_expire():
@@ -78,11 +78,11 @@ def test_installer_adds_entry_to_new_or_existing_config(tmp_path, with_hermes):
 
 @pytest.mark.parametrize("with_hermes", [False, True], ids=["line-edit", "yaml-merge"])
 def test_installer_replaces_an_old_vestibule_entry_and_handles_empty_config(tmp_path, with_hermes):
-    old = 'mcp_servers:\n  vestibule:\n    url: "http://old:8765/mcp"\n    headers:\n      Authorization: "Bearer hb_old"\n  other:\n    url: "http://x/mcp"\n'
+    old = 'mcp_servers:\n  vestibule:\n    url: "http://old:8765/mcp"\n    headers:\n      Authorization: "Bearer vst_old"\n  other:\n    url: "http://x/mcp"\n'
     r, cfg = run_script(tmp_path, old, with_hermes=with_hermes)
     assert r.returncode == 0, r.stderr
     data, hb = entry(cfg)
-    assert hb["url"] == URL and "hb_old" not in cfg.read_text() and data["mcp_servers"]["other"]["url"] == "http://x/mcp"
+    assert hb["url"] == URL and "vst_old" not in cfg.read_text() and data["mcp_servers"]["other"]["url"] == "http://x/mcp"
     r2, cfg2 = run_script(tmp_path / "fresh", None, with_hermes=with_hermes)
     assert r2.returncode == 0, r2.stderr and entry(cfg2)[1]["url"] == URL
 

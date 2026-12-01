@@ -375,7 +375,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             kinds=b.get("kinds") or ["presence"], detail=b.get("detail", "summary"),
             history_hours=None if hist in (None, "all") else float(hist),
             expires_at=clock() + timedelta(days=float(exp_days)) if exp_days else None)
-        # Agents usually run on another machine (Hermes on a home server), so give this computer's LAN
+        # Agents usually run on another machine (often another computer on your network), so give this computer's LAN
         # address, not "localhost". Override with VESTIBULE_MCP_URL if the agent server runs elsewhere.
         import os
         mcp_url = env("MCP_URL") or f"http://{_lan_ip()}:8765/mcp"

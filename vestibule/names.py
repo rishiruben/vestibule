@@ -1,6 +1,4 @@
-"""Vestibule used to be called Homebase. Installs from before the rename keep working:
-VESTIBULE_* settings win, HOMEBASE_* ones are still read, and an existing ~/.homebase folder or
-homebase.db is used until a Vestibule one exists."""
+"""Where Vestibule keeps its settings and data: VESTIBULE_* environment variables and ~/.vestibule."""
 from __future__ import annotations
 
 import os
@@ -9,22 +7,17 @@ from typing import Optional
 
 
 def env(name: str, default: Optional[str] = None) -> Optional[str]:
-    for prefix in ("VESTIBULE_", "HOMEBASE_"):
-        v = os.environ.get(prefix + name)
-        if v is not None:
-            return v
-    return default
+    v = os.environ.get("VESTIBULE_" + name)
+    return default if v is None else v
 
 
 def home_dir() -> Path:
-    new, old = Path.home() / ".vestibule", Path.home() / ".homebase"
-    return old if old.exists() and not new.exists() else new
+    return Path.home() / ".vestibule"
 
 
 def default_db() -> str:
-    """A database in the current folder wins (development, and installs from before the rename);
-    otherwise it lives next to the secrets, so `vestibule start` finds it from any folder."""
-    for name in ("vestibule.db", "homebase.db"):
-        if Path(name).exists():
-            return name
+    """A database in the current folder wins (development); otherwise it lives next to the secrets,
+    so `vestibule start` finds it from any folder."""
+    if Path("vestibule.db").exists():
+        return "vestibule.db"
     return str(home_dir() / "vestibule.db")

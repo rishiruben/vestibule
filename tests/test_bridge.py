@@ -168,9 +168,9 @@ def test_reolink_over_port_9000_login_errors_and_privacy_mode(setup, monkeypatch
         return jpeg()
 
     b.reolink_snapshot = fake
-    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="VESTIBULE_CAM_R")
+    src = m.set_source("living", "reolink", url="http://192.168.1.45", secret_env="VESTIBULE_CAM_R")
     ok = asyncio.run(b.test_camera(src))
-    assert ok["ok"] and ok["resolution"] == "320x240" and state["calls"][-1] == ("10.0.0.45", "vestibule", "living")
+    assert ok["ok"] and ok["resolution"] == "320x240" and state["calls"][-1] == ("192.168.1.45", "vestibule", "living")
     assert asyncio.run(b.poll_once(src))["queued"]
     state["mode"] = "login"
     bad = asyncio.run(b.test_camera(src))
@@ -197,7 +197,7 @@ def test_reolink_silent_login_rejection_is_explained(setup, monkeypatch):
         await asyncio.sleep(60)
 
     b.reolink_snapshot = hang
-    src = m.set_source("living", "reolink", url="http://10.0.0.45", secret_env="VESTIBULE_CAM_S")
+    src = m.set_source("living", "reolink", url="http://192.168.1.45", secret_env="VESTIBULE_CAM_S")
     import vestibule.bridge as bridge_mod
     real_wait_for = asyncio.wait_for
     monkeypatch.setattr(bridge_mod.asyncio, "wait_for", lambda aw, timeout: real_wait_for(aw, 0.05))
@@ -212,7 +212,7 @@ def test_camera_source_validation_and_ingest_tokens(setup):
     with pytest.raises(ValueError):
         m.set_source("living", "snapshot")  # needs a url
     with pytest.raises(ValueError):
-        m.set_source("living", "snapshot", url="http://10.0.0.5/shot.jpg", secret_env="lower-case")
+        m.set_source("living", "snapshot", url="http://192.168.1.5/shot.jpg", secret_env="lower-case")
     tok = m.issue_ingest_token("phone")
     assert m.check_ingest_token("phone", tok) and not m.check_ingest_token("living", tok)
     assert not m.check_ingest_token("phone", "cam_wrong") and tok not in str(m.db.execute("SELECT * FROM cameras").fetchall())
@@ -281,7 +281,7 @@ def test_adaptive_polling_error_and_privacy_clear_burst(monkeypatch):
     now = [1000.0]
     m = Memory()
     m.add_camera("porch", "Porch cam", "porch")
-    src = m.set_source("porch", "reolink", url="http://10.0.0.45", secret_env="VESTIBULE_CAM_B")
+    src = m.set_source("porch", "reolink", url="http://192.168.1.45", secret_env="VESTIBULE_CAM_B")
     monkeypatch.setenv("VESTIBULE_CAM_B_USER", "vestibule")
     monkeypatch.setenv("VESTIBULE_CAM_B_PASSWORD", "pw")
     pipe = Pipeline(m)

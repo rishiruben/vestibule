@@ -88,7 +88,7 @@ well as the originals on people and pets.
   in use by other apps. The 8B model's 63 s worst case was a night frame.
 - **Synthetic night frames:** they approximate infrared but aren't real IR footage.
 - **Not yet compared:** cloud models larger than 8B (waiting on a free endpoint), and real home
-  frames (local only, via the owner's trial bench).
+  frames (local only, on a real camera).
 
 ## Phase 2 memory + ask — 2026-11-20
 
@@ -144,7 +144,7 @@ well as the originals on people and pets.
   Real camera days will be messier (missed people, wrong rooms), and each widget needs its own
   held-out questions.
 - There's no real VLM in this loop: Phase 1 covers frame → scene, and this covers scene → memory → answer.
-  The end-to-end real-camera test belongs on the owner's trial bench.
+  The end-to-end real-camera test runs on real hardware.
 
 ## Phase 3 sharing rules + MCP — 2026-11-22
 
@@ -174,8 +174,8 @@ well as the originals on people and pets.
 - **Not done yet:**
   - TLS for LAN exposure; serving beyond localhost prints a warning.
   - Event subscriptions (push rather than polling).
-  - Connecting the real Hermes. It runs on the home server, which this build doesn't touch, so
-    the owner points it at this server with the config in [`docs/AGENTS.md`](../docs/AGENTS.md).
+  - Connecting a real Hermes Agent on another computer, with the config in
+    [`docs/AGENTS.md`](../docs/AGENTS.md).
 
 ## Phase 4 camera ingest — 2026-11-23
 
@@ -218,21 +218,21 @@ status/pause) and tracker regressions for all three bugs.
 
 **Not verified yet:**
 - **Real hardware:** a real phone camera, the Reolink adapter on real Reolinks (mock-tested only),
-  and TLS from a phone. These are the owner's trial-bench steps (`docs/CAMERAS.md`).
+  and TLS from a phone. The steps are in `docs/CAMERAS.md`.
 - **Long runs:** nothing has run longer than 90 s.
 
 ## First live test + boundaries + resident app — 2026-11-23
 
-**Live test on a real camera** (the owner's MacBook camera, local LFM3-VL-2B; I never saw the feed):
+**Live test on a real camera** (a laptop webcam, local LFM3-VL-2B; the feed was never viewed during development):
 - **Volume:** 4 minutes, 33 frames, 31 model calls at a 3.3 s median (4.4 s at worst), 0 errors,
   16 events.
-- **Accuracy:** the owner confirmed every event was real (a person, a dog, a mug on the coffee
+- **Accuracy:** the camera's user confirmed every event was real (a person, a dog, a mug on the coffee
   table, a remote on the sofa). The phone was never detected.
 - **Problems this exposed, all fixed:** activity wording ("looking at"), posture flicker
   (standing on/off), objects dropped by the model counted as gone too quickly, and a stopped
   camera still reporting "1 person".
 
-**Boundaries (the owner's protection 2)** — [`vestibule/boundaries.py`](../vestibule/boundaries.py):
+**Boundaries (the second protection)** — [`vestibule/boundaries.py`](../vestibule/boundaries.py):
 - **What they are:** house rules that apply to every agent on top of each agent's access.
   - Scopes: *never share* or *never record*.
   - Guarantees, labelled honestly: *guaranteed* (rooms, cameras, quiet hours, whether anyone is
@@ -257,7 +257,7 @@ machine:
   - *Cameras:* status, pairing links, add, turn on or off.
   - *Modules:* built-in modules plus the store roadmap.
 - **How it was checked:** in the built-in browser on a synthetic sample home
-  ([`scripts/sample_home.py`](../scripts/sample_home.py)), never the owner's real data. The ask box was
+  ([`scripts/sample_home.py`](../scripts/sample_home.py)), never real household data. The ask box was
   answered by the local model with a citation; phone width has no horizontal scroll; there were no
   console errors.
 - **Tests:** 100 passing.
@@ -400,7 +400,7 @@ front of it). The fixes:
 - **Edge spots and 3 × 3-pixel specks are skipped**, and the sharpest change is looked at first. A
   "person" the model also sees in the empty-room picture (a stool) is checked with a yes/no question.
 - **Room-wide item guesses stay off the timeline and the room card;** only close-up findings show.
-- Lemonade on this Mac was loading the model with a 128k context (11 GB); 16k is plenty and frees about 10 GB.
+- Lemonade on the test machine was loading the model with a 128k context (11 GB); 16k is plenty and frees about 10 GB.
 
 | Runs (final code) | People moments | Bowl taken away | Wallet | Laptop, drawer, milk | Wrong facts |
 |---|---|---|---|---|---|
@@ -410,7 +410,7 @@ front of it). The fixes:
 
 Feedback on the demo: the wallet question sat in a separate card, the laptop was never noticed, and
 the timeline filled with "someone started/stopped standing". **Setup:** the step-by-step replay (each
-frame's close-ups finish before the next frame; measures the logic, not this Mac's speed), 2B model,
+frame's close-ups finish before the next frame; measures the logic, not the test machine's speed), 2B model,
 same answer key. The model answers the same way run to run, so each change was checked with a replay.
 
 Why the laptop was missed (it was moved from the coffee table to the dresser during the second visit):

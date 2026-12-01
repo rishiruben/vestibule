@@ -15,7 +15,7 @@
   python -m vestibule grant revoke hermes
   python -m vestibule audit [--agent hermes]
   python -m vestibule serve --http [--host 127.0.0.1 --port 8765]
-  VESTIBULE_AGENT_TOKEN=hb_... python -m vestibule serve --stdio
+  VESTIBULE_AGENT_TOKEN=vst_... python -m vestibule serve --stdio
   python -m vestibule ask "where are my keys?"
 
 The database is VESTIBULE_DB (default ~/.vestibule/vestibule.db, or ./vestibule.db if one is here).

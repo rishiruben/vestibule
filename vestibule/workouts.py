@@ -50,7 +50,7 @@ EXERCISES = {"squat": "Squat", "pushup": "Push-up", "curl": "Bicep curl", "lunge
 MAX_FRAMES = 6
 MAX_FRAME_BYTES = 600_000
 MAX_REPS = 300
-EXT = ".hbw"  # not .hbf: the saved-frames purge removes .hbf files it doesn't know
+EXT = ".vbw"  # not .vbf: the saved-frames purge removes .vbf files it doesn't know
 
 SEEN_PROMPT = ("Look at the person in this picture. What exercise are they doing? Reply with only the exercise's usual "
                "name, in at most five words.")

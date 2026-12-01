@@ -18,8 +18,8 @@ def test_certificate_is_made_once_and_remade_when_the_address_changes(tmp_path):
     assert (c.not_valid_after_utc - c.not_valid_before_utc).days <= 398   # Apple's limit for server certificates
     first = cert.read_bytes()
     assert ensure_cert(tmp_path / "certs", "192.168.1.20")[0].read_bytes() == first          # reused
-    moved = x509.load_pem_x509_certificate(ensure_cert(tmp_path / "certs", "10.0.0.5")[0].read_bytes())
-    assert ipaddress.ip_address("10.0.0.5") in moved.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
+    moved = x509.load_pem_x509_certificate(ensure_cert(tmp_path / "certs", "192.168.1.5")[0].read_bytes())
+    assert ipaddress.ip_address("192.168.1.5") in moved.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
 
 
 def test_pairing_links_point_at_the_phone_listener(monkeypatch):

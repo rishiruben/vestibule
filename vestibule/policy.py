@@ -122,7 +122,7 @@ class Policy:
         base, n = gid, 2
         while self.db.execute("SELECT 1 FROM grants WHERE id=?", (gid,)).fetchone():
             gid, n = f"{base}-{n}", n + 1
-        token = "hb_" + secrets.token_urlsafe(32)
+        token = "vst_" + secrets.token_urlsafe(32)
         created = utc_iso(now or datetime.now(timezone.utc))
         self.db.execute(
             "INSERT INTO grants(id, name, token_hash, cameras, kinds, detail, history_hours, created_at, expires_at) "

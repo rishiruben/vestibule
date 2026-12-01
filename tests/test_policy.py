@@ -55,10 +55,10 @@ def grant(pol, name="Hermes", **kw):
 def test_tokens_are_hashed_and_checked(home):
     m, pol, _ = home
     g, token = grant(pol, kinds=["presence"])
-    assert token.startswith("hb_") and len(token) > 40
+    assert token.startswith("vst_") and len(token) > 40
     assert token not in str(m.db.execute("SELECT * FROM grants").fetchall()[0][:])
     assert pol.authenticate(token, NOW).id == g.id == "hermes"
-    assert pol.authenticate("hb_wrong", NOW) is None
+    assert pol.authenticate("vst_wrong", NOW) is None
     g2, _ = grant(pol)  # same name -> unique id
     assert g2.id == "hermes-2"
     with pytest.raises(ValueError):

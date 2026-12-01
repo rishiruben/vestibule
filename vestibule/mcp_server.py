@@ -1,4 +1,4 @@
-"""MCP server: how Hermes, Muse, Claude or any MCP client asks about the home.
+"""MCP server: how Hermes Agent, Claude or any MCP client asks about the home.
 
 Two transports:
 - Streamable HTTP (remote or other-machine agents): each request carries

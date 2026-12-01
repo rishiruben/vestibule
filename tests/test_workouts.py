@@ -59,11 +59,11 @@ def test_a_set_is_saved_with_encrypted_frames_and_bad_input_is_refused(tmp_path)
     s = ws.get(sid)
     assert s["reps"] == 5 and s["form"] == 60 and s["status"] == "saved" and s["summary"]["issues"][0]["reps"] == [2, 4]
     assert [(f["rep"], f["kind"]) for f in s["frames"]] == [(1, "good"), (2, "flag")]  # bad and unknown frames skipped
-    files = list((tmp_path / "frames").glob("*.hbw"))
+    files = list((tmp_path / "frames").glob("*.vbw"))
     assert len(files) == 2 and all(stat.S_IMODE(os.stat(f).st_mode) == 0o600 for f in files)
     assert b"JFIF" not in files[0].read_bytes() and ws.frame(sid, 2)[:2] == b"\xff\xd8"
     fs.purge(NOW)  # the saved-frames purge must not treat workout frames as orphans
-    assert len(list((tmp_path / "frames").glob("*.hbw"))) == 2
+    assert len(list((tmp_path / "frames").glob("*.vbw"))) == 2
     for bad in ({"summary": {**summary(), "count": 9}}, {"summary": {}}):
         with pytest.raises(ValueError):
             ws.save(bad, now=NOW)
@@ -74,7 +74,7 @@ def test_a_set_is_saved_with_encrypted_frames_and_bad_input_is_refused(tmp_path)
     b.save(Rule("no-garage", "cameras", "record", True, {"cameras": ["gym"]}))
     with pytest.raises(ValueError):  # a "never record" rule: the set isn't stored at all
         ws.save(payload(), camera_id="gym", now=NOW)
-    assert ws.delete(sid) and ws.delete(private) and not list((tmp_path / "frames").glob("*.hbw"))
+    assert ws.delete(sid) and ws.delete(private) and not list((tmp_path / "frames").glob("*.vbw"))
 
 
 def test_frames_expire_with_saved_frames_but_numbers_stay(tmp_path):

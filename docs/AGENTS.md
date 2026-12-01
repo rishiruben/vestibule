@@ -1,6 +1,6 @@
 # Connecting an agent
 
-Vestibule exposes the home to other agents (Hermes, Muse, Claude, any MCP client) through an MCP
+Vestibule exposes the home to other agents (Hermes Agent, Claude, any MCP client) through an MCP
 server. Each agent gets its own **grant** and token, and receives only what that grant and your house
 rules allow. Every call, allowed or denied, is written to the audit log.
 
@@ -20,7 +20,7 @@ python -m vestibule grant add Hermes --cameras living,porch --kinds presence,act
 | `--history` | hours, `0` (live only) or `all` | How far back it can look |
 | `--expires-days` | number | Optional expiry |
 
-The token (`hb_...`) is printed **once**; only its hash is stored. Revoke at any time with
+The token (`vst_...`) is printed **once**; only its hash is stored. Revoke at any time with
 `python -m vestibule grant revoke hermes`, which takes effect on the agent's next call. Review what each
 agent asked with `python -m vestibule audit --agent hermes`.
 
@@ -36,7 +36,7 @@ for this computer's address (kept in `~/.vestibule/certs`), or keep it on a trus
 tokens are bearer tokens. For an agent on the same machine, stdio needs no network at all:
 
 ```bash
-VESTIBULE_AGENT_TOKEN=hb_... python -m vestibule serve --stdio
+VESTIBULE_AGENT_TOKEN=vst_... python -m vestibule serve --stdio
 ```
 
 ## 3. Point the agent at it
@@ -49,13 +49,13 @@ Any MCP client that supports Streamable HTTP with a custom header works. Generic
     "vestibule": {
       "type": "http",
       "url": "http://127.0.0.1:8765/mcp",
-      "headers": { "Authorization": "Bearer hb_..." }
+      "headers": { "Authorization": "Bearer vst_..." }
     }
   }
 }
 ```
 
-Claude Code: `claude mcp add --transport http vestibule http://127.0.0.1:8765/mcp --header "Authorization: Bearer hb_..."`
+Claude Code: `claude mcp add --transport http vestibule http://127.0.0.1:8765/mcp --header "Authorization: Bearer vst_..."`
 
 ## Hermes (Nous Research Hermes Agent)
 
@@ -72,7 +72,7 @@ Hermes supports HTTP MCP servers with custom headers
      vestibule:
        url: "http://<this computer's IP>:8765/mcp"
        headers:
-         Authorization: "Bearer hb_..."
+         Authorization: "Bearer vst_..."
    ```
    Then check it with `hermes mcp test vestibule`, and run `/reload-mcp` in a session (or start a new one).
    Its tools appear as `mcp_vestibule_who_is_home`, `mcp_vestibule_ask_home`, and so on.

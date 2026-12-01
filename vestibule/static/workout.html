@@ -94,10 +94,10 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 // then removed from the address bar. Same storage as the camera page, so either link pairs.
 const pairing = new URLSearchParams(location.hash.slice(1));
 if (pairing.get("cam") && pairing.get("token")) {
-  store.set("hb_cam", pairing.get("cam")); store.set("hb_token", pairing.get("token"));
+  store.set("vst_cam", pairing.get("cam")); store.set("vst_token", pairing.get("token"));
   history.replaceState(null, "", location.pathname + location.search);
 }
-const cam = store.get("hb_cam"), token = store.get("hb_token");
+const cam = store.get("vst_cam"), token = store.get("vst_token");
 const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 if (!isLocal && cam) $("who").textContent = `Paired as camera “${cam}”. Sets are saved to Vestibule.`;
 if (!isLocal && !cam) $("who").textContent = "Not paired yet: open this page from a pairing link (Cameras page in the Vestibule app) so sets can be saved.";
@@ -116,7 +116,7 @@ const voices = () => (window.speechSynthesis?.getVoices() || []).filter((v) => v
 function voiceSetup() {
   const ok = voices().length > 0;
   $("voice").disabled = !ok;
-  $("voice").checked = ok && store.get("hb_voice") !== "0";
+  $("voice").checked = ok && store.get("vst_voice") !== "0";
   $("voiceRow").title = ok ? "" : "No voice on this device works offline";
   $("voiceRow").classList.toggle("hidden", !window.speechSynthesis);
 }
@@ -128,7 +128,7 @@ function say(text) {
 }
 voiceSetup();
 window.speechSynthesis?.addEventListener?.("voiceschanged", voiceSetup);
-$("voice").onchange = () => store.set("hb_voice", $("voice").checked ? "1" : "0");
+$("voice").onchange = () => store.set("vst_voice", $("voice").checked ? "1" : "0");
 
 function cue(text, kind = "") { $("cue").textContent = text; $("cue").className = "cue " + kind; }
 

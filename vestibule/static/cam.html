@@ -65,10 +65,10 @@
   const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
                   set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
   if (h.get("cam") && h.get("token")) {
-    store.set("hb_cam", h.get("cam")); store.set("hb_token", h.get("token"));
+    store.set("vst_cam", h.get("cam")); store.set("vst_token", h.get("token"));
     history.replaceState(null, "", location.pathname + location.search);
   }
-  const cam = store.get("hb_cam") || h.get("cam"), token = store.get("hb_token") || h.get("token");
+  const cam = store.get("vst_cam") || h.get("cam"), token = store.get("vst_token") || h.get("token");
   if (cam && token) { $("who").textContent = `Paired as camera “${cam}”.`; $("pairCard").classList.add("hidden"); }
 
   const W = 768, TW = 64, TH = 48, THRESH = 6, HEARTBEAT_MS = 60000;

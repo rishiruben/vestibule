@@ -431,14 +431,14 @@ class Bridge:
         for src in self.memory.sources():
             if src.source in ("snapshot", "reolink"):
                 t = asyncio.create_task(self._poller(src.camera_id))
-                t._hb_camera = src.camera_id  # type: ignore[attr-defined]
+                t._vst_camera = src.camera_id  # type: ignore[attr-defined]
                 self._tasks.append(t)
 
     def start_camera(self, camera_id: str) -> None:
         """Begin polling a snapshot/Reolink camera added while running (no-op if not running)."""
-        if self._tasks and not any(getattr(t, "_hb_camera", None) == camera_id for t in self._tasks):
+        if self._tasks and not any(getattr(t, "_vst_camera", None) == camera_id for t in self._tasks):
             t = asyncio.create_task(self._poller(camera_id))
-            t._hb_camera = camera_id  # type: ignore[attr-defined]
+            t._vst_camera = camera_id  # type: ignore[attr-defined]
             self._tasks.append(t)
 
     async def stop(self) -> None:

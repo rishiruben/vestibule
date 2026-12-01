@@ -52,8 +52,8 @@ def test_frames_are_encrypted_private_and_round_trip(tmp_path):
     o = obs(m)
     img = jpeg()
     assert fs.save(o, "living", NOW, img)
-    files = list((tmp_path / "frames").glob("*.hbf"))
-    assert len(files) == 1 and files[0].suffix == ".hbf" and len(files[0].stem) == 32
+    files = list((tmp_path / "frames").glob("*.vbf"))
+    assert len(files) == 1 and files[0].suffix == ".vbf" and len(files[0].stem) == 32
     raw = files[0].read_bytes()
     assert b"\xff\xd8" not in raw[:4] and b"JFIF" not in raw  # not a readable JPEG on disk
     assert stat.S_IMODE(os.stat(files[0]).st_mode) == 0o600
@@ -71,7 +71,7 @@ def test_retention_disable_and_delete_all(tmp_path):
     fs.save(new, "living", NOW, jpeg())
     assert fs.load(old) is None  # past the 3-day default even before a purge runs
     fs.purge(NOW)
-    assert not fs.has(old) and fs.has(new) and len(list((tmp_path / "frames").glob("*.hbf"))) == 1
+    assert not fs.has(old) and fs.has(new) and len(list((tmp_path / "frames").glob("*.vbf"))) == 1
     fs.set_settings(enabled=False)
     assert not fs.save(obs(m), "living", NOW, jpeg())
     assert fs.settings()["enabled"] is False and fs.settings()["saved"] == 1
@@ -80,14 +80,14 @@ def test_retention_disable_and_delete_all(tmp_path):
         raise AssertionError("90 days accepted")
     except ValueError:
         pass
-    assert fs.delete_all() == 1 and not list((tmp_path / "frames").glob("*.hbf"))
+    assert fs.delete_all() == 1 and not list((tmp_path / "frames").glob("*.vbf"))
     # deleting an observation (forget) drops its frame row; purge removes the orphaned file
     fs.set_settings(enabled=True)
     o = obs(m)
     fs.save(o, "living", NOW, jpeg())
     m.forget(observation_id=o)
     fs.purge(NOW)
-    assert not list((tmp_path / "frames").glob("*.hbf"))
+    assert not list((tmp_path / "frames").glob("*.vbf"))
 
 
 def test_key_lives_in_the_secrets_file(tmp_path, monkeypatch):
@@ -194,9 +194,9 @@ def test_another_database_never_deletes_the_homes_frames(tmp_path):
     stranger.purge()
     assert stranger.delete_all() == 0
     assert fs.has(o) and fs.load(o) == jpeg()
-    (tmp_path / "frames" / ("0" * 32 + ".hbf")).write_bytes(b"left behind")   # a file no event knows
+    (tmp_path / "frames" / ("0" * 32 + ".vbf")).write_bytes(b"left behind")   # a file no event knows
     FrameStore(home, tmp_path / "frames", key=KEY).purge()                    # the owner still tidies its folder
-    assert sorted(p.name for p in (tmp_path / "frames").glob("*.hbf")) == sorted(
+    assert sorted(p.name for p in (tmp_path / "frames").glob("*.vbf")) == sorted(
         r["file"] for r in home.db.execute("SELECT file FROM frames"))
 
 
@@ -205,7 +205,7 @@ def test_an_event_only_offers_a_picture_that_can_be_shown(tmp_path):
     m.add_camera("living", "Living", "living room")
     o = obs(m)
     fs.save(o, "living", NOW, jpeg())
-    (f,) = (tmp_path / "frames").glob("*.hbf")
+    (f,) = (tmp_path / "frames").glob("*.vbf")
     f.unlink()                                  # the file went missing
     assert not fs.has(o) and fs.load(o) is None
     fs.purge()

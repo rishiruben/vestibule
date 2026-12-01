@@ -2,8 +2,7 @@
 
 Lookup order for a camera whose `secret_env` is NAME:
 1. environment variables NAME_USER / NAME_PASSWORD
-2. the private secrets file (VESTIBULE_SECRETS, default ~/.vestibule/secrets.json, mode 600;
-   an existing ~/.homebase/secrets.json from before the rename is still used)
+2. the private secrets file (VESTIBULE_SECRETS, default ~/.vestibule/secrets.json, mode 600)
 
 The resident writes the file with `python -m vestibule camera secret <camera>`, which prompts
 with hidden input, so nobody else (including a coding agent) ever sees the password.

@@ -589,7 +589,7 @@ views.agents = async (main) => {
   const [a, audit] = await Promise.all([api("/api/agents"), api("/api/audit")]);
   main.innerHTML = `
     <div class="row between"><h1>Agents</h1><button class="btn primary" id="newAgentBtn">Connect an agent</button></div>
-    <p class="lead">Agents like Hermes, Muse or Claude connect over MCP. Each gets its own access, always inside your boundaries, and every request is logged.</p>
+    <p class="lead">Agents like Hermes Agent, Claude or any MCP client connect over MCP. Each gets its own access, always inside your boundaries, and every request is logged.</p>
     <div class="card" id="hermesCard" style="margin-bottom:14px">
       <div class="row between"><div><h2 style="margin:0">Connect Hermes</h2>
         <div class="muted small">One command on this Mac. No tokens or config files to touch.</div></div>
@@ -612,10 +612,10 @@ views.agents = async (main) => {
     </div>`).join("") || `<div class="card empty">No agents connected yet.</div>`;
   $("#hermesBtn").onclick = () => {
     const flow = $("#hermesFlow"); flow.classList.remove("hidden"); $("#hermesBtn").classList.add("hidden");
-    let saved = ""; try { saved = localStorage.getItem("hb_server_login") || ""; } catch {}
+    let saved = ""; try { saved = localStorage.getItem("vst_server_login") || ""; } catch {}
     const shareable = a.cameras.filter((c) => !c.private);
     flow.innerHTML = `
-      <label class="field">Your login on the machine running Hermes<input type="text" id="hLogin" value="${esc(saved)}" placeholder="you@10.0.0.86" autocomplete="off"></label>
+      <label class="field">Your login on the machine running Hermes<input type="text" id="hLogin" value="${esc(saved)}" placeholder="you@192.168.1.30" autocomplete="off"></label>
       <p class="muted small" style="margin:8px 0">Hermes will be able to see <strong>${shareable.map((c) => esc(c.room)).filter((v, i, x) => x.indexOf(v) === i).join(", ") || "no rooms"}</strong>:
         who's home, what people are doing, pets and where things are, in plain language, for the last 24 hours. Your house rules still apply. You can change or revoke this any time below.</p>
       <div class="row"><button class="btn primary" id="hGo">Get the command</button><button class="btn" id="hCancel">Cancel</button></div>
@@ -623,8 +623,8 @@ views.agents = async (main) => {
     $("#hCancel").onclick = () => { flow.classList.add("hidden"); $("#hermesBtn").classList.remove("hidden"); };
     $("#hGo").onclick = async () => {
       const login = $("#hLogin").value.trim();
-      if (!/^[^\s@]+@[^\s@]+$/.test(login)) return toast("Enter it like you@10.0.0.86");
-      try { localStorage.setItem("hb_server_login", login); } catch {}
+      if (!/^[^\s@]+@[^\s@]+$/.test(login)) return toast("Enter it like you@192.168.1.30");
+      try { localStorage.setItem("vst_server_login", login); } catch {}
       try {
         const r = await api("/api/agents/connect-hermes", { method: "POST", body: { server_login: login,
           cameras: shareable.map((c) => c.id), kinds: ["presence", "activities", "pets", "objects"], detail: "full", history_hours: 24 } });

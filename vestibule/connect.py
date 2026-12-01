@@ -4,7 +4,7 @@ Flow:
 1. In the app, the resident clicks "Connect Hermes" and picks the access. Vestibule creates the grant
    and a one-time code (single use, 10 minutes), stored in the shared database.
 2. The app shows ONE command to paste on the Mac, e.g.
-     ssh me@10.0.0.86 "curl -fsS http://10.0.0.174:8765/connect/K7Q2M9XD | sh"
+     ssh me@192.168.1.30 "curl -fsS http://192.168.1.20:8765/connect/K7Q2M9XD | sh"
 3. On the agent's machine, that fetches a small script from the Vestibule agent server. Fetching it
    uses up the code, and the script carries the token. It backs up Hermes's config, adds (or
    replaces) the `vestibule` MCP entry, checks that the file still parses, locks it down, and runs

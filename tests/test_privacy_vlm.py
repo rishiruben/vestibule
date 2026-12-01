@@ -24,7 +24,7 @@ def _jpeg(w=1600, h=900, exif_gps=False) -> bytes:
 
 @pytest.mark.parametrize("url", [
     "http://127.0.0.1:13305/v1", "http://localhost:13305/v1", "http://[::1]:8000/v1",
-    "http://192.168.1.20:13305/v1", "http://10.0.0.86:13305/v1", "http://172.16.4.2/v1",
+    "http://192.168.1.20:13305/v1", "http://10.1.2.3:13305/v1", "http://172.16.4.2/v1",
     "http://lemonade.local:13305/v1",
 ])
 def test_local_urls_allowed(url):
