@@ -53,7 +53,9 @@ class FakeModel:
         self.asked.append(prompt.split(".")[0])
         if prompt == LIST_PROMPT:
             return {"items": self.lists.pop(0) if self.lists else []}
-        if prompt == NAME_PROMPT:
+        if prompt == NAME_PROMPT:   # one answer for every look, or one list per look
+            if self.names and isinstance(self.names[0], list):
+                return {"items": self.names.pop(0) if len(self.names) > 1 else self.names[0]}
             return {"items": self.names}
         if "What piece of furniture" in prompt:
             return {"furniture": self.furniture}
@@ -140,7 +142,8 @@ def test_a_difference_between_two_descriptions_must_hold_up_to_a_confidence_chec
 
 
 def test_a_person_in_the_close_up_means_try_again_later():
-    model = FakeModel(lists=[[], ["person", "wallet"], [], ["wallet"]], names=["wallet"], present={"wallet": [0.9, 0.9, 0.1]})
+    model = FakeModel(lists=[[], ["person", "wallet"], [], ["wallet"]], names=["wallet"],
+                      present={"wallet": [0.9, 0.9, 0.1], "person": [0.9]})   # asked directly, someone really is there
     cl = Closeups(model, prob=model.prob)
     asyncio.run(cl.observe("k", room(), EMPTY, T0))
     assert asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30))) == []
@@ -276,3 +279,171 @@ def test_with_close_ups_on_room_wide_item_guesses_are_not_shown_as_in_view():
         pipe.process_scene("k", box, T0 + timedelta(seconds=10 * i))
     (now,) = m.now()
     assert not now.get("objects") and not [e for e in m.events() if e["kind"].startswith("object_")]
+
+
+def test_a_person_imagined_in_an_empty_room_does_not_keep_the_spot_waiting():
+    # The describer says the room is empty; the close-up list says "person" (a stool, a coat). Asked
+    # directly, the model says no one's there, so the spot is judged now instead of set aside again.
+    model = FakeModel(lists=[[], ["person", "wallet"]], names=["wallet"], present={"person": [0.1], "wallet": [0.9, 0.9, 0.1]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", room(), EMPTY, T0))
+    out = asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30)))
+    assert [(c.kind, c.subject) for c in out] == [("object_appeared", "wallet")] and not cl.cams["k"].waiting
+
+
+def table(laptop=False, dresser_laptop=False, w=1920, h=1080) -> bytes:
+    """A wide view with a coffee table close by and a light dresser far away."""
+    im = Image.new("RGB", (w, h), (196, 190, 180))
+    d = ImageDraw.Draw(im)
+    d.rectangle([300, 600, 540, 720], fill=(190, 150, 105))             # the dresser, light wood
+    d.rectangle([40, 820, 420, 900], fill=(120, 80, 60))                # the coffee table
+    if laptop:
+        d.rectangle([120, 835, 240, 870], fill=(200, 202, 206))         # a closed laptop on the coffee table
+    if dresser_laptop:
+        d.rectangle([330, 612, 395, 619], fill=(185, 185, 185))         # the same laptop lying flat, seen edge-on
+    out = io.BytesIO()
+    im.save(out, format="JPEG", quality=92)
+    return out.getvalue()
+
+
+def test_a_thin_low_contrast_change_far_away_is_still_a_spot():
+    """A laptop laid flat on a light dresser across the room: a 65 x 7 px strip, 28 grey levels off the wood.
+    At the old comparison size its change blurred away below the threshold."""
+    from vestibule.closeup import MIN_BOX, changed, spots
+    a, b = small(table()), small(table(dresser_laptop=True))
+    boxes = [bx for bx in spots(changed(a, b)) if (bx[2] - bx[0]) * (bx[3] - bx[1]) >= MIN_BOX]
+    sx = a.width / 1920
+    assert any(bx[0] <= 360 * sx <= bx[2] and bx[1] <= 615 * sx <= bx[3] for bx in boxes), boxes
+
+
+def test_a_removal_is_checked_against_more_than_the_first_missing_name():
+    # The before-list names the laptop third; the first two "missing" names are just the model wording
+    # things differently. Each is checked until one is surely gone.
+    model = FakeModel(lists=[["headphones", "mouse", "laptop"], ["sunglasses", "charger"]], names=[],
+                      present={"headphones": [0.2, 0.3], "mouse": [0.1, 0.2], "laptop": [0.85, 0.1, 0.05]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    out = asyncio.run(cl.observe("k", table(), EMPTY, T0 + timedelta(seconds=20)))
+    assert [(c.kind, c.subject) for c in out] == [("object_gone", "laptop")]
+
+
+def test_an_item_that_left_one_spot_and_probably_turned_up_at_another_was_moved():
+    # The laptop surely left the coffee table. Later a flat thing appears on the dresser that the model
+    # thinks is likely a laptop on both close-ups (0.7 and 0.6: not sure enough on its own). Together: moved.
+    model = FakeModel(lists=[["laptop"], [], ["vase"], ["vase", "laptop"]], names=[[], ["laptop", "tablet"]],
+                      present={"laptop": [0.9, 0.1, 0.1, 0.7, 0.6, 0.1, 0.1, 0.6], "tablet": [0.5]})
+    model.furniture = "coffee table"
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    gone = asyncio.run(cl.observe("k", table(), EMPTY, T0 + timedelta(seconds=20)))
+    assert [(c.kind, c.subject, c.before) for c in gone] == [("object_gone", "laptop", "coffee table")]
+    model.furniture = "dresser"
+    out = asyncio.run(cl.observe("k", table(dresser_laptop=True), EMPTY, T0 + timedelta(seconds=40)))
+    assert [(c.kind, c.subject, c.before, c.after) for c in out] == [("object_moved", "laptop", "coffee table", "dresser")]
+    assert not cl.questions
+
+
+def test_two_findings_that_are_unsure_alone_but_agree_become_a_question_not_a_fact():
+    # Coffee table: the list had a laptop before and not after; asked, the model leans yes before (0.6, short
+    # of sure) and no after. Dresser: the list now has a laptop; asked, the model leans maybe (0.35). Two unsure
+    # answers can share one mistake (a wallet and a camera both called "mouse"), so nothing is recorded: the
+    # dresser becomes a question with the laptop offered first.
+    model = FakeModel(lists=[["laptop", "dish"], ["dish"], ["vase"], ["vase", "laptop"]], names=[[], ["laptop"]],
+                      present={"laptop": [0.6, 0.6, 0.1, 0.1, 0.35, 0.2, 0.1]})
+    model.furniture = "coffee table"
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", table(), EMPTY, T0 + timedelta(seconds=20))) == []
+    model.furniture = "dresser"
+    assert asyncio.run(cl.observe("k", table(dresser_laptop=True), EMPTY, T0 + timedelta(seconds=40))) == []
+    (q,) = cl.questions
+    assert q.candidates[0][0] == "laptop" and q.place == "dresser" and q.image
+
+
+def test_a_half_seen_arrival_is_asked_about_once_its_item_is_seen_leaving_elsewhere():
+    # Dresser first: probably a laptop (0.35), too unsure to ask. Then the coffee table: the laptop surely
+    # left it. Now it's worth asking about the dresser, with its close-up, laptop first. Still not a fact.
+    model = FakeModel(lists=[["vase"], ["vase", "laptop"], ["laptop"], []], names=[["laptop"], []],
+                      present={"laptop": [0.35, 0.2, 0.1, 0.1, 0.9, 0.1, 0.05]})
+    model.furniture = "dresser"
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", table(laptop=True, dresser_laptop=True), EMPTY, T0 + timedelta(seconds=20))) == []
+    assert not cl.questions
+    model.furniture = "coffee table"
+    out = asyncio.run(cl.observe("k", table(dresser_laptop=True), EMPTY, T0 + timedelta(seconds=40)))
+    assert [(c.kind, c.subject) for c in out] == [("object_gone", "laptop")]
+    (q,) = cl.questions
+    assert q.candidates[0][0] == "laptop" and q.place == "dresser" and q.image and q.ts == T0 + timedelta(seconds=20)
+
+
+def test_an_unsure_finding_on_its_own_records_nothing():
+    model = FakeModel(lists=[["vase"], ["vase", "laptop"]], names=["laptop"], present={"laptop": [0.35, 0.2, 0.1]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", table(dresser_laptop=True), EMPTY, T0 + timedelta(seconds=20))) == []
+    assert not cl.questions
+    later = T0 + timedelta(hours=2)        # long after: an old half-sighting doesn't pair with a new removal
+    assert cl._recently(cl.cams["k"].appeared, "laptop", later) is None
+
+
+def test_where_uses_the_close_up_and_the_residents_words_for_the_room():
+    # The household profile's description of the view goes into the "what furniture is it on" question,
+    # and the model sees the close-up as well as the whole room.
+    from vestibule.household import Household
+    m = Memory(); m.add_camera("k", "Kitchen cam", "kitchen")
+    h = Household(m)
+    h.save_profile({"cameras": {"k": {"in_view": "a dresser against the far wall and a coffee table"}}})
+    model = FakeModel(lists=[[], ["wallet"]], names=["wallet"], present={"wallet": [0.95, 0.9, 0.05]}, furniture="dresser")
+    seen = []
+    orig = model.__call__
+
+    async def ask(images, prompt):
+        if "What piece of furniture" in prompt:
+            seen.append((len(images), prompt))
+        return await orig(images, prompt)
+    cl = Closeups(ask, prob=model.prob)
+    Pipeline(m, VLMConfig(), household=h, closeups=cl)
+    asyncio.run(cl.observe("k", room(), EMPTY, T0))
+    out = asyncio.run(cl.observe("k", room(wallet=True), EMPTY, T0 + timedelta(seconds=30)))
+    assert [(c.subject, c.after) for c in out] == [("wallet", "dresser")]
+    assert seen and seen[0][0] == 2 and "a dresser against the far wall and a coffee table" in seen[0][1]
+
+
+def test_something_that_just_left_another_spot_is_among_the_guesses_at_a_new_spot():
+    # The model calls the flat thing on the dresser "a book" and never says laptop. But a laptop just left the
+    # coffee table (leaning yes, not sure), so it's asked about too, and offered first in the question.
+    model = FakeModel(lists=[["laptop"], [], ["vase"], ["vase", "book"]], names=[[], ["book"]],
+                      present={"laptop": [0.7, 0.7, 0.1, 0.1, 0.4], "book": [0.45, 0.4, 0.1, 0.1]})
+    model.furniture = "coffee table"
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    asyncio.run(cl.observe("k", table(), EMPTY, T0 + timedelta(seconds=20)))
+    model.furniture = "dresser"
+    assert asyncio.run(cl.observe("k", table(dresser_laptop=True), EMPTY, T0 + timedelta(seconds=40))) == []
+    assert "Is there a laptop in this close-up?" in model.asked[-12:]
+    (q,) = cl.questions
+    assert q.candidates[0][0] == "laptop" and "book" in [n for n, _ in q.candidates]
+
+
+def test_an_imagined_item_barely_there_before_does_not_count_as_gone():
+    # 0.76 "there before": the old bar let an imagined mouse on a coffee table count as gone.
+    model = FakeModel(lists=[["mouse"], []], names=[], present={"mouse": [0.76, 0.76, 0.1, 0.1]})
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", table(), EMPTY, T0 + timedelta(seconds=20))) == []
+
+
+def test_every_likely_removal_is_remembered_not_just_the_first_one_listed():
+    # The before-list says "mouse, laptop": the mouse is imagined, the laptop is real. Both lean "gone";
+    # the laptop must still be there to pair with the dresser later.
+    model = FakeModel(lists=[["mouse", "laptop"], []], names=[], present={"mouse": [0.76, 0.76, 0.2, 0.1], "laptop": [0.78, 0.78, 0.1, 0.05]})
+    model.furniture = "coffee table"
+    cl = Closeups(model, prob=model.prob)
+    asyncio.run(cl.observe("k", table(laptop=True), EMPTY, T0))
+    assert asyncio.run(cl.observe("k", table(), EMPTY, T0 + timedelta(seconds=20))) == []
+    assert {g[0] for g in cl.cams["k"].gone} == {"mouse", "laptop"}
+
+
+def test_fixtures_are_never_guesses():
+    assert list_diff(["faucet", "bowl"], ["mug", "potted plant"]) == (False, ["mug"], ["bowl"])

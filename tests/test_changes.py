@@ -30,12 +30,12 @@ def test_canonicalizers():
 def test_arrival_needs_confirmation_and_single_frame_flicker_is_ignored():
     t = Tracker(confirm_in=2, confirm_out=3)
     assert t.update(S(0)) == []
-    assert t.update(S(1, ["sitting"])) == []          # one frame: not yet
+    assert t.update(S(1, ["reading"])) == []          # one frame: not yet
     assert t.update(S(0)) == []                        # flicker gone, streak broken
-    assert t.update(S(1, ["sitting"])) == []
-    ch = t.update(S(1, ["sitting"]))                   # second consecutive frame: confirmed
+    assert t.update(S(1, ["reading"])) == []
+    ch = t.update(S(1, ["reading"]))                   # second consecutive frame: confirmed
     assert kinds(ch) == ["arrived", "activity_started"]
-    assert ch[0].after == "1" and ch[1].subject == "sitting"
+    assert ch[0].after == "1" and ch[1].subject == "reading"
 
 
 def test_departure_and_count_changes():
@@ -135,7 +135,19 @@ def test_live_test_fixes_activity_wording_postures_and_object_wait():
     assert canon_activity("scrolling on her phone") == "using a phone"
     f = facts(S(1, ["standing", "reading a book"]))
     assert {x[1] for x in f if x[0] == "activity"} == {"reading"}      # posture dropped next to a real activity
-    assert {x[1] for x in facts(S(1, ["standing"])) if x[0] == "activity"} == {"standing"}
+    assert canon_activity("preparing food at the island") == "cooking"
+
+
+def test_postures_and_passing_through_are_not_events():
+    """"Someone stopped standing" tells nobody anything: postures, walking and words outside the
+    vocabulary never become activities, so they never reach the timeline."""
+    for acts in (["standing"], ["sitting on the sofa"], ["walking through"], ["waiting"], ["looking at the camera"]):
+        assert not [x for x in facts(S(1, acts)) if x[0] == "activity"], acts
+    t = Tracker(confirm_in=2, confirm_out=3)
+    seen = []
+    for acts in (["standing"], ["standing"], ["sitting"], ["sitting"], ["standing"], ["standing"], ["standing"]):
+        seen += t.update(S(1, acts))
+    assert kinds(seen) == ["arrived"]
     t = Tracker()                                                       # objects: 6 misses before "gone"
     for _ in range(2):
         t.update(S(objects=[("mug", "desk")]))

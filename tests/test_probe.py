@@ -31,7 +31,7 @@ def make():
     pipe = Pipeline(m, boundaries=b)
     times = [NOW - timedelta(seconds=60 - 10 * i) for i in range(3)]
     for t in times:
-        pipe.process_scene("living", S(1, ["holding a baby"], summary="parent holding a baby"), t - timedelta(minutes=30))
+        pipe.process_scene("living", S(1, ["playing with a baby"], summary="parent holding a baby"), t - timedelta(minutes=30))
     for t in times:
         pipe.process_scene("living", S(1, ["reading"], objects=[("keys", "coffee table"), ("laptop", "sofa")]), t)
         pipe.process_scene("bedroom", S(1, ["sleeping"]), t)

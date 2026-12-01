@@ -77,13 +77,13 @@ def test_validation(home):
 
 def test_children_rule_withholds_the_whole_scene_even_when_the_event_text_lost_the_word(home, monkeypatch):
     m, b, pipe, pol, api, g, feed = home
-    # "holding a baby" canonicalizes to an activity without the word "baby"; the scene tag still catches it.
-    feed("living", S(1, ["holding a baby"], summary="A woman holding a baby on the sofa"), at(18))
+    # "playing with a baby" canonicalizes to an activity without the word "baby"; the scene tag still catches it.
+    feed("living", S(1, ["playing with a baby"], summary="A woman holding a baby on the sofa"), at(18))
     feed("kitchen", S(1, ["cooking"]), at(18, 30))
     raw = [e["text"] for e in m.events()]
-    assert any("holding" in t for t in raw) and not any("baby" in t for t in raw)
+    assert any("playing" in t for t in raw) and not any("baby" in t for t in raw)
     shared = [e["what"] for e in api.recent_events(g, hours=12)["events"]]
-    assert shared and all("holding" not in t for t in shared) and any("cooking" in t for t in shared)
+    assert shared and all("playing" not in t for t in shared) and any("cooking" in t for t in shared)
     seen = {}
 
     async def fake(messages, config=None, client=None):
@@ -92,7 +92,7 @@ def test_children_rule_withholds_the_whole_scene_even_when_the_event_text_lost_t
 
     monkeypatch.setattr(ask_mod, "chat", fake)
     r = asyncio.run(api.ask_home(g, "what happened this evening?"))
-    assert r["ok"] and "holding" not in seen["p"] and "baby" not in json.dumps(r)
+    assert r["ok"] and "playing" not in seen["p"] and "baby" not in json.dumps(r)
     # The agent is never told; the resident's audit log says what was withheld.
     log = pol.audit(limit=5)
     assert "withheld by house rules: children" in log[0]["reason"]
@@ -169,21 +169,21 @@ def test_what_can_i_see_does_not_reveal_private_rooms(home):
 
 def test_sensitivity_sticks_to_facts_so_follow_up_events_do_not_leak(home):
     m, b, pipe, pol, api, g, feed = home
-    feed("living", S(1, ["holding a baby"], objects=[("bottle", "side table")], summary="feeding the baby"), at(18))
-    feed("living", S(1, ["reading"]), at(18, 30), 7)   # an ordinary scene: "stopped holding", "bottle gone"
+    feed("living", S(1, ["playing with a baby"], objects=[("bottle", "side table")], summary="feeding the baby"), at(18))
+    feed("living", S(1, ["reading"]), at(18, 30), 7)   # an ordinary scene: "stopped playing", "bottle gone"
     raw = " | ".join(e["text"] for e in m.events())
-    assert "stopped holding" in raw and "bottle no longer seen" in raw   # recorded locally...
+    assert "stopped playing" in raw and "bottle no longer seen" in raw   # recorded locally...
     shared = " | ".join(e["what"] for e in api.recent_events(g, hours=12)["events"])
-    assert "reading" in shared and "holding" not in shared and "bottle" not in shared   # ...never shared
+    assert "reading" in shared and "playing" not in shared and "bottle" not in shared   # ...never shared
 
 
 def test_a_sensitive_moment_does_not_taint_a_later_unrelated_arrival(home):
     m, b, pipe, pol, api, g, feed = home
-    feed("living", S(1, ["holding a baby"], summary="holding a baby"), at(10))
+    feed("living", S(1, ["playing with a baby"], summary="holding a baby"), at(10))
     feed("living", S(0), at(10, 20), 4)
     feed("living", S(1, ["working on a laptop"]), at(15, 40))
     shared = [e["what"] for e in api.recent_events(g, hours=12)["events"]]
-    assert "1 person arrived" in shared and not any("holding" in t for t in shared)
+    assert "1 person arrived" in shared and not any("playing" in t for t in shared)
 
 
 def test_visual_sensitive_flags_protect_even_without_keywords(home):

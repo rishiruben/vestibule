@@ -27,7 +27,8 @@ _KEEP_PLURAL = {"glasses", "keys", "headphones", "scissors", "jeans", "shorts", 
 # Activity vocabulary: the first match wins, so "sitting on the sofa reading" -> "reading".
 _ACTIVITIES = [
     ("sleeping", ("sleep", "asleep", "napping", "nap")),
-    ("cooking", ("cook", "stir", "fry", "chop", "bak")),
+    ("cooking", ("cook", "stir", "fry", "chop", "bak", "preparing food", "preparing a meal", "preparing meal",
+                 "food prep", "making food", "making a meal", "making dinner", "making lunch", "making breakfast")),
     ("eating", ("eat", "dining", "having a meal", "lunch", "dinner", "breakfast")),
     ("drinking", ("drink",)),
     ("reading", ("read",)),
@@ -72,6 +73,7 @@ FIXTURES = {
     "blinds", "radiator", "fireplace", "mirror", "picture", "painting", "frame", "poster", "plant",
     "pillow", "cushion", "television", "tv", "monitor", "speaker", "outlet", "switch", "stairs",
     "staircase", "railing", "toilet", "bathtub", "shower", "vase", "decor", "decoration", "clock",
+    "faucet", "tap", "bulb", "pendant", "hood", "backsplash", "handle", "knob",
 }
 
 
@@ -110,15 +112,17 @@ def canon_activity(text: str) -> str:
 
 
 _FILLER = {"at", "the", "a", "an", "on", "in", "to", "with", "into", "around", "by", "of", "up", "down", "out"}
-POSTURES = {"standing", "sitting", "lying"}
+# Only activities that say what someone is doing become facts. Postures and passing through ("standing",
+# "sitting", "walking", "waiting") say nothing a resident or an agent would ask about, and they flicker
+# frame to frame, so "someone stopped standing" filled the timeline. Words outside the vocabulary
+# ("looking", "holding") are dropped for the same reason.
+POSTURES = {"standing", "sitting", "lying", "walking", "waiting", "resting"}
+TRACKED = {label for label, _ in _ACTIVITIES} - POSTURES
 
 
 def facts(scene: Scene) -> Set[Fact]:
     out: Set[Fact] = {("people", str(scene.people.count))}
-    acts = {canon_activity(a) for a in scene.people.activities if a}
-    if acts - POSTURES:   # "reading" says more than "sitting"; postures alone flicker frame to frame
-        acts -= POSTURES
-    out |= {("activity", a) for a in acts if a}
+    out |= {("activity", a) for a in (canon_activity(x) for x in scene.people.activities if x) if a in TRACKED}
     # One activity per pet kind and one place per object name within a frame. Models sometimes list
     # the same dog twice ("sleeping", "resting") or one newspaper in two places; keeping both makes the
     # one-place / one-activity rule below flip between them forever. The first mention wins.

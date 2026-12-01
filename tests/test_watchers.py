@@ -70,7 +70,7 @@ def test_watchers_evaluate_cooldown_watch_items_and_boundaries():
 
     # 3. Baby moment in living room during night window -> alert created locally if share-only,
     #    but completely withheld from AgentAPI.recent_alerts()!
-    feed(pipe, "living", S(1, ["holding a baby"], summary="holding a baby"), NOW - timedelta(minutes=10))
+    feed(pipe, "living", S(1, ["playing with a baby"], summary="holding a baby"), NOW - timedelta(minutes=10))
     feed(pipe, "living", S(), NOW - timedelta(minutes=8), 4)
     feed(pipe, "living", S(1, ["reading"]), NOW - timedelta(minutes=1))
 
@@ -79,7 +79,7 @@ def test_watchers_evaluate_cooldown_watch_items_and_boundaries():
     agent_alerts = api.recent_alerts(g, hours=24)
     assert agent_alerts["ok"]
     assert any("package" in a["what"] for a in agent_alerts["alerts"])
-    assert not any("baby" in a["what"].lower() or "holding" in a["what"].lower() for a in agent_alerts["alerts"])
+    assert not any("baby" in a["what"].lower() or "playing" in a["what"].lower() for a in agent_alerts["alerts"])
 
     # Empty-home rule hides presence/arrival alerts from agents too
     b.save(Rule("empty-home", "empty_home", "share", True, {}))

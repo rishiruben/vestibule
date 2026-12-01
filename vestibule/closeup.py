@@ -27,14 +27,17 @@ from typing import Awaitable, Callable, Deque, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageFilter
 
-from .changes import Change, canon_name
+from .changes import Change, canon_name, is_fixture
 from .scene import Scene
 
-SMALL_W = 320          # width of the low-resolution comparison picture (a wallet across a room is a few pixels at 160)
+SMALL_W = 640          # width of the comparison picture. At 320 a laptop lying flat on a dresser across the room
+                       # was a 2-pixel strip whose change blurred away below CHANGE_PX; at 640 it's a clear 19 x 4 patch
+BLUR = 0.6             # just enough blur to calm sensor noise without smearing thin things away
 CHANGE_PX = 20         # grey-level difference (0-255) at which a pixel counts as changed
 GATE_AREA = 0.1        # % of the picture that must change (in patches, not speckle) for a frame to count as new
-MIN_SPOT = 3           # smallest lasting change worth a close-up, in comparison pixels
-MIN_BOX = 9            # smallest spot worth a look (3 x 3 comparison pixels); a wallet is ~6 x 5
+MIN_SPOT = 12          # smallest lasting change worth a close-up, in comparison pixels
+MIN_BOX = 36           # smallest spot worth a look (6 x 6 comparison pixels); a wallet is ~12 x 10, a flat laptop 19 x 4
+GROW = 9               # nearby changed patches closer than this (comparison pixels) are one spot
 MAX_SPOT = 0.15        # a "spot" bigger than this share of the picture is a person or the lighting
 DWELL = 2              # frames in a row someone must stay at a spot for it to count as a stay
 MAX_LOOKS = 1          # spots looked at per frame (a few short model calls each); more wait for later frames, so describing frames never stalls
@@ -50,8 +53,8 @@ LIST_PROMPT = (
 )
 CHECK_PROMPT = 'Is there a {item} in this close-up? Reply only with JSON: {{"present": bool}}'
 WHERE_PROMPT = (
-    "This is a whole room with one spot marked by a red box. There is a {item} in the red box. What piece of "
-    'furniture is it on or in? Reply only with JSON: {{"furniture": str}}'
+    "The first picture is a whole room with one spot marked by a red box; the second is a close-up of that spot. "
+    'There is a {item} there. What piece of furniture is it on or in? Reply only with JSON: {{"furniture": str}}'
 )
 OPEN_PROMPT = (
     "Look at the close-up of the person. Is a drawer, cabinet door or bag open right next to their hands? "
@@ -74,10 +77,12 @@ _NOT_ITEMS = {"person", "people", "man", "woman", "hand", "hands", "arm", "shado
 # ---------------------------------------------------------------- low-resolution comparison
 
 def small(jpeg: bytes) -> Image.Image:
-    """A blurred grey picture 160 px wide: enough to see where things changed, cheap to compare."""
+    """A lightly blurred grey picture SMALL_W px wide: enough to see where things changed, cheap to compare."""
     with Image.open(io.BytesIO(jpeg)) as im:
-        h = max(1, round(SMALL_W * im.height / im.width))
-        return im.convert("L").resize((SMALL_W, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(1))
+        w = min(SMALL_W, im.width)                   # never enlarge a small frame: it only costs time
+        h = max(1, round(w * im.height / im.width))
+        im.draft("L", (w, h))                        # JPEG: decode at a reduced scale (about half the time at 1080p)
+        return im.convert("L").resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(BLUR))
 
 
 def changed(a: Image.Image, b: Image.Image) -> Image.Image:
@@ -94,13 +99,16 @@ def area(mask: Image.Image) -> float:
 def changed_area(a: Optional[Image.Image], b: Image.Image) -> float:
     """% of the picture that changed between two small pictures (100 if there's nothing to compare).
     Isolated changed pixels (sensor noise, especially at night) are ignored: only patches at least
-    3 pixels across count, which a person even far away still is."""
+    3 pixels across at half size count, which a person even far away still is. (Half size: this runs on
+    every frame and only has to say *whether* something changed, not where.)"""
     if a is None or a.size != b.size:
         return 100.0
+    if a.width >= 2 * 320:
+        a, b = a.reduce(2), b.reduce(2)
     return area(changed(a, b).filter(ImageFilter.MinFilter(3)))
 
 
-def spots(mask: Image.Image, *, grow: int = 5, min_px: int = MIN_SPOT) -> List[Box]:
+def spots(mask: Image.Image, *, grow: int = GROW, min_px: int = MIN_SPOT) -> List[Box]:
     """Bounding boxes of the separate changed patches in a mask, nearby patches joined."""
     m = mask.filter(ImageFilter.MaxFilter(grow)) if grow > 1 else mask
     w, h = m.size
@@ -137,9 +145,9 @@ def _frac(mask: Image.Image, box: Box) -> float:
 # ---------------------------------------------------------------- close-up crops
 
 def crop(jpeg: bytes, box: Box, small_size: Tuple[int, int], *, pad: float = 0.6,
-         min_side: float = 0.12, out_min: int = 384, out_max: int = 768) -> bytes:
+         min_side: float = 0.12, out_min: int = 384, out_max: int = 768, mark: bool = False) -> bytes:
     """Cut a spot (in small-picture coordinates) out of the full-resolution frame, with context around
-    it, and size it for the model."""
+    it, and size it for the model. `mark` outlines the spot (for the resident, never for the model)."""
     with Image.open(io.BytesIO(jpeg)) as im:
         im = im.convert("RGB")
         sx, sy = im.width / small_size[0], im.height / small_size[1]
@@ -155,6 +163,11 @@ def crop(jpeg: bytes, box: Box, small_size: Tuple[int, int], *, pad: float = 0.6
         scale = min(scale, out_max / max(c.size))
         if abs(scale - 1.0) > 0.01:
             c = c.resize((max(1, round(c.width * scale)), max(1, round(c.height * scale))), Image.LANCZOS)
+        if mark:
+            from PIL import ImageDraw
+            k, g = c.width / (r - l), max(6, c.width // 40)
+            ImageDraw.Draw(c).rounded_rectangle(((x0 - l) * k - g, (y0 - t) * k - g, (x1 - l) * k + g, (y1 - t) * k + g),
+                                                radius=g, outline=(255, 214, 10), width=max(2, c.width // 160))
         out = io.BytesIO()
         c.save(out, format="JPEG", quality=90)
         return out.getvalue()
@@ -181,7 +194,7 @@ def _patch(dst_jpeg: bytes, src_jpeg: bytes, box: Box, small_size: Tuple[int, in
         if d.size != s.size:
             return src_jpeg
         sx, sy = d.width / small_size[0], d.height / small_size[1]
-        g = 2  # a little margin: the blur spreads a change by a pixel or two
+        g = 3  # a little margin: the blur spreads a change by a pixel or two
         b = (max(0, int((box[0] - g) * sx)), max(0, int((box[1] - g) * sy)),
              min(d.width, int((box[2] + g) * sx)), min(d.height, int((box[3] + g) * sy)))
         d.paste(s.crop(b), b[:2])
@@ -193,8 +206,9 @@ def _patch(dst_jpeg: bytes, src_jpeg: bytes, box: Box, small_size: Tuple[int, in
 # ---------------------------------------------------------------- reading the answers
 
 def _item(v) -> str:
+    """A portable item's name, or "" for nothing / a person / furniture and fixtures (a faucet, a plant)."""
     name = canon_name(str(v or ""))
-    return "" if name in _UNSEEN or name in _NOT_ITEMS else name
+    return "" if name in _UNSEEN or name in _NOT_ITEMS or is_fixture(name) else name
 
 
 def _where(v) -> str:
@@ -210,6 +224,13 @@ def _head(name: str) -> str:
     """'white ceramic bowl' -> 'bowl': the noun that has to match between two looks."""
     words = [w for w in canon_name(name).split() if w not in _ADJ]
     return words[-1] if words else canon_name(name)
+
+
+def same_item(a: str, b: str) -> bool:
+    """'laptop' and 'silver laptop computer' are the same thing; 'laptop' and 'phone' aren't."""
+    wa = {w for w in canon_name(a).split() if w not in _ADJ}
+    wb = {w for w in canon_name(b).split() if w not in _ADJ}
+    return bool(wa and wb) and (_head(a) == _head(b) or _head(a) in wb or _head(b) in wa)
 
 
 def item_list(ans: Optional[dict]) -> Optional[List[str]]:
@@ -259,8 +280,13 @@ def action_change(ans: Optional[dict]) -> Optional[Change]:
 SURE = 0.8             # a name is recorded when the model is at least this sure of it, on two crops...
 MARGIN = 0.15          # ...clearly ahead of the next guess, and the item wasn't there before
 ASK_MIN = 0.45         # below SURE but at least this: ask the resident instead of guessing
-GONE_BEFORE, GONE_AFTER = 0.75, 0.35   # an item is gone if it was surely there before and isn't now
+GONE_BEFORE, GONE_AFTER = 0.85, 0.35   # an item is gone if it was surely there before and isn't now
+                                       # (0.75 let a "mouse" the model imagined on a coffee table count as gone)
 DRAWER_SURE = 0.8      # stops at drawers: how sure the capable model must be that one was opened
+GONE_CHECKS = 3        # items missing from the after-list checked one by one (the list order is arbitrary)
+MOVE_WINDOW_S = 1800   # an item that left one spot this recently and probably turned up at another was moved
+MAYBE_BEFORE = 0.5     # leaning "it was here" (named in the before-list too): counts only alongside a matching find elsewhere
+MAYBE_NEW = 0.25       # leaning "it's new here" (named in the after-list too): likewise; only orders a question
 NAME_PROMPT = (
     "A close-up of one small object on a surface in a home. What could it be? List up to 4 possibilities, most "
     'likely first. Reply only with JSON: {"items": [str]}'
@@ -283,9 +309,11 @@ class _Cam:
     ref_jpeg: Optional[bytes] = None
     ref_small: Optional[Image.Image] = None
     history: Deque[_Frame] = field(default_factory=lambda: deque(maxlen=HISTORY))
-    stay: List[int] = field(default_factory=list)         # frames in a row each pixel has differed from the reference
+    stay: Optional[Image.Image] = None                    # frames in a row each pixel has differed from the reference (capped at 255)
     stays: List[Tuple[Box, _Frame]] = field(default_factory=list)   # ended stays waiting for a close-up
     waiting: List[Tuple[Box, Image.Image]] = field(default_factory=list)   # spots that showed a person: skip until they change
+    gone: List[tuple] = field(default_factory=list)       # (item, where, when, sure) recently seen leaving a spot
+    appeared: List[tuple] = field(default_factory=list)   # (item, where, when, close-up, guesses) half-seen turning up somewhere
     looks: int = 0                                         # close-ups asked, for the stats
 
 
@@ -310,6 +338,7 @@ class Closeups:
         self.max_looks = max_looks
         self.cams: Dict[str, _Cam] = {}
         self.questions: list = []        # Question objects for the resident; the pipeline takes them
+        self.places: Optional[Callable[[str], str]] = None   # camera -> the resident's words for what it sees
 
     def reset(self, camera_id: str) -> None:
         self.cams.pop(camera_id, None)
@@ -328,19 +357,14 @@ class Closeups:
             # Start from the first view, even with someone in it; the next empty, settled view replaces it.
             self._set_ref(c, jpeg, cur)
             return
-        dpx = list(changed(c.ref_small, cur).getdata())
-        if len(c.stay) != len(dpx):
-            c.stay = [0] * len(dpx)
-        ended = bytearray(len(dpx))
-        for i, v in enumerate(dpx):
-            if v:
-                c.stay[i] += 1
-            else:
-                if c.stay[i] >= DWELL:
-                    ended[i] = 255
-                c.stay[i] = 0
-        if any(ended):
-            for box in spots(Image.frombytes("L", cur.size, bytes(ended)), grow=7, min_px=6):
+        diff = changed(c.ref_small, cur)
+        if c.stay is None or c.stay.size != cur.size:
+            c.stay = Image.new("L", cur.size, 0)
+        # Pixels that differed for DWELL frames in a row and now look like the reference again: a stay ended.
+        ended = ImageChops.multiply(c.stay.point(lambda v: 255 if v >= DWELL else 0), ImageChops.invert(diff))
+        c.stay = Image.composite(ImageChops.add(c.stay, Image.new("L", cur.size, 1)), Image.new("L", cur.size, 0), diff)
+        if ended.getbbox():
+            for box in spots(ended, grow=13, min_px=24):
                 frame = self._middle_of_stay(c, box)
                 if frame is not None:
                     c.stays.append((box, frame))
@@ -442,7 +466,7 @@ class Closeups:
         judged only once the room is empty."""
         size = cur.size
         b_med, a_med = crop(c.ref_jpeg, box, size, pad=0.3), crop(jpeg, box, size, pad=0.3)
-        a_tight = crop(jpeg, box, size, pad=0.1, min_side=0.06)
+        b_tight, a_tight = crop(c.ref_jpeg, box, size, pad=0.1, min_side=0.06), crop(jpeg, box, size, pad=0.1, min_side=0.06)
         before = item_list(await self.ask([b_med], LIST_PROMPT))
         after = item_list(await self.ask([a_med], LIST_PROMPT))
         if before is None or after is None:
@@ -450,9 +474,10 @@ class Closeups:
         person, added, removed = list_diff(before, after)
         _trace(f"look {camera_id} {box} before={before} after={after} added={added} removed={removed} person={person}")
         prob = self.prob or (lambda imgs, q: _no_prob())
-        if person and list_diff([], before)[0] and self.prob is not None:
-            # "Person" in the picture of the empty room too: a small model sees one in a stool or a coat.
-            # Asked directly, is someone really there?
+        if person and self.prob is not None and (not occupied or list_diff([], before)[0]):
+            # A "person" in a close-up of a room the describer says is empty, or in the picture of the empty
+            # room too: a small model sees one in a stool or a coat. Asked directly, is someone really there?
+            # (Without this, one imagined person had the same spot looked at again and again.)
             pp = await prob([a_med], "Is there a person in this picture?")
             person = pp is None or pp >= 0.5
             _trace(f"  person in both lists; P(person now)={pp}")
@@ -460,10 +485,30 @@ class Closeups:
             return "person", []
         out: List[Change] = []
         question = None
-        for name in ([] if occupied else removed[:1]):
-            pb, pa = await prob([b_med], PRESENT_Q.format(item=name)), await prob([a_med], PRESENT_Q.format(item=name))
-            if pb is not None and pa is not None and pb >= GONE_BEFORE and pa <= GONE_AFTER:
-                out.append(Change("object_gone", name))
+        maybe_gone: List[str] = []         # named by the list and leaning "gone", but not sure on their own
+        maybe_new = None                   # likewise for "new here"
+        best = None                        # (how clearly, name): every missing name is checked, the clearest wins
+        for name in ([] if occupied else removed[:GONE_CHECKS]):
+            # Was it surely there (on either close-up: a small model can miss it on one)? Then is it surely
+            # not there now (on both)?
+            q = PRESENT_Q.format(item=name)
+            pb = await prob([b_tight], q)
+            if pb is not None and pb < GONE_BEFORE:
+                pb = max(pb, (await prob([b_med], q)) or 0.0)
+            if pb is None or pb < MAYBE_BEFORE:
+                _trace(f"  gone? {name}: before={pb}")
+                continue
+            pa = [await prob([a_med], q), await prob([a_tight], q)]
+            _trace(f"  gone? {name}: before={pb:.2f} after={pa}")
+            if all(p is not None for p in pa) and max(pa) <= GONE_AFTER:
+                if pb >= GONE_BEFORE:
+                    if best is None or pb - max(pa) > best[0]:
+                        best = (pb - max(pa), name)
+                else:
+                    maybe_gone.append(name)
+        if best is not None:
+            out.append(Change("object_gone", best[1]))
+            maybe_gone = []
         # Name what's at the centre of the changed spot even if the list didn't mention anything new: the
         # pixels already say something is different here, and a small model's list often leaves out a
         # small dark thing. A name counts only if it wasn't there before.
@@ -473,34 +518,90 @@ class Closeups:
             for n in added[:1] + names:
                 if _item(n) and _head(n) not in seen:
                     seen.add(_head(n)); cands.append(n)
+            cands = cands[:4]
+            # Could it be something that just left another spot in this room? (A laptop off the coffee table,
+            # laid flat on the dresser, looked like "a book" to the model until it was asked about a laptop.)
+            self._recently(c.gone, "", ts)
+            for g in c.gone[-2:]:
+                if not any(same_item(g[0], n) for n in cands):
+                    cands.append(g[0])
             scored = []
-            for n in cands[:4]:
+            for n in cands:
                 pt = await prob([a_tight], PRESENT_Q.format(item=n))
                 scored.append((n, pt if pt is not None else 0.0))
             scored.sort(key=lambda x: -x[1])
             if scored:
                 top, p_top = scored[0]
                 p_med = await prob([a_med], PRESENT_Q.format(item=top))
+                # Was it there before? The higher of the two close-ups counts: a paper towel roll at the edge of
+                # the spot all along scored 0.28 on the wider one and 0.76 on the tight one.
                 pre = await prob([b_med], PRESENT_Q.format(item=top))
+                if pre is not None and pre <= 0.6:
+                    pre = max(pre, (await prob([b_tight], PRESENT_Q.format(item=top))) or 0.0)
                 conf = min(p_top, p_med if p_med is not None else p_top)
                 second = scored[1][1] if len(scored) > 1 else 0.0
                 _trace(f"  scored={scored} top={top} conf={conf:.2f} before={pre}")
+                # Leaning: named in the close-up's list as new (or something that just left another spot),
+                # at least MAYBE_NEW likely, and not there before.
+                # A match with something that just left another spot comes first.
+                maybe_new = next((n for n, p in scored if p >= MAYBE_NEW and (pre is None or pre <= 0.4 or n != top)
+                                  and self._recently_gone(c, n, ts)), None) or \
+                    next((n for n, p in scored if p >= MAYBE_NEW and (pre is None or pre <= 0.4 or n != top)
+                          and any(same_item(n, a) for a in added)), None)
                 if conf >= SURE and conf - second >= MARGIN and (pre is None or pre <= 0.4):
                     out.append(Change("object_appeared", top))
-                elif max(p for _, p in scored) >= ASK_MIN and (pre is None or pre <= 0.6) and after:
+                    maybe_new = None
+                elif (maybe_new and self._sure_gone(c, maybe_new, ts) and (pre is None or pre <= 0.4)
+                      and min(dict(scored)[maybe_new], (await prob([a_med], PRESENT_Q.format(item=maybe_new))) or 0.0) >= ASK_MIN):
+                    # Not sure enough on its own, but likely on both close-ups, and this very thing surely just
+                    # left another spot in this room: it was moved here.
+                    out.append(Change("object_appeared", maybe_new))
+                    maybe_new = None
+                elif (max(p for _, p in scored) >= ASK_MIN or (maybe_new and self._recently_gone(c, maybe_new, ts))) \
+                        and (pre is None or pre <= 0.6) and after:
                     # Ask only when the wider view shows something there at all: a speck the model can't
                     # see from a step back isn't worth the resident's time.
                     from .questions import Question
-                    shown = sorted([(top, conf)] + scored[1:], key=lambda x: -x[1])
-                    question = Question(camera_id, ts, "object", shown, image=a_med)
-        if out or question:
-            named = next((ch.subject for ch in out), None) or (question.candidates[0][0] if question else "object")
-            src = c.ref_jpeg if out and out[0].kind == "object_gone" else jpeg
-            w = await self.ask([context(src, box, size)], WHERE_PROMPT.format(item=named))
+                    # Every guess shown is scored the same way as the top one (on both crops, the lower
+                    # counts), so the order on screen is the model's real order.
+                    shown = [(top, conf)]
+                    for n, p_t in scored[1:]:
+                        p_m = await prob([a_med], PRESENT_Q.format(item=n)) if p_t >= 0.05 else 0.0
+                        shown.append((n, min(p_t, p_m if p_m is not None else p_t)))
+                    shown.sort(key=lambda x: -x[1])
+                    if maybe_new and self._recently_gone(c, maybe_new, ts):
+                        # It may well be the thing that just left another spot: offer that first.
+                        shown = [x for x in shown if x[0] == maybe_new] + [x for x in shown if x[0] != maybe_new]
+                    question = Question(camera_id, ts, "object", shown,
+                                        image=crop(jpeg, box, size, pad=0.6, min_side=0.08, mark=True))
+        if out or question or maybe_gone or maybe_new:
+            named = (next((ch.subject for ch in out), None) or (question.candidates[0][0] if question else None)
+                     or maybe_new or maybe_gone[0])
+            src = c.ref_jpeg if (out and out[0].kind == "object_gone") or (not out and not question and not maybe_new) else jpeg
+            prompt = WHERE_PROMPT.format(item=named)
+            view = self.places(camera_id) if self.places else ""
+            if view:
+                # The resident's own names for the furniture: "coffee table", not "couch"; "dresser", not "cabinet".
+                prompt += f" The resident describes this view as: {view}. If it's on one of those, use their name for it."
+            # The whole room says which furniture; the close-up shows what's right under it (on the whole room
+            # alone, a laptop on the coffee table was "on the couch" next to it).
+            w = await self.ask([context(src, box, size), crop(src, box, size, pad=0.3)], prompt)
             where = _where((w or {}).get("furniture")) if isinstance(w, dict) else ""
             out = [Change(ch.kind, ch.subject, where if ch.kind == "object_appeared" else "",
                           before=where or None if ch.kind == "object_gone" else None,
                           after=where or None if ch.kind == "object_appeared" else None) for ch in out]
+            out = [self._moved_here(c, camera_id, ch, ts) for ch in out]
+            # Findings that aren't sure on their own are remembered for a while. One that pairs with a match
+            # at another spot (the same thing leaving here and turning up there) becomes a question with that
+            # thing offered first, never a recorded fact: two unsure answers can share the same mistake (a
+            # wallet and a camera both called "mouse").
+            if maybe_gone and not any(ch.kind == "object_gone" for ch in out):
+                for name in maybe_gone:        # all of them: the model's list can name an imagined thing first
+                    c.gone.append((name, where, ts, False))
+                    self._ask_about_half_seen(c, camera_id, name, ts)
+            if maybe_new and not question and not any(ch.kind == "object_appeared" for ch in out):
+                c.appeared.append((maybe_new, where, ts, crop(jpeg, box, size, pad=0.6, min_side=0.08, mark=True),
+                                   [x for x in scored if x[1] >= 0.05][:4]))
             if question:
                 question.place = where
                 self.questions.append(question)
@@ -508,15 +609,52 @@ class Closeups:
 
     # ------------------------------------------------------------ helpers
 
+    @staticmethod
+    def _recently(entries: list, name: str, ts: datetime):
+        entries[:] = [e for e in entries if 0 <= (ts - e[2]).total_seconds() <= MOVE_WINDOW_S]
+        return next((e for e in entries if same_item(e[0], name)), None)
+
+    def _recently_gone(self, c: _Cam, name: str, ts: datetime):
+        return self._recently(c.gone, name, ts)
+
+    def _sure_gone(self, c: _Cam, name: str, ts: datetime):
+        g = self._recently(c.gone, name, ts)
+        return g if g is not None and g[3] else None
+
+    def _ask_about_half_seen(self, c: _Cam, camera_id: str, name: str, ts: datetime) -> None:
+        """Something just left a spot, and a little earlier this very thing was half-seen turning up at another
+        (too unsure to ask about then). Ask about that spot now, offering it first."""
+        a = self._recently(c.appeared, name, ts)
+        if a is None:
+            return
+        c.appeared.remove(a)
+        from .questions import Question
+        rest = [x for x in a[4] if not same_item(x[0], name)]
+        conf = next((p for n, p in a[4] if same_item(n, name)), 0.0)
+        self.questions.append(Question(camera_id, a[2], "object", [(name, conf)] + rest, place=a[1], image=a[3]))
+
+    def _moved_here(self, c: _Cam, camera_id: str, ch: Change, ts: datetime) -> Change:
+        """Remember what surely left a spot (and ask about any spot where it was half-seen turning up); an item
+        surely turning up that recently left another spot was moved."""
+        if ch.kind == "object_gone":
+            c.gone.append((ch.subject, ch.before or "", ts, True))
+            self._ask_about_half_seen(c, camera_id, ch.subject, ts)
+            return ch
+        g = self._recently_gone(c, ch.subject, ts) if ch.kind == "object_appeared" else None
+        if g is None or (g[1] and g[1] == ch.after):
+            return ch
+        c.gone.remove(g)
+        return Change("object_moved", g[0], before=g[1] or None, after=ch.after)
+
     def _set_ref(self, c: _Cam, jpeg: bytes, cur: Image.Image) -> None:
         c.ref_jpeg, c.ref_small = jpeg, cur
-        c.stay = [0] * (cur.width * cur.height)
+        c.stay = None
         c.waiting.clear()
 
     def _absorb(self, c: _Cam, jpeg: bytes, cur: Image.Image, box: Box) -> None:
         c.ref_jpeg = _patch(c.ref_jpeg, jpeg, box, cur.size)
         ref = c.ref_small.copy()
-        g = 2
+        g = 3
         b = (max(0, box[0] - g), max(0, box[1] - g), min(cur.width, box[2] + g), min(cur.height, box[3] + g))
         ref.paste(cur.crop(b), b[:2])
         c.ref_small = ref

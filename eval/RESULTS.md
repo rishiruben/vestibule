@@ -406,6 +406,44 @@ front of it). The fixes:
 |---|---|---|---|---|---|
 | 8 | 5 of 5 in 3 runs, 3 of 5 in 5 (the 6 s absence missed) | caught in 8 of 8 | asked in 8 of 8 (best guess remote control or mouse, shown at 0.34–0.68) | missed | 0 |
 
+### The wallet, the laptop and a quieter timeline — 2026-11-30
+
+Feedback on the demo: the wallet question sat in a separate card, the laptop was never noticed, and
+the timeline filled with "someone started/stopped standing". **Setup:** the step-by-step replay (each
+frame's close-ups finish before the next frame; measures the logic, not this Mac's speed), 2B model,
+same answer key. The model answers the same way run to run, so each change was checked with a replay.
+
+Why the laptop was missed (it was moved from the coffee table to the dresser during the second visit):
+- **The dresser:** a laptop lying flat on light wood across the room changed the comparison picture by
+  13 grey levels at 320 px wide; a change counts at 20. At 640 px (lighter blur) it is 24–25, a clear
+  19 × 4 patch. Per-frame cost stayed small: the "did anything change" check runs at half size, the
+  stay tracking is image arithmetic instead of a Python loop, and JPEGs are decoded at reduced scale.
+- **The coffee table:** the empty spot was found, but only the first name the before-list dropped was
+  checked, and the laptop was listed third. Now every missing name (up to 3) is checked and the clearest
+  wins. "Was it there before" uses the better of two crops; the bar went from 0.75 to 0.85 after a
+  "mouse" the model imagined there scored 0.76.
+- **Pairing the two spots:** something that left one spot this recently is added to the guesses at a
+  new spot. The model called the laptop on the dresser "a book" (0.41) until asked about a laptop.
+  A pairing is recorded as a move only when the item surely left (≥ 0.85) and is likely on both crops
+  at the new spot (≥ 0.45). Weaker pairings become a question with that item offered first: in one
+  run two unsure "mouse" answers (the wallet and something on the coffee table) paired into "mouse moved
+  from sofa to island", which is why weak pairings are never written down.
+- **Places:** the furniture question now gets the close-up as well as the marked whole room, plus the
+  resident's own description of the view. Couch → coffee table, cabinet → dresser.
+- Furniture and fixtures (faucet, plant, lamp) are never guesses; a guess that was there all along on
+  the tight crop (a paper towel roll at the edge of the saucepan's spot) is not asked about.
+
+| Replay (final code) | Bowl taken away | Wallet | Laptop moved | Bowl put on the back counter | Saucepan, keys, milk | Wrong facts |
+|---|---|---|---|---|---|---|
+| kitchen, 2B | recorded | asked (remote control 0.57, mouse 0.26) | asked at the dresser, laptop offered first | asked, white bowl offered first | missed | 0 |
+
+In the app, a question is now a timeline row where it happened ("Unknown item appeared at kitchen
+island"), with a zoomed close-up that outlines the spot, the guesses as buttons and a box to type the
+answer; the answer replaces the row with the event. With saved pictures off, the close-up is held in
+memory only. Activities are limited to ones that say what someone is doing (cooking, reading, eating…):
+postures and passing through ("standing", "walking", "waiting") are no longer recorded; this replay's
+only activity event is "someone started cooking".
+
 ### A home gym: counting any exercise
 
 **Setup:** one 3-minute video with five sets, cut into clips, run through the workout page in headless

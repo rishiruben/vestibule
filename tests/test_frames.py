@@ -132,7 +132,7 @@ def test_pipeline_keeps_one_frame_per_change_and_never_under_a_house_rule(tmp_pa
     outs = run_frames(pipe, monkeypatch, "bedroom", [S(1, ["sleeping"])] * 3)
     assert any(o.observation_id for o in outs) and not any(o.frame_saved for o in outs)
     # A content rule touched the moment (children): no frame, and not for its follow-up either
-    outs = run_frames(pipe, monkeypatch, "living", [S(1, ["holding a baby"], summary="parent holding a baby")] * 3
+    outs = run_frames(pipe, monkeypatch, "living", [S(1, ["playing with a baby"], summary="parent holding a baby")] * 3
                       + [S(1, ["reading"])] * 4, start=NOW + timedelta(minutes=10))
     assert not any(o.frame_saved for o in outs[:3])
     assert not any(o.frame_saved and any("baby" in c.subject for c in o.changes) for o in outs)

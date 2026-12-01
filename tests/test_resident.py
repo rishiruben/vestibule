@@ -29,7 +29,7 @@ def make():
     pipe = Pipeline(m, boundaries=b)
     times = [NOW - timedelta(seconds=60 - 10 * i) for i in range(3)]
     for t in times:
-        pipe.process_scene("living", S(1, ["holding a baby"], summary="parent holding a baby"), t - timedelta(minutes=30))
+        pipe.process_scene("living", S(1, ["playing with a baby"], summary="parent holding a baby"), t - timedelta(minutes=30))
     for t in times:
         pipe.process_scene("living", S(1, ["reading"], objects=[("keys", "coffee table")]), t)
         pipe.process_scene("bedroom", S(1, ["sleeping"]), t)
@@ -59,7 +59,7 @@ def test_boundaries_crud_and_preview():
     p = c.get("/api/boundaries/preview").json()
     shared = " ".join(e["text"] for e in p["events"])
     held = " ".join(e["text"] for e in p["held_back"])
-    assert "reading" in shared and "holding" not in shared and "holding" in held
+    assert "reading" in shared and "playing" not in shared and "playing" in held
     assert "bedroom" not in p["agent"]["rooms"] and p["withheld_by_rule"].get("children")
     r = c.put("/api/boundaries/empty-home", json={"kind": "empty_home", "scope": "share", "enabled": True, "params": {}})
     assert r.status_code == 200 and r.json()["guarantee"] == "hard"

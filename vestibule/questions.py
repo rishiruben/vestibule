@@ -5,9 +5,10 @@ a wallet? a mouse? a phone?") or an exercise it can't name becomes a question in
 is recorded until the resident answers; agents never see a question or a guess. The answer becomes
 an ordinary event, and a correction for that camera when the model's best guess was wrong.
 
-The close-up is kept encrypted with the saved-frames key, follows the saved-frames setting (no
-picture if saving is off), is visible only in the resident app, and is deleted once the question is
-answered or expires.
+The close-up is what the resident needs to answer, so every question keeps one, visible only in the
+resident app and deleted once the question is answered or expires. With saved pictures on it's kept
+on disk, encrypted with the saved-frames key; with saving off it's kept in memory only (nothing is
+written, and a restart forgets it).
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ class Question:
     kind: str                                   # "object" or "exercise"
     candidates: List[tuple]                     # [(name, confidence 0..1)], best first
     place: str = ""
-    image: Optional[bytes] = None               # the close-up (JPEG); kept only if saved pictures are on
+    image: Optional[bytes] = None               # the close-up (JPEG); on disk only if saved pictures are on
     ref: str = ""                               # what it's about, e.g. a workout set id
     meta: Dict[str, Any] = field(default_factory=dict)
 
@@ -49,6 +50,7 @@ class QuestionStore:
     def __init__(self, memory: Memory, frames=None):
         self.memory, self.db, self.frames = memory, memory.db, frames
         self.db.executescript(SCHEMA)
+        self._held: Dict[int, bytes] = {}      # close-ups kept in memory while saved pictures are off
 
     # ------------------------------------------------------------ asking
     def ask(self, q: Question) -> Optional[int]:
@@ -73,6 +75,8 @@ class QuestionStore:
             (utc_iso(q.ts), q.camera_id, q.kind, q.place,
              json.dumps([[n, round(float(c), 2)] for n, c in q.candidates][:5]), file, q.ref))
         self.db.commit()
+        if q.image and file is None:
+            self._held[cur.lastrowid] = q.image
         return cur.lastrowid
 
     # ------------------------------------------------------------ reading
@@ -89,7 +93,9 @@ class QuestionStore:
 
     def image(self, qid: int) -> Optional[bytes]:
         r = self.db.execute("SELECT file FROM questions WHERE id=? AND status='open'", (qid,)).fetchone()
-        if not r or not r["file"] or self.frames is None:
+        if r and not r["file"]:
+            return self._held.get(qid)
+        if not r or self.frames is None:
             return None
         try:
             return self.frames.fernet.decrypt((self.frames.dir / r["file"]).read_bytes())
@@ -99,7 +105,7 @@ class QuestionStore:
     def _row(self, r) -> Dict[str, Any]:
         d = dict(r)
         d["candidates"] = [{"name": n, "confidence": c} for n, c in json.loads(d["candidates"])]
-        d["has_image"] = bool(d.pop("file", None))
+        d["has_image"] = bool(d.pop("file", None)) or (d["status"] == "open" and d["id"] in self._held)
         return d
 
     # ------------------------------------------------------------ answering
@@ -125,6 +131,7 @@ class QuestionStore:
         return len(old)
 
     def _drop_file(self, qid: int) -> None:
+        self._held.pop(qid, None)
         r = self.db.execute("SELECT file FROM questions WHERE id=?", (qid,)).fetchone()
         if r and r["file"] and self.frames is not None:
             try:

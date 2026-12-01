@@ -44,6 +44,8 @@ class Pipeline:
                  frames=None, watchers=None, closeups=None, questions=None, verify_objects: bool = False):
         self.memory = memory
         self.closeups = closeups      # close-ups of small changes in a wide view (closeup.py)
+        if closeups is not None and household is not None and getattr(closeups, "places", 0) is None:
+            closeups.places = lambda cam: household.profile()["cameras"].get(cam, {}).get("in_view", "")
         self.questions = questions    # what to ask the resident instead of guessing (questions.py)
         self.verify_objects = verify_objects
         self._cl_tasks: Dict[str, Any] = {}

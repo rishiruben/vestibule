@@ -82,7 +82,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         return wrapped
 
     def ev(e: Dict[str, Any], now: datetime) -> Dict[str, Any]:
-        return {"id": e["id"], "time": local_time(e["ts"], tz), "when": local_when(e["ts"], tz, now),
+        return {"id": e["id"], "ts": e["ts"], "time": local_time(e["ts"], tz), "when": local_when(e["ts"], tz, now),
                 "room": e["room"], "camera": e["camera"], "kind": e["kind"], "text": e["text"],
                 "subject": e["subject"], "fixable": e["kind"] in fixable, "checkable": e["kind"] in checkable,
                 "frame": e["observation_id"] if frames is not None and frames.has(e["observation_id"]) else None}
@@ -104,12 +104,16 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
                           "private": boundaries._camera_blocked(s["camera_id"], "share", None) is not None})
         day0 = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
         events = [ev(e, now) for e in mem.events(now - timedelta(hours=24), now, limit=60, newest_first=True)]
+        # What Vestibule couldn't name goes on the timeline too, where it happened, with its close-up and
+        # a way to say what it was. Only here: agents see nothing until the resident answers.
+        asks = [{**q, "time": local_time(q["ts"], tz), "when": local_when(q["ts"], tz, now)}
+                for q in questions.open() if parse_iso(q["ts"]) >= now - timedelta(hours=24)]
         grants = [g for g in policy.grants() if g.active(now)]
         audit = policy.audit(limit=200)
         today_calls = [a for a in audit if parse_iso(a["ts"]) >= day0]
         return JSONResponse({
             "now": local_time(now.strftime("%Y-%m-%dT%H:%M:%SZ"), tz), "paused": bridge.paused,
-            "rooms": rooms, "events": events, "stats": mem.stats(day0, now),
+            "rooms": rooms, "events": events, "asks": asks, "stats": mem.stats(day0, now),
             "rules_on": len(boundaries.rules(enabled_only=True)), "household_set": household.profile()["set"],
             "agents": len(grants), "agent_calls_today": len(today_calls), "questions": questions.count_open(),
             "withheld_today": sum(1 for a in today_calls if a["reason"].startswith("withheld") or a["decision"] == "denied"),

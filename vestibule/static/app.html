@@ -119,7 +119,11 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .qimg { width: 180px; max-width: 40%; border-radius: 10px; border: 1px solid var(--line); }
 .qbadge { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--accent, #2e6b4f); color: #fff; font-size: 12px; font-weight: 650; text-align: center; }
-.question-card { border-color: var(--accent, #2e6b4f); }
+.timeline li.askrow { background: var(--accent-soft); border-radius: 10px; padding: 9px 10px; margin: 4px -10px; border-top: 0; }
+.timeline li.askrow + li { border-top: 0; }
+.timeline .askpanel { grid-column: 1 / -1; display: flex; gap: 14px; align-items: flex-start; }
+.timeline .askpanel .qimg { width: 220px; max-width: 42vw; display: block; }
+.unsure { font-size: 12px; font-weight: 600; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-left: 4px; }
 .checks label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--fg); }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.show { opacity: 1; }
@@ -142,6 +146,7 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
   .g2, .g3, .protections, .preview-cols { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .timeline li { grid-template-columns: 64px 1fr auto; } .timeline .r { display: none; }
+  .timeline .askpanel { flex-direction: column; } .timeline .askpanel .qimg { width: 100%; max-width: 360px; }
   .pet-row { grid-template-columns: 1fr 70px; } .pet-row input[type=text] { grid-column: 1 / 2; }
   .rule { grid-template-columns: 1fr; } .rule .controls { justify-content: flex-start; }
 }
@@ -206,7 +211,6 @@ views.home = async (main) => {
       <button class="btn sm" id="pauseBtn">Pause all cameras</button></div></div>
     <p class="lead">Only you see this page. Agents get only what your boundaries allow.</p>
     <div id="setupNudge"></div>
-    <div id="questions"></div>
     <div id="quickConfirm"></div>
     <div id="routineNotes"></div>
     <div class="kpis" id="kpis"></div>
@@ -232,41 +236,9 @@ views.home = async (main) => {
     try { const r = await api("/api/recap"); $("#recap").innerHTML = `<div style="margin-top:10px">${answerHTML(r.answer, r.facts, r.citations, r.warnings, r.source === "model" ? r.model : "Vestibule (no model)")}</div>`; }
     catch (err) { $("#recap").innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
   };
-  const drawQuestions = async () => {
-    const box = $("#questions"); if (!box) return;
-    if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // don't redraw under typing
-    const d = await api("/api/questions").catch(() => ({ questions: [] }));
-    const qs = d.questions || [];
+  const drawQuestions = (n) => {   // the open questions live in the timeline; the tab shows how many
     const tab = document.querySelector('a.tab[data-tab="home"]');
-    if (tab) { let b = tab.querySelector(".qbadge"); if (!b) { b = document.createElement("span"); b.className = "qbadge"; tab.appendChild(b); } b.textContent = qs.length || ""; b.hidden = !qs.length; }
-    if (!qs.length) { box.innerHTML = ""; return; }
-    const ask = (q) => q.kind === "exercise" ? "What exercise was this?"
-      : q.kind === "put_away" ? `Something was put in the ${q.place || "drawer"}. What was it?`
-      : q.kind === "taken_out" ? `Something was taken out of the ${q.place || "drawer"}. What was it?`
-      : `Something appeared${q.place ? ` on the ${q.place}` : ""}. What is it?`;
-    box.innerHTML = `<div class="card question-card" style="margin-bottom:14px">
-      <div class="row between"><h2 style="margin:0">Vestibule isn't sure</h2><span class="small muted">It asks instead of guessing. Agents see nothing until you answer.</span></div>
-      <div class="stack" style="margin-top:10px">${qs.map((q) => `
-        <div class="question row" data-q="${q.id}" style="gap:14px;align-items:flex-start">
-          ${q.has_image ? `<img class="qimg" alt="Close-up from ${esc(q.camera || "")}" src="/api/questions/${q.id}/image">` : ""}
-          <div style="flex:1;min-width:0">
-            <div><strong>${esc(ask(q))}</strong></div>
-            <div class="small muted" style="margin:2px 0 8px">${esc(q.room || q.camera || "")} · ${esc(q.when || "")}${q.candidates.length ? " · the model's guesses, with how sure it was:" : ""}</div>
-            <div class="row" style="flex-wrap:wrap;gap:6px">${q.candidates.map((c) => `<button class="btn sm" data-answer="${esc(c.name)}">${esc(c.name)} <span class="faint">${Math.round(c.confidence * 100)}%</span></button>`).join("")}</div>
-            <form class="row qform" style="gap:6px;margin-top:8px"><input type="text" placeholder="${q.kind === "exercise" ? "Name the exercise" : "Type what it is"}" aria-label="Answer"><button class="btn sm primary">Save</button>
-              <button type="button" class="btn sm" data-answer="">${q.kind === "exercise" ? "Skip" : "Nothing there"}</button></form>
-          </div>
-        </div>`).join("")}</div></div>`;
-    const send = async (id, answer) => {
-      const r = await api(`/api/questions/${id}/answer`, { method: "POST", body: { answer: answer || null } });
-      toast(r.recorded ? `Recorded: ${r.recorded}` : "Thanks, dismissed");
-      drawQuestions(); draw().catch(() => {});
-    };
-    box.querySelectorAll("[data-q]").forEach((row) => {
-      const id = Number(row.dataset.q);
-      row.querySelectorAll("[data-answer]").forEach((b) => b.onclick = () => send(id, b.dataset.answer));
-      row.querySelector(".qform").onsubmit = (e) => { e.preventDefault(); const v = row.querySelector("input").value.trim(); if (v) send(id, v); };
-    });
+    if (tab) { let b = tab.querySelector(".qbadge"); if (!b) { b = document.createElement("span"); b.className = "qbadge"; tab.appendChild(b); } b.textContent = n || ""; b.hidden = !n; }
   };
   let qcDismissed = false;
   const drawQuickConfirm = async () => {
@@ -300,10 +272,11 @@ views.home = async (main) => {
     $("#setupNudge").innerHTML = o.household_set ? "" : `<div class="ok-notice row between" style="margin-bottom:14px">
       <span>Tell Vestibule about your home (pets, what each camera sees). It fixes labels like a dog being called a cat.</span>
       <a class="btn sm" href="#household">Set up</a></div>`;
-    if (openEvent === null) drawTimeline(o.events);   // don't redraw under an open review panel
+    drawQuestions((o.asks || []).length);
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#timeline");
+    if (openEvent === null && !typing) drawTimeline(o.events, o.asks || [], () => draw().catch(() => {}));   // don't redraw under an open panel or typing
   };
   await draw();
-  await drawQuestions();
   await drawQuickConfirm();
   api("/api/pets").then((p) => {
     const box = $("#routineNotes");
@@ -312,19 +285,53 @@ views.home = async (main) => {
       box.innerHTML = `<div class="ok-notice" style="margin-bottom:14px"><strong>Routine insights:</strong> ${notes.map((n) => esc(n)).join(" · ")}</div>`;
     }
   }).catch(() => {});
-  refreshTimer = setInterval(() => { draw().catch(() => {}); drawQuestions().catch(() => {}); }, 5000);
+  refreshTimer = setInterval(() => { draw().catch(() => {}); }, 5000);
 };
 
 /* ------------------------------------------------------------------ timeline review */
 let openEvent = null;
-function drawTimeline(events) {
+function askText(q) {
+  const at = q.place ? ` at ${q.place}` : "";
+  return q.kind === "exercise" ? "Unknown exercise"
+    : q.kind === "put_away" ? `Something was put in the ${q.place || "drawer"}`
+    : q.kind === "taken_out" ? `Something was taken out of the ${q.place || "drawer"}`
+    : `Unknown item appeared${at}`;
+}
+function askHTML(q) {
+  return `<li class="askrow" data-q="${q.id}"><span class="t">${esc(q.time)}</span><span class="r">${esc(q.room || q.camera || "")}</span>
+    <span><strong>${esc(askText(q))}</strong> <span class="unsure">not sure</span></span><span class="acts"></span>
+    <div class="askpanel">
+      ${q.has_image ? `<a href="/api/questions/${q.id}/image" target="_blank" rel="noopener"><img class="qimg" alt="Close-up of what it couldn't name, from ${esc(q.camera || "")}" src="/api/questions/${q.id}/image"></a>` : ""}
+      <div style="flex:1;min-width:0">
+        <div class="small muted" style="margin-bottom:6px">${q.kind === "exercise" ? "What exercise was this?" : "What is it?"} Agents see nothing until you say.${q.candidates.length ? " The model's guesses, and how sure it was:" : ""}</div>
+        <div class="row" style="flex-wrap:wrap;gap:6px">${q.candidates.map((c) => `<button class="btn sm" data-answer="${esc(c.name)}">${esc(c.name)} <span class="faint">${Math.round(c.confidence * 100)}%</span></button>`).join("")}</div>
+        <form class="row qform" style="gap:6px;margin-top:8px"><input type="text" placeholder="${q.kind === "exercise" ? "Name the exercise" : "Type what it is"}" aria-label="What it is"><button class="btn sm primary">Save</button>
+          <button type="button" class="btn sm" data-answer="">${q.kind === "exercise" ? "Skip" : "Nothing there"}</button></form>
+      </div>
+    </div></li>`;
+}
+function drawTimeline(events, asks = [], redraw = () => {}) {
   const tl = $("#timeline"); if (!tl) return;
-  tl.innerHTML = events.length ? events.map((e) => `<li data-ev="${e.id}"><span class="t">${esc(e.time)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span>
+  const rows = [...events.map((e) => ({ ts: e.ts || "", e })), ...asks.map((q) => ({ ts: q.ts || "", q }))]
+    .sort((a, b) => (b.ts > a.ts ? 1 : b.ts < a.ts ? -1 : 0));
+  tl.innerHTML = rows.length ? rows.map(({ e, q }) => q ? askHTML(q) : `<li data-ev="${e.id}"><span class="t">${esc(e.time)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span>
       <span class="acts">${e.frame ? `<button class="linkbtn" data-act="view">View</button>` : ""}<button class="linkbtn" data-act="fix">${e.fixable ? "Fix" : "Remove"}</button></span></li>`).join("")
     : `<li class="empty" style="display:block">Nothing noticed in the last 24 hours.</li>`;
   tl.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => {
     const li = b.closest("li"); const e = events.find((x) => x.id === Number(li.dataset.ev));
     openPanel(li, e, b.dataset.act, events);
+  });
+  const send = async (id, answer) => {
+    try {
+      const r = await api(`/api/questions/${id}/answer`, { method: "POST", body: { answer: answer || null } });
+      toast(r.recorded ? `Recorded: ${r.recorded}` : "Thanks, dismissed");
+    } catch (err) { toast(err.message); }
+    document.activeElement?.blur?.(); redraw();
+  };
+  tl.querySelectorAll("li[data-q]").forEach((row) => {
+    const id = Number(row.dataset.q);
+    row.querySelectorAll("[data-answer]").forEach((b) => b.onclick = () => send(id, b.dataset.answer));
+    row.querySelector(".qform").onsubmit = (ev) => { ev.preventDefault(); const v = row.querySelector("input").value.trim(); if (v) send(id, v); };
   });
 }
 

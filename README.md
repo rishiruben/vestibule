@@ -82,9 +82,15 @@ request, answered or refused, is logged with what was held back. Revoke access a
 **Item finder.** Vestibule tracks where portable things were last seen and follows them from room to
 room: keys, phones, parcels, mugs. In a wide view, when a room empties it takes close-ups of the spots
 that changed, from the full-resolution frame, so a small item left on a counter isn't missed. Each name
-has to pass a yes/no confidence check before it reaches the timeline; when the model can't tell a wallet
-from a mouse, Vestibule asks you in the app instead of guessing, and agents never see the guess. With a
-larger local model (`--closeup-model`) it also notices things put in or taken out of drawers.
+has to pass a yes/no confidence check before it reaches the timeline. When the model can't tell a wallet
+from a mouse, the timeline shows "unknown item" where it happened, with the zoomed-in close-up and the
+model's guesses, and one tap or a typed word says what it was; agents never see the guess. An item that
+surely leaves one spot and turns up at another is recorded as moved; when that's only likely, the
+question offers it first ("laptop?").
+With a larger local model (`--closeup-model`) it also notices things put in or taken out of drawers.
+
+The timeline keeps to changes worth knowing: comings and goings, activities like cooking or reading,
+and things that appear, move or go. Postures and passing through ("standing", "walking") aren't recorded.
 
 <picture>
   <source srcset="docs/assets/app-items-dark.webp" media="(prefers-color-scheme: dark)">

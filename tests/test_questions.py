@@ -55,7 +55,12 @@ def test_questions_expire_and_follow_the_saved_pictures_setting(tmp_path):
     assert qs.expire() == 1 and qs.get(old)["status"] == "expired" and not list((tmp_path / "frames").glob("*.hbq"))
     fs.set_settings(enabled=False)
     qid = qs.ask(wallet_question())
-    assert qs.get(qid)["has_image"] is False and not list((tmp_path / "frames").glob("*.hbq"))
+    # Saving off: nothing written to disk, but the close-up is still there to answer the question from
+    assert not list((tmp_path / "frames").glob("*.hbq"))
+    assert qs.get(qid)["has_image"] and qs.image(qid)[:2] == b"\xff\xd8"
+    qs.close(qid, "wallet")
+    assert qs.image(qid) is None and not qs.get(qid)["has_image"]
+    assert QuestionStore(m, fs).image(qid) is None                      # a restart forgets it
 
 
 def test_answering_records_the_event_and_teaches_the_camera(tmp_path):
@@ -64,13 +69,20 @@ def test_answering_records_the_event_and_teaches_the_camera(tmp_path):
     pipe = Pipeline(m, boundaries=b, frames=fs, questions=qs)
     c = TestClient(build_app(Bridge(pipe), start_bridge=False, policy=Policy(m), boundaries=b))
     qid = qs.ask(wallet_question())
-    assert c.get("/api/overview").json()["questions"] == 1
+    o = c.get("/api/overview").json()
+    assert o["questions"] == 1
+    # It's on the timeline too, where it happened, with its close-up, guesses and time, ready to answer there
+    (a,) = o["asks"]
+    assert a["id"] == qid and a["has_image"] and a["place"] == "island" and a["time"] and a["ts"]
+    assert [x["name"] for x in a["candidates"]] == ["computer mouse", "remote control", "wallet"]
     listed = c.get("/api/questions").json()["questions"]
     assert listed[0]["id"] == qid and listed[0]["when"]
     assert c.get(f"/api/questions/{qid}/image").headers["content-type"] == "image/jpeg"
     assert c.get("/api/questions", headers={"host": "evil.example"}).status_code == 403      # this machine only
     r = c.post(f"/api/questions/{qid}/answer", json={"answer": "Wallet"}).json()
     assert r["recorded"] == "wallet appeared at island"
+    o = c.get("/api/overview").json()
+    assert not o["asks"] and o["events"][0]["text"] == "wallet appeared at island" and o["events"][0]["ts"] == a["ts"]
     assert [e["text"] for e in m.events()] == ["wallet appeared at island"]
     assert m.db.execute("SELECT wrong, right FROM corrections WHERE camera_id='kitchen'").fetchone()[:] == ("computer mouse", "wallet")
     assert c.post(f"/api/questions/{qid}/answer", json={"answer": "wallet"}).status_code == 404   # answered already
