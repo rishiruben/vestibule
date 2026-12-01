@@ -50,6 +50,10 @@ class QuestionStore:
     def __init__(self, memory: Memory, frames=None):
         self.memory, self.db, self.frames = memory, memory.db, frames
         self.db.executescript(SCHEMA)
+        try:                                   # a line of context shown with the question (added later)
+            self.db.execute("ALTER TABLE questions ADD COLUMN note TEXT")
+        except Exception:  # noqa: BLE001  (already there)
+            pass
         self._held: Dict[int, bytes] = {}      # close-ups kept in memory while saved pictures are off
 
     # ------------------------------------------------------------ asking
@@ -71,9 +75,10 @@ class QuestionStore:
             with os.fdopen(fd, "wb") as f:
                 f.write(self.frames.fernet.encrypt(q.image))
         cur = self.db.execute(
-            "INSERT INTO questions(ts, camera_id, kind, place, candidates, file, ref) VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO questions(ts, camera_id, kind, place, candidates, file, ref, note) VALUES (?,?,?,?,?,?,?,?)",
             (utc_iso(q.ts), q.camera_id, q.kind, q.place,
-             json.dumps([[n, round(float(c), 2)] for n, c in q.candidates][:5]), file, q.ref))
+             json.dumps([[n, round(float(c), 2)] for n, c in q.candidates][:5]), file, q.ref,
+             str(q.meta.get("note") or "")[:160]))
         self.db.commit()
         if q.image and file is None:
             self._held[cur.lastrowid] = q.image

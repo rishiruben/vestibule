@@ -505,7 +505,8 @@ class Closeups:
                     if best is None or pb - max(pa) > best[0]:
                         best = (pb - max(pa), name)
                 else:
-                    maybe_gone.append(name)
+                    maybe_gone.append((pb - max(pa), name))
+        maybe_gone = [n for _, n in sorted(maybe_gone, reverse=True)]   # the clearest first (it names the place)
         if best is not None:
             out.append(Change("object_gone", best[1]))
             maybe_gone = []
@@ -544,7 +545,7 @@ class Closeups:
                 # Leaning: named in the close-up's list as new (or something that just left another spot),
                 # at least MAYBE_NEW likely, and not there before.
                 # A match with something that just left another spot comes first.
-                maybe_new = next((n for n, p in scored if p >= MAYBE_NEW and (pre is None or pre <= 0.4 or n != top)
+                maybe_new = next((n for n, p in scored if p >= MAYBE_NEW and (pre is None or pre <= 0.6 or n != top)
                                   and self._recently_gone(c, n, ts)), None) or \
                     next((n for n, p in scored if p >= MAYBE_NEW and (pre is None or pre <= 0.4 or n != top)
                           and any(same_item(n, a) for a in added)), None)
@@ -569,11 +570,13 @@ class Closeups:
                         p_m = await prob([a_med], PRESENT_Q.format(item=n)) if p_t >= 0.05 else 0.0
                         shown.append((n, min(p_t, p_m if p_m is not None else p_t)))
                     shown.sort(key=lambda x: -x[1])
-                    if maybe_new and self._recently_gone(c, maybe_new, ts):
-                        # It may well be the thing that just left another spot: offer that first.
+                    g = self._recently_gone(c, maybe_new, ts) if maybe_new else None
+                    if g is not None:
+                        # It may well be the thing that just left another spot: offer that first, and say why.
                         shown = [x for x in shown if x[0] == maybe_new] + [x for x in shown if x[0] != maybe_new]
                     question = Question(camera_id, ts, "object", shown,
-                                        image=crop(jpeg, box, size, pad=0.6, min_side=0.08, mark=True))
+                                        image=crop(jpeg, box, size, pad=0.6, min_side=0.08, mark=True),
+                                        meta={"note": _left_note(g)} if g is not None else {})
         if out or question or maybe_gone or maybe_new:
             named = (next((ch.subject for ch in out), None) or (question.candidates[0][0] if question else None)
                      or maybe_new or maybe_gone[0])
@@ -604,6 +607,8 @@ class Closeups:
                                    [x for x in scored if x[1] >= 0.05][:4]))
             if question:
                 question.place = where
+                if question.meta.get("note") and where and f"left the {where}." in question.meta["note"]:
+                    question.meta = {}         # "appeared at the island; may be the bowl that left the island": no
                 self.questions.append(question)
         return "done", out
 
@@ -631,7 +636,9 @@ class Closeups:
         from .questions import Question
         rest = [x for x in a[4] if not same_item(x[0], name)]
         conf = next((p for n, p in a[4] if same_item(n, name)), 0.0)
-        self.questions.append(Question(camera_id, a[2], "object", [(name, conf)] + rest, place=a[1], image=a[3]))
+        g = self._recently(c.gone, name, ts)
+        self.questions.append(Question(camera_id, a[2], "object", [(name, conf)] + rest, place=a[1], image=a[3],
+                                       meta={"note": _left_note(g)} if g is not None else {}))
 
     def _moved_here(self, c: _Cam, camera_id: str, ch: Change, ts: datetime) -> Change:
         """Remember what surely left a spot (and ask about any spot where it was half-seen turning up); an item
@@ -673,6 +680,15 @@ class Closeups:
         frames = [f for f in list(c.history)[:-1]
                   if f.small.size == c.ref_small.size and _frac(changed(c.ref_small, f.small), box) > 0.15]
         return frames[len(frames) // 2] if frames else None
+
+
+def _left_note(g) -> str:
+    """Why a question offers something first: it just left another spot. The place is named only when the
+    removal was sure: for an unsure one, the model's furniture answer is unsure too (a laptop's coffee table
+    came back as "sofa" or "coffee table" depending on the reference picture)."""
+    if g[1] and g[3]:
+        return f"It may be the {g[0]} that just left the {g[1]}."
+    return f"It may be the {g[0]} that just went missing from another spot."
 
 
 async def _no_prob():

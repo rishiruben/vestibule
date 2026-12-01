@@ -119,10 +119,11 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .qimg { width: 180px; max-width: 40%; border-radius: 10px; border: 1px solid var(--line); }
 .qbadge { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--accent, #2e6b4f); color: #fff; font-size: 12px; font-weight: 650; text-align: center; }
-.timeline li.askrow { background: var(--accent-soft); border-radius: 10px; padding: 9px 10px; margin: 4px -10px; border-top: 0; }
+.timeline li.askrow { background: var(--accent-soft); border-radius: 10px; padding: 7px 10px; margin: 3px -10px; border-top: 0; row-gap: 6px; }
 .timeline li.askrow + li { border-top: 0; }
 .timeline .askpanel { grid-column: 1 / -1; display: flex; gap: 14px; align-items: flex-start; }
-.timeline .askpanel .qimg { width: 220px; max-width: 42vw; display: block; }
+.timeline .askpanel .qimg { width: 180px; max-width: 42vw; display: block; }
+.timeline .asknote { color: var(--accent); margin-top: 2px; font-weight: 500; }
 .unsure { font-size: 12px; font-weight: 600; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-left: 4px; }
 .checks label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--fg); }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
@@ -299,11 +300,11 @@ function askText(q) {
 }
 function askHTML(q) {
   return `<li class="askrow" data-q="${q.id}"><span class="t">${esc(q.time)}</span><span class="r">${esc(q.room || q.camera || "")}</span>
-    <span><strong>${esc(askText(q))}</strong> <span class="unsure">not sure</span></span><span class="acts"></span>
+    <span><strong>${esc(askText(q))}</strong> <span class="unsure">not sure</span>${q.note ? `<div class="small asknote">${esc(q.note)}</div>` : ""}</span><span class="acts"></span>
     <div class="askpanel">
       ${q.has_image ? `<a href="/api/questions/${q.id}/image" target="_blank" rel="noopener"><img class="qimg" alt="Close-up of what it couldn't name, from ${esc(q.camera || "")}" src="/api/questions/${q.id}/image"></a>` : ""}
       <div style="flex:1;min-width:0">
-        <div class="small muted" style="margin-bottom:6px">${q.kind === "exercise" ? "What exercise was this?" : "What is it?"} Agents see nothing until you say.${q.candidates.length ? " The model's guesses, and how sure it was:" : ""}</div>
+        <div class="small muted" style="margin-bottom:6px">${q.kind === "exercise" ? "What exercise was this?" : "What is it?"} Agents see nothing until you say.${q.candidates.length ? " The model's guesses:" : ""}</div>
         <div class="row" style="flex-wrap:wrap;gap:6px">${q.candidates.map((c) => `<button class="btn sm" data-answer="${esc(c.name)}">${esc(c.name)} <span class="faint">${Math.round(c.confidence * 100)}%</span></button>`).join("")}</div>
         <form class="row qform" style="gap:6px;margin-top:8px"><input type="text" placeholder="${q.kind === "exercise" ? "Name the exercise" : "Type what it is"}" aria-label="What it is"><button class="btn sm primary">Save</button>
           <button type="button" class="btn sm" data-answer="">${q.kind === "exercise" ? "Skip" : "Nothing there"}</button></form>

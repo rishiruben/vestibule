@@ -424,6 +424,7 @@ def test_something_that_just_left_another_spot_is_among_the_guesses_at_a_new_spo
     assert "Is there a laptop in this close-up?" in model.asked[-12:]
     (q,) = cl.questions
     assert q.candidates[0][0] == "laptop" and "book" in [n for n, _ in q.candidates]
+    assert q.meta["note"] == "It may be the laptop that just went missing from another spot."   # unsure removal: no place
 
 
 def test_an_imagined_item_barely_there_before_does_not_count_as_gone():

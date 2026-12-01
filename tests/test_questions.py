@@ -102,3 +102,11 @@ def test_agents_have_no_way_to_questions():
     for mod in (agent_api, mcp_server):
         src = inspect.getsource(mod)
         assert "QuestionStore" not in src and ".questions" not in src and "/api/questions" not in src
+
+
+def test_a_question_keeps_its_note(tmp_path):
+    m, fs, qs = setup(tmp_path)
+    qid = qs.ask(Question("kitchen", NOW, "object", [("laptop", 0.29), ("book", 0.41)], place="dresser",
+                          meta={"note": "It may be the laptop that just left the coffee table."}))
+    assert qs.get(qid)["note"] == "It may be the laptop that just left the coffee table."
+    assert QuestionStore(m, fs).get(qid)["note"]          # the column survives reopening the store
