@@ -96,8 +96,8 @@ def test_webhook_delivery_skips_withheld_alerts_and_delivers_allowed():
     ws.save(Watcher("hook", "Local hook", "item_appeared",
                     params={"cameras": ["porch"]}, cooldown_s=0, webhook_url="http://127.0.0.1:9999/hook"))
 
-    # Laptop is in valuables (withheld): webhook must NOT fire
-    outs_val = feed(pipe, "porch", S(objects=[("laptop", "bench")]), NOW - timedelta(minutes=10))
+    # Jewelry is in valuables (withheld): webhook must NOT fire
+    outs_val = feed(pipe, "porch", S(objects=[("jewelry box", "bench")]), NOW - timedelta(minutes=10))
     # Parcel is allowed: webhook MUST fire
     outs_pkg = feed(pipe, "porch", S(objects=[("parcel", "mat")]), NOW - timedelta(minutes=5))
     all_alerts = [a for o in outs_val + outs_pkg for a in o.alerts]
@@ -112,7 +112,7 @@ def test_webhook_delivery_skips_withheld_alerts_and_delivers_allowed():
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     delivered = asyncio.run(ws.deliver_webhooks(all_alerts, client=client))
     assert delivered == 1
-    assert len(posted) == 1 and "parcel" in posted[0] and "laptop" not in posted[0]
+    assert len(posted) == 1 and "parcel" in posted[0] and "jewelry" not in posted[0]
 
 
 def test_resident_watcher_and_alert_routes():

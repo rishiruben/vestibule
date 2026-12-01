@@ -206,11 +206,13 @@ def test_close_up_findings_go_through_corrections_and_house_rules():
     pipe = Pipeline(m, boundaries=b, household=h)
     from vestibule.changes import Change
     out = pipe.process_scene("kitchen", EMPTY, T0, extra=[Change("object_appeared", "mouse", "close-up", after="island"),
-                                                          Change("object_appeared", "laptop", "close-up", after="dresser")])
+                                                          Change("object_appeared", "laptop", "close-up", after="dresser"),
+                                                          Change("object_appeared", "jewelry box", "close-up", after="dresser")])
     subjects = {c.subject: c for c in out.changes}
     assert "wallet" in subjects and "mouse" not in subjects
     tags = {e["subject"]: e["tags"] for e in m.events()}
-    assert "valuables" in tags["laptop"]                                        # a valuable: recorded, withheld from agents
+    assert "valuables" not in tags["laptop"]                                    # everyday things stay findable
+    assert "valuables" in tags["jewelry box"]                                   # a valuable: recorded, withheld from agents
 
 
 def test_parsing_helpers():

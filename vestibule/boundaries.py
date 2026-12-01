@@ -40,11 +40,11 @@ TOPICS: Dict[str, Dict[str, Any]] = {
     "valuables": {
         "whole_scene": False,
         "label": "Valuables and security",
-        "help": "Where valuables are, and anything about locks, safes, alarms or weapons.",
+        "help": "Jewelry, cash, documents, and anything about locks, safes, alarms or weapons. Everyday things people look for (laptop, phone, keys, wallet) stay findable.",
         "words": ["jewelry", "jewellery", "necklace", "bracelet", "ring", "earring", "watch", "cash", "money",
                   "safe", "vault", "lockbox", "passport", "credit card", "checkbook", "gun", "firearm",
                   "rifle", "pistol", "ammunition", "alarm", "keypad", "security system", "door lock",
-                  "spare key", "laptop", "camera bag", "gold", "silver"],
+                  "spare key", "gold", "silver"],
     },
     "health": {
         "whole_scene": True,

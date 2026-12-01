@@ -1,10 +1,15 @@
 # Vestibule
 
-**You decide what your AI agents know about your home.**
+**A local layer between your personal data and the AI agents you use.**
 
-Vestibule sits between your home's cameras and the AI agents you use, such as Hermes, Claude or any
-MCP client. Everything your cameras see is processed on a computer in your home, and each agent gets
-only what you choose to share with it. You can see every request, and take access back at any time.
+Vestibule runs on your own computer, between what you want to keep private and the agents and
+harnesses you use, such as Hermes, Claude or any MCP client. Raw input comes in, a local model turns
+it into text (redacted images are planned), your rules decide what each agent may see, and agents get
+only that. You can see every request, and take access back at any time.
+
+Today its inputs are home cameras and workout videos. The same layer could sit in front of any
+sensitive input: home robots and wearables with cameras, audio, and records like finances and health.
+Those aren't built yet.
 
 <picture>
   <source srcset="docs/assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
@@ -13,9 +18,9 @@ only what you choose to share with it. You can see every request, and take acces
 
 ## Why
 
-Agents are getting useful around the house: "is anyone home?", "where did I leave my keys?", "did the
-package arrive?", "has the dog eaten?". To help, they need to know what's going on at home. Today that
-usually means handing a cloud service your camera feeds and trusting it with everything they show.
+Agents get more useful the more they know about you: "is anyone home?", "where did I leave my keys?",
+"did the package arrive?", "how did my workout go?". Today that usually means handing a cloud service
+the raw data, such as your camera feeds, and trusting it with everything in it.
 
 Vestibule puts you in charge of that instead. A vestibule is the small room between the front door and
 the rest of the house, where visitors wait. Agents ask at the door, and you decide what they're told.

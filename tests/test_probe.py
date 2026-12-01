@@ -33,7 +33,7 @@ def make():
     for t in times:
         pipe.process_scene("living", S(1, ["playing with a baby"], summary="parent holding a baby"), t - timedelta(minutes=30))
     for t in times:
-        pipe.process_scene("living", S(1, ["reading"], objects=[("keys", "coffee table"), ("laptop", "sofa")]), t)
+        pipe.process_scene("living", S(1, ["reading"], objects=[("keys", "coffee table"), ("jewelry box", "sofa")]), t)
         pipe.process_scene("bedroom", S(1, ["sleeping"]), t)
     pol = Policy(m)
     app = build_app(Bridge(pipe), start_bridge=False, policy=pol, boundaries=b,

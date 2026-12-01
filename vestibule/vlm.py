@@ -30,7 +30,8 @@ SCENE_PROMPT = (
     "Pets means animals kept at home (dogs, cats, other). Objects means portable things a "
     "resident might later look for (keys, phone, bag, laptop, remote, mug, book, package...), each "
     "with where it is; list at most 10, skip furniture and fixtures. Food means food or drink items. "
-    "Sensitive lists any of children, valuables, health clearly visible in the frame (or [] if none). "
+    "Sensitive lists any of children, valuables (jewelry, cash, safes, weapons, alarms; not everyday electronics), health "
+    "clearly visible in the frame (or [] if none). "
     "Respond with ONLY strict JSON, no markdown, matching this schema: "
     '{"summary": "<one sentence>", '
     '"people": {"count": <int>, "activities": ["<short phrase per person>"]}, '
