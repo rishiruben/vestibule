@@ -110,8 +110,8 @@ same house rules.
 active at which hours, and points out what's unusual.
 
 **Rep coach.** Film yourself with a phone or laptop. Pose tracking runs on that device and counts reps
-of any exercise, with no list to choose from: it finds the movement your body repeats. The local
-vision model names the exercise after the set. Squats, push-ups, curls and lunges also get detailed
+with automatic exercise detection: it finds the movement your body repeats, and the local vision
+model names the exercise after the set. Squats, push-ups, curls and lunges also get detailed
 form checks. It can say the count out loud, and after each set the local model writes two sentences
 of coaching. Agents with the "workouts" permission
 see the numbers, never the frames.
