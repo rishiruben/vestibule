@@ -100,6 +100,9 @@ Hermes supports HTTP MCP servers with custom headers
 | `read_document(document_id)` | same | One document (up to 8 000 characters); chosen details appear as `[removed]` |
 | `see_room(room)` | full, and pictures turned on for that camera | The latest saved picture with people, faces and privacy masks blurred locally, or nothing if any doubt |
 
+Home Assistant entities brought in with `vestibule ha set --entity` appear in `recent_events` as
+"sensors" events (for example "front door opened"), only for agents whose access includes `sensors`.
+
 Documents are blocked for every agent and source until you pick a rule:
 
 - **send**: the text as it is, minus your own house-rule words.

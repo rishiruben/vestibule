@@ -15,7 +15,7 @@ from .memory import Memory, parse_iso, utc_iso
 from .policy import EVENT_KIND
 from .privacy import is_local_url
 
-WATCHER_KINDS = ("item_appeared", "room_activity", "pet_event", "any_watch_item")
+WATCHER_KINDS = ("item_appeared", "room_activity", "pet_event", "any_watch_item", "sensor_change")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watchers (
@@ -147,6 +147,12 @@ class Watchers:
                 return False
             pets = [str(x).strip().lower() for x in (w.params.get("pets") or []) if str(x).strip()]
             return not pets or _subject_matches(c.subject, pets)
+        if w.kind == "sensor_change":  # a Home Assistant entity changed; optional subjects = its labels
+            if c.kind != "sensor_changed":
+                return False
+            subs = [str(x).strip() for x in (w.params.get("subjects") or []) if str(x).strip()]
+            states = [str(x).strip().lower() for x in (w.params.get("states") or []) if str(x).strip()]
+            return (not subs or _subject_matches(c.subject, subs)) and (not states or c.detail.lower() in states)
         if w.kind == "any_watch_item":
             if c.kind not in ("object_appeared", "object_moved") or household is None:
                 return False

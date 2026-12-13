@@ -168,6 +168,7 @@ class Change:
             "object_gone": f"{self.subject} no longer seen" + (f" at {self.before}" if self.before else ""),
             "food_appeared": f"{self.subject} appeared",
             "food_gone": f"{self.subject} no longer seen",
+            "sensor_changed": self.after or f"{self.subject} {self.detail}",
         }.get(self.kind, f"{self.kind}: {self.subject}")
 
 

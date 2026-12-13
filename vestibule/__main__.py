@@ -251,6 +251,15 @@ def main(argv=None) -> int:
     sr = so.add_parser("rule", help="what one agent gets from one source")
     sr.add_argument("agent_id"); sr.add_argument("source", choices=["gmail", "drive", "files"])
     sr.add_argument("what", choices=["send", "redact", "block"])
+    ha = sub.add_parser("ha", help="Home Assistant link: sensors in, what one agent access allows out").add_subparsers(dest="action", required=True)
+    ha.add_parser("status")
+    hs = ha.add_parser("set", help="token goes in VESTIBULE_HA_TOKEN")
+    hs.add_argument("--url", help="e.g. http://homeassistant.local:8123 (must be on your home network)")
+    hs.add_argument("--agent", help="the agent access whose view Home Assistant gets ('' to stop sending)")
+    hs.add_argument("--entity", action="append", default=None, metavar="ENTITY=CAMERA[:LABEL]",
+                    help="bring an entity in as events in that camera's room; repeat; replaces the list")
+    hr = ha.add_parser("run", help="one cycle, or keep going with --every")
+    hr.add_argument("--every", type=float, default=0, help="seconds between cycles (0 = once)")
     sub.add_parser("models", help="download the two small detectors used to blur people in shared pictures (about 4 MB)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
     dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
@@ -344,6 +353,42 @@ def main(argv=None) -> int:
                       f"history={'all' if g.history_hours is None else g.history_hours}")
         else:
             print("revoked" if pol.revoke(a.id) else "no such active grant")
+    elif a.cmd == "ha":
+        from .agent_api import AgentAPI
+        from .boundaries import Boundaries as _B
+        from .homeassistant import HomeAssistantLink
+        from .privacy import PrivacyError
+        from .watchers import Watchers
+        b = _B(mem)
+        link = HomeAssistantLink(mem, pol, AgentAPI(mem, pol, boundaries=b), boundaries=b, watchers=Watchers(mem, boundaries=b))
+        try:
+            if a.action == "set":
+                ents = None
+                if a.entity is not None:
+                    ents = []
+                    for spec in a.entity:
+                        eid, _, rest = spec.partition("=")
+                        cam, _, label = rest.partition(":")
+                        ents.append({"entity_id": eid.strip(), "camera_id": cam.strip(), "label": label.strip()})
+                link.configure(url=a.url, grant_id=a.agent, entities=ents)
+            elif a.action == "run":
+                import time as _t
+                while True:
+                    print(link.run_once(), flush=True)
+                    if a.every <= 0:
+                        break
+                    _t.sleep(max(5.0, a.every))
+                return 0
+        except (ValueError, PrivacyError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        st = link.settings()
+        print(f"address  {st['url'] or 'not set'}")
+        print(f"token    {'set' if st['token_set'] else 'missing (VESTIBULE_HA_TOKEN)'}")
+        print(f"sends as {st['grant_id'] or 'nobody (nothing goes out)'}")
+        for e in st["entities"]:
+            print(f"in       {e['entity_id']} -> {e['camera_id']} ({e['label']})")
+        print(f"last     {st['last_run'] or 'never'} {st['last_result']}")
     elif a.cmd == "sources":
         from .boundaries import Boundaries as _B
         from .sources import Sources

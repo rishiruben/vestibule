@@ -133,6 +133,16 @@ details you choose (names, contacts, account numbers, addresses, health) replace
 local model may only remove words, never reword, and a document it couldn't fully check is held back.
 On the 0.8B Qwen model on this laptop CPU, a one-page letter takes about 17 seconds, done once ahead of time.
 
+**Home Assistant.** Pick Home Assistant entities (doors, locks, motion, leaks, temperatures) and they
+arrive as events in a room, shared only with agents that have the new "sensors" permission, under the
+same house rules. The other way, Home Assistant is treated as one more agent: you give it an access
+like any other, and Vestibule publishes only what that access allows, as
+`binary_sensor.vestibule_anyone_home`, a people count per room, and a `vestibule_alert` event per
+alert. Every update is in the activity log. Set it up with `vestibule ha set --url
+http://homeassistant.local:8123 --agent <id> --entity binary_sensor.front_door=front:front door`, put a
+long-lived token in `VESTIBULE_HA_TOKEN`, and run `vestibule ha run --every 30`. The address must be on
+your home network.
+
 **Sound events.** Doorbells, barking, smoke alarms, crying and glass breaking become text events. No
 audio is stored.
 

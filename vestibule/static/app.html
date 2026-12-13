@@ -184,7 +184,7 @@ const api = async (path, opts = {}) => {
 };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2400); };
 const copy = async (text, what = "Copied") => { try { await navigator.clipboard.writeText(text); toast(what); } catch { toast("Copy failed — select and copy it instead"); } };
-const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food", workouts: "Workouts" };
+const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food", workouts: "Workouts", audio: "Sounds", sensors: "Home Assistant sensors" };
 const DETAIL_LABEL = { aggregate: "Yes/no only", summary: "Room by room", full: "Full, in plain language" };
 const DETAIL_HELP = { aggregate: "“Someone is home.” No rooms, times rounded to the hour.",
                       summary: "Room-by-room facts with exact times. Worded by Vestibule, no model.",
@@ -998,7 +998,7 @@ views.watchers = async (main) => {
       <div class="card"><h2>New watcher</h2>
         <div class="stack">
           <label class="field">Name<input type="text" id="wName" placeholder="e.g. Porch deliveries"></label>
-          <label class="field">Trigger<select id="wKind"><option value="item_appeared">Item appeared or moved</option><option value="any_watch_item">Any household watch item</option><option value="room_activity">Room activity</option><option value="pet_event">Pet activity</option></select></label>
+          <label class="field">Trigger<select id="wKind"><option value="item_appeared">Item appeared or moved</option><option value="any_watch_item">Any household watch item</option><option value="room_activity">Room activity</option><option value="pet_event">Pet activity</option><option value="sensor_change">Home Assistant sensor changed</option></select></label>
           <label class="field">Subjects (optional, comma-separated)<input type="text" id="wSubs" placeholder="e.g. package, parcel"></label>
           <label class="field">Local webhook URL (optional)<input type="url" id="wHook" placeholder="http://127.0.0.1:9000/hook"></label>
           <button class="btn primary" id="wAdd">Add watcher</button>
