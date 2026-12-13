@@ -5,6 +5,8 @@ house rules. The preview endpoint shows the resident exactly what a given agent 
 """
 from __future__ import annotations
 
+import json
+
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
@@ -58,12 +60,14 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
                     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> List[Route]:
     mem = bridge.memory
     tz = boundaries.tz
-    api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries)
     pipe = bridge.pipeline
     if getattr(pipe, "household", None) is None:
         pipe.household = Household(mem)
     household = pipe.household
     frames = getattr(pipe, "frames", None)
+    from .redact_image import ImageSharing
+    pictures = ImageSharing(mem)
+    api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries, frames=frames, pictures=pictures)
     if getattr(pipe, "questions", None) is None:
         from .questions import QuestionStore
         pipe.questions = QuestionStore(mem, frames)
@@ -359,6 +363,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             out.append({"id": g.id, "name": g.name, "active": g.active(now), "revoked": bool(g.revoked_at),
                         "access": g.describe(api.view(g, now).cameras()), "cameras": g.cameras,
                         "kinds": sorted(g.kinds), "detail": g.detail, "history_hours": g.history_hours,
+                        "picture_cameras": pictures.cameras_for(g.id),
                         "calls": len(calls), "denied": sum(1 for a in calls if a["decision"] == "denied"),
                         "last_call": local_when(calls[0]["ts"], tz, now) if calls else None})
         return JSONResponse({"agents": out, "kinds": list(KINDS), "details": list(DETAILS),
@@ -402,6 +407,51 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         return JSONResponse({"id": g.id, "name": g.name, "code": code, "expires_minutes": 10,
                              "server_command": fetch,
                              "mac_command": f'ssh {login} "{fetch}"' if login else None})
+
+    async def put_agent_pictures(request: Request):
+        """Turn redacted pictures on for some of an agent's cameras ([] turns them off)."""
+        gid = request.path_params["agent_id"]
+        g = next((x for x in policy.grants() if x.id == gid), None)
+        if g is None:
+            return JSONResponse({"error": "no such agent"}, status_code=404)
+        cams = (await request.json()).get("cameras") or []
+        known = {c.id for c in mem.cameras()}
+        bad = [c for c in cams if c not in known]
+        if bad:
+            raise ValueError(f"unknown camera: {', '.join(map(str, bad))}")
+        if cams and g.detail != "full":
+            raise ValueError("pictures need 'full' detail for this agent")
+        return JSONResponse({"id": gid, "picture_cameras": pictures.set_cameras(gid, cams),
+                             "detector": api.detector.error or "ready"})
+
+    async def get_privacy_masks(request: Request):
+        return JSONResponse({"camera": request.path_params["camera_id"],
+                             "masks": pictures.masks(request.path_params["camera_id"])})
+
+    async def put_privacy_masks(request: Request):
+        cid = request.path_params["camera_id"]
+        if cid not in {c.id for c in mem.cameras()}:
+            return JSONResponse({"error": "no such camera"}, status_code=404)
+        return JSONResponse({"camera": cid, "masks": pictures.set_masks(cid, (await request.json()).get("masks"))})
+
+    async def picture_preview(request: Request):
+        """Exactly what an agent would receive for this saved frame, so the resident can check the blur."""
+        from .redact_image import redact
+        oid = int(request.path_params["obs_id"])
+        img = frames.load(oid) if frames is not None else None
+        if img is None:
+            return JSONResponse({"error": "that frame was deleted or never saved"}, status_code=404)
+        r = mem.db.execute("SELECT camera_id, scene FROM observations WHERE id=?", (oid,)).fetchone()
+        try:
+            people = int(json.loads(r["scene"] or "{}").get("people", {}).get("count", 0))
+        except (ValueError, AttributeError, TypeError):
+            people = 0
+        red = redact(img, api.detector, expected_people=people, masks=pictures.masks(r["camera_id"]))
+        if not red.ok:
+            return JSONResponse({"shared": False, "reason": red.reason}, status_code=422)
+        return Response(red.jpeg, media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "X-Blurred": f"people={red.people_found}; faces={red.faces_found}; masks={red.masks}"})
 
     async def revoke_agent(request: Request):
         return JSONResponse({"revoked": policy.revoke(request.path_params["agent_id"])})
@@ -600,6 +650,10 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/agents/connect-hermes", connect_hermes, ("POST",)),
         R("/api/agents/{agent_id}/probe", probe_boundaries, ("POST",)),
         R("/api/agents/{agent_id}/revoke", revoke_agent, ("POST",)), R("/api/audit", audit),
+        R("/api/agents/{agent_id}/pictures", put_agent_pictures, ("PUT",)),
+        R("/api/cameras/{camera_id}/privacy-masks", get_privacy_masks),
+        R("/api/cameras/{camera_id}/privacy-masks", put_privacy_masks, ("PUT",)),
+        R("/api/frames/{obs_id}/redacted", picture_preview),
         R("/api/cameras", cameras), R("/api/cameras", add_camera, ("POST",)),
         R("/api/cameras/{camera_id}/pair", pair_camera, ("POST",)),
         R("/api/cameras/{camera_id}/test", test_camera, ("POST",)),

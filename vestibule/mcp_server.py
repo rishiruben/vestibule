@@ -7,7 +7,9 @@ Two transports:
 - stdio (an agent on this machine): the token comes from VESTIBULE_AGENT_TOKEN when the process starts,
   and is re-checked on every call.
 
-Only text ever crosses this boundary, and only the text the agent's grant allows.
+Only text crosses this boundary, and only the text the agent's grant allows. The one exception is
+`see_room`: a picture with people blurred on this computer, sent only to agents the resident turned
+pictures on for (see redact_image.py).
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from typing import Any, Dict, Optional
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 
 from .agent_api import AgentAPI
 from .llm import LLMConfig
@@ -51,7 +53,10 @@ class GrantTokenVerifier:
 def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
                  stdio_token: Optional[str] = None, host: str = "127.0.0.1", port: int = 8765,
                  public_url: Optional[str] = None, api: Optional[AgentAPI] = None) -> FastMCP:
-    api = api or AgentAPI(memory, policy, llm=llm)
+    if api is None:
+        from .frames import FrameStore
+        from .redact_image import ImageSharing
+        api = AgentAPI(memory, policy, llm=llm, frames=FrameStore(memory), pictures=ImageSharing(memory))
     kwargs: Dict[str, Any] = {}
     if stdio_token is None:
         url = (public_url or f"http://{host}:{port}").rstrip("/")
@@ -137,5 +142,12 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
     def recent_alerts(hours: float = 24) -> dict:
         """Recent watcher alerts from the last N hours (within your access and house rules)."""
         return api.recent_alerts(current(), hours)
+
+    @mcp.tool()
+    def see_room(room: str) -> Any:
+        """The latest saved picture of a room with every person and face blurred, if the resident turned pictures on for you."""
+        r = api.picture(current(), room)
+        jpeg = r.pop("_jpeg", None)
+        return [r, Image(data=jpeg, format="jpeg")] if jpeg else r
 
     return mcp

@@ -238,6 +238,7 @@ def main(argv=None) -> int:
     st.add_argument("--phone", action="store_true", help="serve phones on your network over HTTPS, for the phone camera and workouts")
     st.add_argument("--phone-port", type=int, default=8443)
     sub.add_parser("sample", help="a sample home with no cameras (extra options go to scripts/sample_home.py)")
+    sub.add_parser("models", help="download the two small detectors used to blur people in shared pictures (about 4 MB)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
     dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
 
@@ -249,6 +250,13 @@ def main(argv=None) -> int:
         return _start(a)
     if a.cmd == "doctor":
         return _doctor(a)
+    if a.cmd == "models":
+        from .redact_image import Detector, download_models
+        for path in download_models():
+            print(f"saved {path}")
+        d = Detector()
+        print("Detectors ready." if d.available else f"! {d.error}")
+        return 0 if d.available else 1
     mem = _db()
     pol = Policy(mem)
 

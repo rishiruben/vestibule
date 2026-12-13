@@ -7,6 +7,7 @@ reply as asking about a room with no camera.
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -28,8 +29,10 @@ class Denied(Exception):
 class AgentAPI:
     def __init__(self, memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), tz=None,
-                 boundaries=None):
+                 boundaries=None, frames=None, pictures=None, detector=None):
         self.memory, self.policy, self.llm, self.clock = memory, policy, llm, clock
+        # Redacted pictures (redact_image.py): all three are needed, and the resident turns it on per agent
+        self.frames, self.pictures, self._detector = frames, pictures, detector
         self.tz = tz or home_tz()
         if boundaries is None:
             from .boundaries import Boundaries
@@ -57,6 +60,9 @@ class AgentAPI:
         returned = result.pop("_returned", 1)
         # The agent is never told something was withheld (that would reveal it); the resident sees it here.
         note = f"withheld by house rules: {v.filter.summary()}" if v.filter and v.filter.withheld else ""
+        if result.get("_note"):
+            note = "; ".join(x for x in (note, result.pop("_note")) if x)
+        result.pop("_note", None)
         self.policy.log(agent, tool, args, "allowed", note, returned, now=now)
         return {"ok": True, **result}
 
@@ -108,6 +114,78 @@ class AgentAPI:
         return local_when(ts, self.tz, now)
 
     # ---------------------------------------------------------------- tools
+
+    @property
+    def detector(self):
+        if self._detector is None:
+            from .redact_image import Detector
+            self._detector = Detector()
+        return self._detector
+
+    def picture(self, grant: Optional[Grant], room: str) -> Dict[str, Any]:
+        """The latest saved picture of a room, with people, faces and privacy masks blurred locally.
+
+        Opt-in twice: the agent needs 'full' detail, and the resident must turn pictures on for that
+        agent and camera. The JPEG is returned as `_jpeg` (the MCP layer sends it as an image)."""
+        def fn(v: PolicyView, g: Grant, now):
+            self._need_detail(g, "full", "pictures")
+            if self.frames is None or self.pictures is None:
+                raise Denied("Pictures aren't available from this home.")
+            cams = self._rooms(v, room)
+            allowed = set(self.pictures.cameras_for(g.id))
+            cams = [c for c in (cams or []) if c in allowed]
+            if not cams:
+                raise Denied(f"Not shared with you: pictures of '{room}'. Ask the resident to turn on "
+                             f"redacted pictures for this room.")
+            from .redact_image import redact
+            earliest = v.earliest()
+            held = "No picture of this room can be shared right now."
+            for cid in cams:
+                q = ("SELECT o.id, o.ts, o.scene FROM observations o JOIN frames f ON f.observation_id = o.id "
+                     "WHERE o.camera_id = ?" + (" AND o.ts >= ?" if earliest else "") + " ORDER BY o.ts DESC LIMIT 1")
+                args: List[Any] = [cid] + ([_iso(earliest)] if earliest else [])
+                r = self.memory.db.execute(q, args).fetchone()
+                if r is None:
+                    continue
+                reason = self._picture_blocked(v, cid, r)
+                if reason:
+                    return {"picture": None, "message": held, "_note": f"picture held back: {reason}", "_returned": 0}
+                jpeg = self.frames.load(r["id"])
+                if not jpeg:
+                    continue
+                try:
+                    people = int(json.loads(r["scene"] or "{}").get("people", {}).get("count", 0))
+                except (ValueError, AttributeError, TypeError):
+                    people = 0
+                red = redact(jpeg, self.detector, expected_people=people, masks=self.pictures.masks(cid))
+                if not red.ok:
+                    return {"picture": None, "message": held, "_note": f"picture held back: {red.reason}", "_returned": 0}
+                cam = v.camera(cid)
+                return {"picture": {"room": cam.room if cam else room, "camera": cam.name if cam else cid,
+                                    "as_of": local_when(r["ts"], self.tz, now),
+                                    "blurred": {"people": red.people_found, "faces": red.faces_found,
+                                                "privacy_masks": red.masks}},
+                        "_jpeg": red.jpeg, "_note": f"picture sent ({red.people_found} people blurred)"}
+            return {"picture": None, "message": "No recent picture of this room.", "_returned": 0}
+        return self._run(grant, "picture", {"room": room}, fn)
+
+    def _picture_blocked(self, v: PolicyView, cid: str, r) -> str:
+        """Why the picture for this moment can't go out, or "" if it can. Pictures show everything, so any
+        house rule that touches the camera or the moment holds it back."""
+        f = v.filter
+        if f is None:
+            return ""
+        ts = parse_iso(r["ts"])
+        if not f.camera(cid, ts, count=False):
+            return "a house rule covers this camera at that time"
+        if f.hide_presence:
+            return "a house rule hides whether anyone is home"
+        if any(self.boundaries._allowlist_matches_camera(a, cid) for a in f._allowlists):
+            return "this camera only shares listed facts"
+        for e in self.memory.db.execute("SELECT text, tags FROM events WHERE observation_id = ?", (r["id"],)):
+            if not f.text(e["text"], tags=json.loads(e["tags"] or "[]")):
+                return "a house rule touched that moment"
+        return ""
 
     def what_can_i_see(self, grant: Optional[Grant]) -> Dict[str, Any]:
         return self._run(grant, "what_can_i_see", {},

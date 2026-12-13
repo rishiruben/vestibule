@@ -4,7 +4,7 @@
 
 Vestibule runs on your own computer, between what you want to keep private and the agents and
 harnesses you use, such as Hermes, Claude or any MCP client. Raw input comes in, a local model turns
-it into text (redacted images are planned), your rules decide what each agent may see, and agents get
+it into text (or, if you turn it on, a picture with people blurred), your rules decide what each agent may see, and agents get
 only that. You can see every request, and take access back at any time.
 
 Today its inputs are home cameras and workout videos. The same layer could sit in front of any
@@ -45,7 +45,7 @@ learn about your home.
 | Yes or no | Whether anyone is home. No rooms, and times only to the hour. |
 | Summary | "2 people, watching TV. Dog lying down. Keys on the bookshelf." |
 | Full | A plain-language answer written by the local model, using only the facts that agent may see |
-| Redacted image *(planned, opt-in)* | A picture with people and anything your house rules cover blurred out, for only the agents and rooms you turn it on for |
+| Redacted image *(opt-in)* | The latest saved picture of the room with every person, face and privacy mask blurred on your computer, for only the agents and rooms you turn it on for |
 
 ## How it works
 
@@ -189,15 +189,17 @@ clients and manual setup are covered in [docs/AGENTS.md](docs/AGENTS.md).
 - Agents receive only what their access and your house rules allow. Answers written by the local
   model come from that same filtered set of facts, so nothing outside it can slip into the wording.
 - For each change, one frame is kept on this computer so you can check the label. It's encrypted,
-  deleted after 3 days by default, never kept for private rooms, and no agent can read it
-  ([`vestibule/frames.py`](vestibule/frames.py)).
+  deleted after 3 days by default, and never kept for private rooms
+  ([`vestibule/frames.py`](vestibule/frames.py)). An agent never gets a saved frame as it is. The only way
+  out is a redacted picture: you turn it on per agent and camera, two small local detectors find every
+  person and face, those and your privacy masks are blurred, and the picture is held back whenever a
+  house rule touched that moment or the scene model counted more people than the detectors could find
+  ([`vestibule/redact_image.py`](vestibule/redact_image.py)).
 - Camera passwords are kept out of the database and out of error messages. Agent tokens are stored
   as hashes and shown once.
 
 ## What's next
 
-- **Redacted images, opt-in.** For agents and rooms you choose, share a picture with people and
-  anything your house rules cover blurred out on your computer before it leaves. Off unless you turn it on.
 - **More sensors.** Sound events are in; more kinds of sensors will arrive as modules.
 
 ## Hardware and accuracy

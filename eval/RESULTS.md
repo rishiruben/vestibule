@@ -487,3 +487,21 @@ named "Plank" and "Seated leg curl".
 
 **Stock footage note:** many stock workout clips are slow motion. A rep slower than 7 s isn't counted,
 so those clips need to be sped back up to real time first.
+
+## Redacted pictures — 2026-12-13
+
+`python scripts/eval_redact.py` runs the redactor on the 21 labelled public images, after the same
+768 px resize Vestibule uses for saved frames. Detectors: YuNet faces and NanoDet-Plus people from the
+OpenCV model zoo, CPU only (Intel i7-6500U, 2 cores).
+
+| | Result |
+|---|---|
+| Images with people where every person was located, blurred and shared | 7 of 9 |
+| Images with people that were held back instead | 2 of 9 (a family of six where one person wasn't located; a child asleep under a blanket) |
+| Images without people that were shared | 12 of 12 |
+| Images without people where a person box was drawn anyway | 1 of 12 (a dog, so part of the dog is blurred) |
+| Median time per picture | 83 ms |
+
+Nothing with a person in it went out unblurred: when the detectors found fewer people than the scene
+model counted, the picture was held back. A visual check of the shared pictures found no readable face.
+Full rows: [results/redact_2026-12-13.json](results/redact_2026-12-13.json).

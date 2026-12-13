@@ -607,7 +607,10 @@ views.agents = async (main) => {
       <table style="margin-top:10px"><tr><th>Rooms</th><td>${g.access.rooms.map(esc).join(", ") || "none"}</td></tr>
       <tr><th>Can know</th><td>${g.kinds.map((k) => esc(KIND_LABEL[k] || k)).join(", ")}</td></tr>
       <tr><th>Detail</th><td>${esc(DETAIL_LABEL[g.detail])}</td></tr><tr><th>History</th><td>${esc(g.access.history)}</td></tr>
-      <tr><th>Requests</th><td>${g.calls}${g.denied ? ` · ${g.denied} refused` : ""}</td></tr></table>
+      <tr><th>Requests</th><td>${g.calls}${g.denied ? ` · ${g.denied} refused` : ""}</td></tr>
+      ${g.active && g.detail === "full" ? `<tr><th>Pictures</th><td>${a.cameras.filter((c) => !c.private && (g.cameras.includes("*") || g.cameras.includes(c.id))).map((c) =>
+        `<label style="display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" data-pic="${esc(g.id)}" value="${esc(c.id)}" ${g.picture_cameras.includes(c.id) ? "checked" : ""}>${esc(c.room)}</label>`).join("") || "none"}
+        <div class="faint small">People and faces are blurred on this computer first. Off unless ticked.</div></td></tr>` : ""}</table>
       ${g.active ? `<div class="row" style="margin-top:10px"><button class="btn sm danger" data-revoke="${esc(g.id)}">Revoke access</button></div>` : ""}
     </div>`).join("") || `<div class="card empty">No agents connected yet.</div>`;
   $("#hermesBtn").onclick = () => {
@@ -646,6 +649,14 @@ views.agents = async (main) => {
       } catch (e) { toast(e.message); }
     };
   };
+  document.querySelectorAll("[data-pic]").forEach((b) => b.onchange = async () => {
+    const id = b.dataset.pic;
+    const cams = [...document.querySelectorAll(`[data-pic="${CSS.escape(id)}"]`)].filter((x) => x.checked).map((x) => x.value);
+    try {
+      const r = await api(`/api/agents/${id}/pictures`, { method: "PUT", body: { cameras: cams } });
+      toast(r.detector === "ready" || !cams.length ? (cams.length ? "Blurred pictures on" : "Pictures off") : `Saved, but no picture can go out yet: ${r.detector}`);
+    } catch (e) { b.checked = !b.checked; toast(e.message); }
+  });
   document.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
     if (!confirm("Revoke this agent's access? Its token stops working on its next request.")) return;
     await api(`/api/agents/${b.dataset.revoke}/revoke`, { method: "POST" }); toast("Access revoked"); route();

@@ -1,0 +1,265 @@
+{
+  "summary": {
+    "images": 21,
+    "with_people": 9,
+    "with_people_all_located_and_shared": 7,
+    "with_people_held_back": 2,
+    "no_people_shared": 12,
+    "no_people_false_person_boxes": 1,
+    "median_ms": 83
+  },
+  "rows": [
+    {
+      "image": "images/sofa_reading.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 1,
+      "faces": 1,
+      "shared": true,
+      "reason": "",
+      "ms": 450
+    },
+    {
+      "image": "images/kitchen_window.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 1,
+      "faces": 1,
+      "shared": true,
+      "reason": "",
+      "ms": 281
+    },
+    {
+      "image": "images/kitchen_stirring.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 1,
+      "faces": 1,
+      "shared": true,
+      "reason": "",
+      "ms": 89
+    },
+    {
+      "image": "images/laptop_studio.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 1,
+      "faces": 1,
+      "shared": true,
+      "reason": "",
+      "ms": 127
+    },
+    {
+      "image": "images/family_six.jpg",
+      "people_labelled": [
+        6,
+        6
+      ],
+      "people_located": 5,
+      "faces": 6,
+      "shared": false,
+      "reason": "the scene model saw 6 people but only 5 could be located",
+      "ms": 94
+    },
+    {
+      "image": "images/family_after_supper.jpg",
+      "people_labelled": [
+        6,
+        10
+      ],
+      "people_located": 10,
+      "faces": 7,
+      "shared": true,
+      "reason": "",
+      "ms": 123
+    },
+    {
+      "image": "images/child_asleep_couch.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": false,
+      "reason": "the scene model saw 1 people but only 0 could be located",
+      "ms": 78
+    },
+    {
+      "image": "images/dog_nap.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 1,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 92
+    },
+    {
+      "image": "images/puppy_sofa.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 87
+    },
+    {
+      "image": "images/cat_couch.png",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 80
+    },
+    {
+      "image": "images/cat_quilt.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 78
+    },
+    {
+      "image": "images/cat_bed.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 78
+    },
+    {
+      "image": "images/open_office.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 1,
+      "faces": 1,
+      "shared": true,
+      "reason": "",
+      "ms": 73
+    },
+    {
+      "image": "images/rough_draft.jpg",
+      "people_labelled": [
+        1,
+        1
+      ],
+      "people_located": 1,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 83
+    },
+    {
+      "image": "images/living_room_lr1.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 72
+    },
+    {
+      "image": "images/guest_room.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 1,
+      "shared": true,
+      "reason": "",
+      "ms": 71
+    },
+    {
+      "image": "images/parcel_doorstep.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 77
+    },
+    {
+      "image": "samples/plate_1.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 113
+    },
+    {
+      "image": "samples/plate_2.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 103
+    },
+    {
+      "image": "samples/room_keys.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 78
+    },
+    {
+      "image": "samples/desk_items.jpg",
+      "people_labelled": [
+        0,
+        0
+      ],
+      "people_located": 0,
+      "faces": 0,
+      "shared": true,
+      "reason": "",
+      "ms": 81
+    }
+  ]
+}

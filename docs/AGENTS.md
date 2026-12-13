@@ -96,6 +96,12 @@ Hermes supports HTTP MCP servers with custom headers
 | `workout_summary(date?)` | workouts, summary+ | Sets, reps, form problems and coaching for a day; never frames |
 | `routine_status(days?)` | summary+ | Routine baselines and anything unusual over the last N days |
 | `recent_alerts(hours?)` | summary+ | Watcher alerts in the last N hours, after the house rules |
+| `see_room(room)` | full, and pictures turned on for that camera | The latest saved picture with people, faces and privacy masks blurred locally, or nothing if any doubt |
+
+Pictures are off for every agent until you turn them on (Agents, or `PUT /api/agents/<id>/pictures`
+with `{"cameras": ["living"]}`). They need `pip install 'vestibule[redact]'` and `vestibule models`
+(two detectors, about 4 MB). Preview exactly what an agent would get at `/api/frames/<id>/redacted`,
+and draw always-blurred rectangles per camera with `PUT /api/cameras/<id>/privacy-masks`.
 
 A room that isn't shared gets the same reply as a room with no camera, so an agent can't map
 unshared parts of the home. An answer at `full` detail is generated from the grant's facts only:

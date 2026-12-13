@@ -174,12 +174,20 @@ def test_resident_api_serves_frames_locally_and_fixes_labels(tmp_path, monkeypat
     assert c.post(f"/api/events/{other['id']}/remove").json()["removed"] == 1
 
 
-def test_agents_have_no_way_to_frames():
-    """No MCP tool or agent API method touches the frame store."""
+def test_agents_reach_frames_only_through_the_redactor():
+    """One agent method reads the frame store (`picture`), and it only returns what redact() made.
+    The MCP layer sends nothing but that method's output as an image."""
     import inspect
+    import re
     from vestibule import agent_api, mcp_server
-    for mod in (agent_api, mcp_server):
-        assert "frames" not in inspect.getsource(mod).replace("frames_", "")
+    api_src = inspect.getsource(agent_api)
+    assert api_src.count("self.frames.load(") == 1
+    picture_src = inspect.getsource(agent_api.AgentAPI.picture)
+    assert "self.frames.load(" in picture_src
+    assert re.findall(r'"_jpeg": ([\w.]+)', picture_src) == ["red.jpeg"]  # only the redactor's output
+    mcp_src = inspect.getsource(mcp_server)
+    assert "frames.load" not in mcp_src and mcp_src.count("Image(") == 1
+    assert 'api.picture(current(), room)' in mcp_src
 
 
 def test_another_database_never_deletes_the_homes_frames(tmp_path):
