@@ -83,7 +83,8 @@ def _start(a) -> int:
     from .frames import FrameStore
     from .household import Household
     mem = _db()
-    Policy(mem), Boundaries(mem), Household(mem), FrameStore(mem), ConnectCodes(mem)
+    from .sources import Sources
+    Policy(mem), Boundaries(mem), Household(mem), FrameStore(mem), ConnectCodes(mem), Sources(mem)
     mem.db.close()
     agent_host = "0.0.0.0" if a.lan else "127.0.0.1"
     public = f"http://{_lan_ip() if a.lan else '127.0.0.1'}:{a.agent_port}"
@@ -238,6 +239,18 @@ def main(argv=None) -> int:
     st.add_argument("--phone", action="store_true", help="serve phones on your network over HTTPS, for the phone camera and workouts")
     st.add_argument("--phone-port", type=int, default=8443)
     sub.add_parser("sample", help="a sample home with no cameras (extra options go to scripts/sample_home.py)")
+    so = sub.add_parser("sources", help="email, Google Drive and local folders for agents (all blocked until you pick a rule)").add_subparsers(dest="action", required=True)
+    so.add_parser("list")
+    ss = so.add_parser("set", help="configure a source; secrets go in VESTIBULE_IMAP_PASSWORD or a token file")
+    ss.add_argument("source", choices=["gmail", "drive", "files"])
+    ss.add_argument("--folder"); ss.add_argument("--host"); ss.add_argument("--user"); ss.add_argument("--mailbox")
+    ss.add_argument("--token-file"); ss.add_argument("--days", type=int); ss.add_argument("--keep-days", type=int)
+    ss.add_argument("--redact", help="comma list: contacts,accounts,names,addresses,health")
+    ss.add_argument("--on", action="store_true"); ss.add_argument("--off", action="store_true")
+    sy = so.add_parser("sync", help="fetch new documents now"); sy.add_argument("source", nargs="?")
+    sr = so.add_parser("rule", help="what one agent gets from one source")
+    sr.add_argument("agent_id"); sr.add_argument("source", choices=["gmail", "drive", "files"])
+    sr.add_argument("what", choices=["send", "redact", "block"])
     sub.add_parser("models", help="download the two small detectors used to blur people in shared pictures (about 4 MB)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
     dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
@@ -331,6 +344,38 @@ def main(argv=None) -> int:
                       f"history={'all' if g.history_hours is None else g.history_hours}")
         else:
             print("revoked" if pol.revoke(a.id) else "no such active grant")
+    elif a.cmd == "sources":
+        from .boundaries import Boundaries as _B
+        from .sources import Sources
+        from .text_redact import local_asker
+        try:
+            asker = local_asker()
+        except Exception:  # noqa: BLE001
+            asker = None
+        srcs = Sources(mem, _B(mem), ask=asker)
+        try:
+            if a.action == "set":
+                cfg = {k: v for k, v in {"folder": a.folder, "host": a.host, "user": a.user, "mailbox": a.mailbox,
+                                         "token_file": a.token_file, "days": a.days, "keep_days": a.keep_days}.items() if v is not None}
+                if a.redact is not None:
+                    cfg["redact"] = [x.strip() for x in a.redact.split(",") if x.strip()]
+                srcs.set_settings(a.source, enabled=True if a.on else False if a.off else None, config=cfg)
+            elif a.action == "sync":
+                for s, r in srcs.sync(a.source).items():
+                    print(f"{s:6} {r}")
+                return 0
+            elif a.action == "rule":
+                if not any(g.id == a.agent_id for g in pol.grants()):
+                    raise ValueError(f"no such agent: {a.agent_id}")
+                print(json.dumps(srcs.set_rules(a.agent_id, {a.source: a.what})))
+                srcs.prepare_redactions()
+                return 0
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        for s, st in srcs.settings().items():
+            where = st["config"].get("folder") or st["config"].get("user") or st["config"].get("token_file") or "not set up"
+            print(f"{s:6} {'on ' if st['enabled'] else 'off'} {st['documents']:5} docs  {where}  {st['last_result']}")
     elif a.cmd == "audit":
         for e in reversed(pol.audit(a.agent, a.limit)):
             print(f"{e['ts']} {e['agent_id']:14} {e['decision']:7} {e['tool']}({json.dumps(e['args'])})"

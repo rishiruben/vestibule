@@ -56,7 +56,14 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
     if api is None:
         from .frames import FrameStore
         from .redact_image import ImageSharing
-        api = AgentAPI(memory, policy, llm=llm, frames=FrameStore(memory), pictures=ImageSharing(memory))
+        from .sources import Sources
+        from .text_redact import local_asker
+        try:
+            asker = local_asker(llm)
+        except Exception:  # noqa: BLE001 - no local model: 'redact' documents stay held back
+            asker = None
+        api = AgentAPI(memory, policy, llm=llm, frames=FrameStore(memory), pictures=ImageSharing(memory),
+                       sources=Sources(memory, ask=asker))
     kwargs: Dict[str, Any] = {}
     if stdio_token is None:
         url = (public_url or f"http://{host}:{port}").rstrip("/")
@@ -142,6 +149,16 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
     def recent_alerts(hours: float = 24) -> dict:
         """Recent watcher alerts from the last N hours (within your access and house rules)."""
         return api.recent_alerts(current(), hours)
+
+    @mcp.tool()
+    def search_documents(query: str, source: Optional[str] = None, limit: int = 5) -> Dict[str, Any]:
+        """Search the resident's email, Google Drive and local files you've been given (source: Email, Google Drive or Local files)."""
+        return api.search_documents(current(), query, source, limit)
+
+    @mcp.tool()
+    def read_document(document_id: str) -> Dict[str, Any]:
+        """Read one document from search_documents. Details the resident chose to hide appear as [removed]."""
+        return api.read_document(current(), document_id)
 
     @mcp.tool()
     def see_room(room: str) -> Any:

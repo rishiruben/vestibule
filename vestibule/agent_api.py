@@ -29,10 +29,11 @@ class Denied(Exception):
 class AgentAPI:
     def __init__(self, memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), tz=None,
-                 boundaries=None, frames=None, pictures=None, detector=None):
+                 boundaries=None, frames=None, pictures=None, detector=None, sources=None):
         self.memory, self.policy, self.llm, self.clock = memory, policy, llm, clock
         # Redacted pictures (redact_image.py): all three are needed, and the resident turns it on per agent
         self.frames, self.pictures, self._detector = frames, pictures, detector
+        self.sources = sources  # email, Drive and files (sources.py); every source is blocked until the resident picks a rule
         self.tz = tz or home_tz()
         if boundaries is None:
             from .boundaries import Boundaries
@@ -168,6 +169,35 @@ class AgentAPI:
                         "_jpeg": red.jpeg, "_note": f"picture sent ({red.people_found} people blurred)"}
             return {"picture": None, "message": "No recent picture of this room.", "_returned": 0}
         return self._run(grant, "picture", {"room": room}, fn)
+
+    def search_documents(self, grant: Optional[Grant], query: str, source: Optional[str] = None,
+                         limit: int = 5) -> Dict[str, Any]:
+        """Email, Drive and local files this agent may see, searched in the text it would get."""
+        def fn(v: PolicyView, g: Grant, now):
+            self._need_detail(g, "summary", "documents")
+            if self.sources is None:
+                return {"documents": [], "_returned": 0}
+            src = None
+            if source:
+                from .sources import SOURCES
+                src = next((k for k, lab in SOURCES.items() if source.lower() in (k, lab.lower())), "none")
+            hits, held = self.sources.search(g.id, query, src, limit, since=v.earliest())
+            for h in hits:
+                h["date"] = local_when(h.pop("ts"), self.tz, now)
+            note = f"{held['held_back']} document(s) held back" if held["held_back"] else ""
+            return {"documents": hits, "_returned": len(hits), "_note": note}
+        return self._run(grant, "search_documents", {"query": query, "source": source}, fn)
+
+    def read_document(self, grant: Optional[Grant], document_id: str) -> Dict[str, Any]:
+        def fn(v: PolicyView, g: Grant, now):
+            self._need_detail(g, "summary", "documents")
+            doc, why = (self.sources.read(g.id, document_id, since=v.earliest()) if self.sources is not None
+                        else (None, "no sources"))
+            if doc is None:  # blocked, held back and missing all look the same to the agent
+                return {"document": None, "message": "No such document.", "_returned": 0, "_note": why}
+            doc["date"] = local_when(doc.pop("ts"), self.tz, now)
+            return {"document": doc}
+        return self._run(grant, "read_document", {"id": document_id}, fn)
 
     def _picture_blocked(self, v: PolicyView, cid: str, r) -> str:
         """Why the picture for this moment can't go out, or "" if it can. Pictures show everything, so any

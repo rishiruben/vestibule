@@ -67,7 +67,15 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     frames = getattr(pipe, "frames", None)
     from .redact_image import ImageSharing
     pictures = ImageSharing(mem)
-    api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries, frames=frames, pictures=pictures)
+    from .sources import SOURCES, Sources
+    from .text_redact import DETAIL_LABEL, local_asker
+    try:
+        asker = local_asker(llm)
+    except Exception:  # noqa: BLE001 - not a local model: 'redact' documents stay held back
+        asker = None
+    sources = Sources(mem, boundaries, ask=asker, clock=clock)
+    api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries, frames=frames,
+                   pictures=pictures, sources=sources)
     if getattr(pipe, "questions", None) is None:
         from .questions import QuestionStore
         pipe.questions = QuestionStore(mem, frames)
@@ -363,7 +371,7 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
             out.append({"id": g.id, "name": g.name, "active": g.active(now), "revoked": bool(g.revoked_at),
                         "access": g.describe(api.view(g, now).cameras()), "cameras": g.cameras,
                         "kinds": sorted(g.kinds), "detail": g.detail, "history_hours": g.history_hours,
-                        "picture_cameras": pictures.cameras_for(g.id),
+                        "picture_cameras": pictures.cameras_for(g.id), "sources": sources.rules_for(g.id),
                         "calls": len(calls), "denied": sum(1 for a in calls if a["decision"] == "denied"),
                         "last_call": local_when(calls[0]["ts"], tz, now) if calls else None})
         return JSONResponse({"agents": out, "kinds": list(KINDS), "details": list(DETAILS),
@@ -452,6 +460,47 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         return Response(red.jpeg, media_type="image/jpeg",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "X-Blurred": f"people={red.people_found}; faces={red.faces_found}; masks={red.masks}"})
+
+    async def put_agent_sources(request: Request):
+        """Send, redact or block, per source, for one agent."""
+        gid = request.path_params["agent_id"]
+        g = next((x for x in policy.grants() if x.id == gid), None)
+        if g is None:
+            return JSONResponse({"error": "no such agent"}, status_code=404)
+        rules = await request.json()
+        if any(a != "block" for a in rules.values()) and g.detail == "aggregate":
+            raise ValueError("documents need 'summary' or 'full' detail for this agent")
+        out = sources.set_rules(gid, rules)
+        if "redact" in out.values():
+            import asyncio
+            await asyncio.to_thread(sources.prepare_redactions)
+        return JSONResponse({"id": gid, "sources": out})
+
+    async def get_sources(request: Request):
+        return JSONResponse({"sources": sources.settings(), "details": DETAIL_LABEL,
+                             "local_model": asker is not None})
+
+    async def put_source(request: Request):
+        b = await request.json()
+        return JSONResponse(sources.set_settings(request.path_params["source"], enabled=b.get("enabled"),
+                                                 config=b.get("config")))
+
+    async def sync_sources(request: Request):
+        import asyncio
+        only = (await request.json() if await request.body() else {}).get("source")
+        return JSONResponse({"results": await asyncio.to_thread(sources.sync, only)})
+
+    async def delete_documents(request: Request):
+        only = (await request.json() if await request.body() else {}).get("source")
+        return JSONResponse({"deleted": sources.delete_all(only)})
+
+    async def document_preview(request: Request):
+        """Exactly what one agent would get for one document, and why if nothing."""
+        gid = request.query_params.get("agent", "")
+        if not any(x.id == gid for x in policy.grants()):
+            return JSONResponse({"error": "no such agent"}, status_code=404)
+        doc, why = sources.read(gid, request.path_params["uid"])
+        return JSONResponse({"document": doc, "held_back": why})
 
     async def revoke_agent(request: Request):
         return JSONResponse({"revoked": policy.revoke(request.path_params["agent_id"])})
@@ -654,6 +703,10 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/cameras/{camera_id}/privacy-masks", get_privacy_masks),
         R("/api/cameras/{camera_id}/privacy-masks", put_privacy_masks, ("PUT",)),
         R("/api/frames/{obs_id}/redacted", picture_preview),
+        R("/api/agents/{agent_id}/sources", put_agent_sources, ("PUT",)),
+        R("/api/sources", get_sources), R("/api/sources/{source}", put_source, ("PUT",)),
+        R("/api/sources/sync", sync_sources, ("POST",)), R("/api/documents/delete-all", delete_documents, ("POST",)),
+        R("/api/documents/{uid}/preview", document_preview),
         R("/api/cameras", cameras), R("/api/cameras", add_camera, ("POST",)),
         R("/api/cameras/{camera_id}/pair", pair_camera, ("POST",)),
         R("/api/cameras/{camera_id}/test", test_camera, ("POST",)),

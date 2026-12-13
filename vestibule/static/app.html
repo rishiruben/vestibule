@@ -610,7 +610,11 @@ views.agents = async (main) => {
       <tr><th>Requests</th><td>${g.calls}${g.denied ? ` · ${g.denied} refused` : ""}</td></tr>
       ${g.active && g.detail === "full" ? `<tr><th>Pictures</th><td>${a.cameras.filter((c) => !c.private && (g.cameras.includes("*") || g.cameras.includes(c.id))).map((c) =>
         `<label style="display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" data-pic="${esc(g.id)}" value="${esc(c.id)}" ${g.picture_cameras.includes(c.id) ? "checked" : ""}>${esc(c.room)}</label>`).join("") || "none"}
-        <div class="faint small">People and faces are blurred on this computer first. Off unless ticked.</div></td></tr>` : ""}</table>
+        <div class="faint small">People and faces are blurred on this computer first. Off unless ticked.</div></td></tr>` : ""}
+      ${g.active && g.detail !== "aggregate" && g.sources ? `<tr><th>Documents</th><td>${Object.entries({ gmail: "Email", drive: "Drive", files: "Files" }).map(([k, lab]) =>
+        `<label style="margin-right:10px">${lab} <select data-src="${esc(g.id)}" data-source="${k}">${["block", "redact", "send"].map((o) =>
+          `<option value="${o}" ${g.sources[k] === o ? "selected" : ""}>${o}</option>`).join("")}</select></label>`).join("")}
+        <div class="faint small">Redact sends the original with names, contacts, accounts, addresses and health details replaced by [removed].</div></td></tr>` : ""}</table>
       ${g.active ? `<div class="row" style="margin-top:10px"><button class="btn sm danger" data-revoke="${esc(g.id)}">Revoke access</button></div>` : ""}
     </div>`).join("") || `<div class="card empty">No agents connected yet.</div>`;
   $("#hermesBtn").onclick = () => {
@@ -656,6 +660,12 @@ views.agents = async (main) => {
       const r = await api(`/api/agents/${id}/pictures`, { method: "PUT", body: { cameras: cams } });
       toast(r.detector === "ready" || !cams.length ? (cams.length ? "Blurred pictures on" : "Pictures off") : `Saved, but no picture can go out yet: ${r.detector}`);
     } catch (e) { b.checked = !b.checked; toast(e.message); }
+  });
+  document.querySelectorAll("[data-src]").forEach((b) => b.onchange = async () => {
+    try {
+      await api(`/api/agents/${b.dataset.src}/sources`, { method: "PUT", body: { [b.dataset.source]: b.value } });
+      toast(b.value === "block" ? "Blocked" : b.value === "send" ? "Sent as it is" : "Sent with details removed");
+    } catch (e) { toast(e.message); route(); }
   });
   document.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
     if (!confirm("Revoke this agent's access? Its token stops working on its next request.")) return;

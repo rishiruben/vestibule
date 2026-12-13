@@ -96,7 +96,25 @@ Hermes supports HTTP MCP servers with custom headers
 | `workout_summary(date?)` | workouts, summary+ | Sets, reps, form problems and coaching for a day; never frames |
 | `routine_status(days?)` | summary+ | Routine baselines and anything unusual over the last N days |
 | `recent_alerts(hours?)` | summary+ | Watcher alerts in the last N hours, after the house rules |
+| `search_documents(query, source?, limit?)` | summary+, and a send/redact rule for that source | Email, Drive and local files, searched in the text the agent would get |
+| `read_document(document_id)` | same | One document (up to 8 000 characters); chosen details appear as `[removed]` |
 | `see_room(room)` | full, and pictures turned on for that camera | The latest saved picture with people, faces and privacy masks blurred locally, or nothing if any doubt |
+
+Documents are blocked for every agent and source until you pick a rule:
+
+- **send**: the text as it is, minus your own house-rule words.
+- **redact**: the original word for word, with the details you chose (`contacts`, `accounts`, `names`,
+  `addresses`, `health`) replaced by `[removed]`. Contacts and account numbers are found by patterns;
+  names, addresses and health details by the local model, which may only remove words copied exactly
+  from the text. If the model is down or a document is too long to check fully, the document is held back.
+- **block**: the source doesn't exist for that agent.
+
+A held-back document looks the same as a missing one; the activity log says why. Set sources up with
+`vestibule sources set files --folder ~/Documents --on`, email with
+`vestibule sources set gmail --user you@gmail.com --on` plus `VESTIBULE_IMAP_PASSWORD` (an app password;
+the mailbox is opened read-only), and Drive with either the Drive desktop folder (`--folder`) or
+`--token-file` holding a `drive.readonly` OAuth token. Then `vestibule sources sync` (run it from a timer
+to keep up) and `vestibule sources rule <agent-id> files redact`.
 
 Pictures are off for every agent until you turn them on (Agents, or `PUT /api/agents/<id>/pictures`
 with `{"cameras": ["living"]}`). They need `pip install 'vestibule[redact]'` and `vestibule models`

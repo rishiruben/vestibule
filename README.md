@@ -7,7 +7,7 @@ harnesses you use, such as Hermes, Claude or any MCP client. Raw input comes in,
 it into text (or, if you turn it on, a picture with people blurred), your rules decide what each agent may see, and agents get
 only that. You can see every request, and take access back at any time.
 
-Today its inputs are home cameras and workout videos. The same layer could sit in front of any
+Today its inputs are home cameras, workout videos, and your email, Google Drive and local files. The same layer could sit in front of any
 sensitive input: home robots and wearables with cameras, audio, and records like finances and health.
 Those aren't built yet.
 
@@ -126,6 +126,13 @@ see the numbers, never the frames.
   <img src="docs/assets/app-workouts.webp" width="900" alt="Workouts: a set of 8 squats with rep 7 flagged as not deep enough, and two sentences of coaching written by the local model.">
 </picture>
 
+**Email, Drive and files.** Agents can search and read your mail (Gmail or any IMAP mailbox, opened
+read-only), Google Drive and local folders, under one rule per agent and source: send it as it is,
+redact it, or block it. Every source starts blocked. Redact sends the original word for word with the
+details you choose (names, contacts, account numbers, addresses, health) replaced by `[removed]`. The
+local model may only remove words, never reword, and a document it couldn't fully check is held back.
+On the 0.8B Qwen model on this laptop CPU, a one-page letter takes about 17 seconds, done once ahead of time.
+
 **Sound events.** Doorbells, barking, smoke alarms, crying and glass breaking become text events. No
 audio is stored.
 
@@ -195,6 +202,9 @@ clients and manual setup are covered in [docs/AGENTS.md](docs/AGENTS.md).
   person and face, those and your privacy masks are blurred, and the picture is held back whenever a
   house rule touched that moment or the scene model counted more people than the detectors could find
   ([`vestibule/redact_image.py`](vestibule/redact_image.py)).
+- Documents are read on this computer and, under "redact", checked only by a local model; the check
+  refuses any model off your computer or home network ([`vestibule/text_redact.py`](vestibule/text_redact.py)).
+  Mail and Drive passwords and tokens come from environment variables or a file, never the database.
 - Camera passwords are kept out of the database and out of error messages. Agent tokens are stored
   as hashes and shown once.
 
