@@ -29,11 +29,12 @@ class Denied(Exception):
 class AgentAPI:
     def __init__(self, memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), tz=None,
-                 boundaries=None, frames=None, pictures=None, detector=None, sources=None):
+                 boundaries=None, frames=None, pictures=None, detector=None, sources=None, plants=None):
         self.memory, self.policy, self.llm, self.clock = memory, policy, llm, clock
         # Redacted pictures (redact_image.py): all three are needed, and the resident turns it on per agent
         self.frames, self.pictures, self._detector = frames, pictures, detector
         self.sources = sources  # email, Drive and files (sources.py); every source is blocked until the resident picks a rule
+        self.plants = plants    # the plant watcher (plants.py); read straight from the database if not given
         self.tz = tz or home_tz()
         if boundaries is None:
             from .boundaries import Boundaries
@@ -316,6 +317,41 @@ class AgentAPI:
             recent = [{"time": local_when(e["ts"], self.tz, now), "room": e["room"], "what": e["text"]} for e in evs]
             return {"now": now_pets, "last_12h": recent, "_returned": len(now_pets) + len(recent)}
         return self._run(grant, "pets_status", {}, fn)
+
+    def plants_status(self, grant: Optional[Grant]) -> Dict[str, Any]:
+        def fn(v: PolicyView, g: Grant, now):
+            self._need(g, "plants", "plants")
+            from .plants import EVENT_KINDS, PlantWatcher
+            pw = self.plants if self.plants is not None else PlantWatcher(self.memory)
+            lo = v.earliest()
+
+            def known(ts: Optional[str]) -> bool:   # past times only inside the access's history window
+                return bool(ts) and g.history_hours != 0 and (lo is None or parse_iso(ts) >= lo)
+
+            shown = []
+            for p in pw.list():
+                cam = v.camera(p.camera_id) if p.enabled else None
+                if cam is None:
+                    continue
+                f = v.filter
+                if f is not None and not (f.camera(p.camera_id, now) and f.allows_fact(p.camera_id, "plants", p.name)
+                                          and f.text(p.name, p.leaves(), p.soil)):
+                    continue
+                shown.append((p, cam, *p.water(now)))
+            if g.detail == "aggregate":
+                return {"plants": len(shown), "need_water": sum(1 for s in shown if s[2]),
+                        "worse_than_usual": sum(1 for s in shown if s[0].health == "worse")}
+            rows = [{"plant": p.name, "room": cam.room,
+                     "leaves": p.leaves(), "soil": p.soil or "not judged yet",
+                     "needs_water": needs,
+                     "why": why if (known(p.last_watered) or not why.startswith("due")) else "watering is due",
+                     "last_watered": self._as_of(p.last_watered, g, now) if known(p.last_watered) else None,
+                     "last_checked": self._as_of(p.last_check, g, now) if known(p.last_check) else None}
+                    for p, cam, needs, why in shown]
+            evs = v.events(now - timedelta(days=7), None, kinds=list(EVENT_KINDS), limit=20, newest_first=True)
+            recent = [{"time": local_when(e["ts"], self.tz, now), "room": e["room"], "what": e["text"]} for e in evs]
+            return {"plants": rows, "last_7_days": recent, "_returned": len(rows) + len(recent)}
+        return self._run(grant, "plants_status", {}, fn)
 
     def recent_events(self, grant: Optional[Grant], hours: float = 6, room: Optional[str] = None) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):

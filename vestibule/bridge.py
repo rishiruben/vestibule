@@ -184,7 +184,8 @@ class Bridge:
         if camera_id in self._scene and diff < self.gate_threshold and not moved and not stale:
             self.same(camera_id, ts)
             tick = getattr(self.pipeline, "closeup_tick", None)
-            if tick is not None and getattr(self.pipeline, "closeups", None) is not None:
+            if tick is not None and (getattr(self.pipeline, "closeups", None) is not None
+                                     or getattr(self.pipeline, "plants", None) is not None):
                 tick(camera_id, jpeg, self._scene[camera_id], ts)
             return {"queued": False, "unchanged": True, "paused": False, "bursting": self.is_bursting(camera_id)}
         if camera_id in self._slot:

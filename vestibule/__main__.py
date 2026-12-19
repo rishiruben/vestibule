@@ -260,6 +260,21 @@ def main(argv=None) -> int:
                     help="bring an entity in as events in that camera's room; repeat; replaces the list")
     hr = ha.add_parser("run", help="one cycle, or keep going with --every")
     hr.add_argument("--every", type=float, default=0, help="seconds between cycles (0 = once)")
+    pl = sub.add_parser("plants", help="the plant watcher: plants to check, watering, one test look").add_subparsers(dest="action", required=True)
+    pl.add_parser("list")
+    pa = pl.add_parser("add", help="a plant on one camera; checked about every 3 hours when the room is empty and lit")
+    pa.add_argument("name"); pa.add_argument("--camera", required=True)
+    pa.add_argument("--box", default="", help="where it is in the picture: left,top,right,bottom as fractions 0-1 (default: whole frame)")
+    pa.add_argument("--water-every", type=float, default=None, metavar="DAYS", help="optional watering reminder, counted from the last watering")
+    pe = pl.add_parser("edit", help="change a plant (unset options stay as they are)")
+    pe.add_argument("id"); pe.add_argument("--name"); pe.add_argument("--camera"); pe.add_argument("--box")
+    pe.add_argument("--water-every", type=float, default=None, metavar="DAYS", help="0 turns the reminder off")
+    pe.add_argument("--on", action="store_true"); pe.add_argument("--off", action="store_true")
+    pl.add_parser("remove").add_argument("id")
+    pl.add_parser("watered", help="you watered it: starts the schedule's count again").add_argument("id")
+    pt = pl.add_parser("try", help="one look at a picture with the home's model; nothing is saved")
+    pt.add_argument("image"); pt.add_argument("--box", default="")
+    pt.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
     sub.add_parser("models", help="download the two small detectors used to blur people in shared pictures (about 4 MB)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
     dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
@@ -353,6 +368,49 @@ def main(argv=None) -> int:
                       f"history={'all' if g.history_hours is None else g.history_hours}")
         else:
             print("revoked" if pol.revoke(a.id) else "no such active grant")
+    elif a.cmd == "plants":
+        from .plants import PlantWatcher
+        pw = PlantWatcher(mem)
+        try:
+            if a.action == "list":
+                rows = pw.status()
+                if not rows:
+                    print("no plants yet: vestibule plants add NAME --camera CAMERA_ID")
+                for r in rows:
+                    water = f"needs water ({r['water_why']})" if r["needs_water"] else (
+                        f"next watering {r['next_watering'][:10]}" if r["next_watering"] else "no schedule")
+                    print(f"{r['id']:20} {r['name']:16} {r['room'] or r['camera_id']:12} "
+                          f"{'on ' if r['enabled'] else 'off'} leaves: {r['leaves']}; soil: {r['soil'] or '?'}; "
+                          f"{water} last check={(r['last_check'] or 'never')[:16]}")
+            elif a.action == "add":
+                p = pw.save(a.name, a.camera, box=a.box, water_every_days=a.water_every)
+                print(f"added {p.id}: {p.name} on {p.camera_id}" + (f", water every {p.water_every_days:g} days" if p.water_every_days else ""))
+            elif a.action == "edit":
+                p = pw.get(a.id)
+                if p is None:
+                    raise ValueError(f"no such plant: {a.id}")
+                p = pw.save(a.name or p.name, a.camera or p.camera_id,
+                            box=p.box if a.box is None else a.box,
+                            water_every_days=p.water_every_days if a.water_every is None else a.water_every,
+                            enabled=False if a.off else (True if a.on else p.enabled), plant_id=p.id)
+                print(f"saved {p.id}")
+            elif a.action == "remove":
+                print("removed" if pw.delete(a.id) else "no such plant")
+            elif a.action == "watered":
+                p = pw.watered(a.id)
+                nxt = p.next_watering()
+                print(f"{p.name} watered" + (f"; next one due {nxt.astimezone().strftime('%a %b %-d')}" if nxt else ""))
+            elif a.action == "try":
+                from .closeup import local_asker
+                from .plants import look
+                from .vlm import VLMConfig
+                vcfg = VLMConfig.from_env()
+                vcfg.model = a.model
+                out = asyncio.run(look(local_asker(vcfg), Path(a.image).read_bytes(), a.box))
+                print(json.dumps(out, indent=2))
+        except ValueError as e:
+            print(f"! {e}", file=sys.stderr)
+            return 2
     elif a.cmd == "ha":
         from .agent_api import AgentAPI
         from .boundaries import Boundaries as _B
@@ -483,8 +541,11 @@ def main(argv=None) -> int:
         closeups = None if a.no_closeups else Closeups(
             local_asker(vcfg), prob=local_prober(vcfg),
             strong=local_asker(strong_cfg) if strong_cfg else None, strong_prob=local_prober(strong_cfg) if strong_cfg else None)
+        from .plants import PlantWatcher
+        watchers = Watchers(mem, boundaries=bounds)
+        plants = PlantWatcher(mem, ask=local_asker(vcfg), boundaries=bounds, watchers=watchers)
         pipe = Pipeline(mem, vcfg, boundaries=bounds, household=Household(mem), frames=FrameStore(mem),
-                        watchers=Watchers(mem, boundaries=bounds), closeups=closeups, verify_objects=True)
+                        watchers=watchers, closeups=closeups, verify_objects=True, plants=plants)
         phone_ip = None
         if a.phone_port:
             from .resident import _lan_ip

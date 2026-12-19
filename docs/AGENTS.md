@@ -13,7 +13,7 @@ python -m vestibule grant add Hermes --cameras living,porch --kinds presence,act
 | Option | Values | Meaning |
 |---|---|---|
 | `--cameras` | camera ids, or `*` | Which cameras, and so which rooms, it can see |
-| `--kinds` | `presence`, `activities`, `pets`, `objects`, `food`, `workouts`, `audio` | Which kinds of facts |
+| `--kinds` | `presence`, `activities`, `pets`, `objects`, `food`, `workouts`, `audio`, `sensors`, `plants` | Which kinds of facts |
 | `--detail` | `aggregate` | Home-level yes/no only, no rooms, times to the hour |
 | | `summary` | Per-room facts and events with exact times; wording is deterministic (no model) |
 | | `full` | Everything above, plus answers and recaps phrased by the local model |
@@ -90,6 +90,7 @@ Hermes supports HTTP MCP servers with custom headers
 | `who_is_home(room?)` | presence | Anyone home; per room: people, activities (aggregate: yes/no only) |
 | `where_is(item)` | objects, summary+ | Where it is now, or where it was last seen, and since when |
 | `pets_status()` | pets | Pets now plus the last 12 hours (aggregate: pet kinds in view only) |
+| `plants_status()` | plants | Each plant's room, how it looks against its usual score, soil, whether it needs water and why, plus plant events from the last 7 days (aggregate: counts only) |
 | `recent_events(hours, room?)` | summary+ | Timeline of changes within the history window |
 | `ask_home(question)` | summary+ | Answer built only from facts in the grant (full detail: phrased by the local model, with sources) |
 | `daily_recap(date?)` | summary+ | Narrative (full) or highlights (summary), plus exact totals |
@@ -102,6 +103,14 @@ Hermes supports HTTP MCP servers with custom headers
 
 Home Assistant entities brought in with `vestibule ha set --entity` appear in `recent_events` as
 "sensors" events (for example "front door opened"), only for agents whose access includes `sensors`.
+
+Plants added with `vestibule plants add` (or on the Plants page) produce "plants" events: "Fern needs
+water (soil looks dry)", "Fern watered", "Fern looks worse than usual (2/5, usually 3/5: leaves
+drooping)", "Fern looks like its usual self again". A plant's leaves read "learning what's usual" until
+its first 6 checks are in. Only
+agents whose access includes `plants` see them, in `plants_status` and `recent_events`. Plants on
+cameras or rooms outside the agent's access, or hidden by a house rule, don't appear at all. Last
+watering and check times are only given inside the agent's history window.
 
 Documents are blocked for every agent and source until you pick a rule:
 

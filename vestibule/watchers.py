@@ -15,7 +15,7 @@ from .memory import Memory, parse_iso, utc_iso
 from .policy import EVENT_KIND
 from .privacy import is_local_url
 
-WATCHER_KINDS = ("item_appeared", "room_activity", "pet_event", "any_watch_item", "sensor_change")
+WATCHER_KINDS = ("item_appeared", "room_activity", "pet_event", "any_watch_item", "sensor_change", "plant_event")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watchers (
@@ -153,6 +153,12 @@ class Watchers:
             subs = [str(x).strip() for x in (w.params.get("subjects") or []) if str(x).strip()]
             states = [str(x).strip().lower() for x in (w.params.get("states") or []) if str(x).strip()]
             return (not subs or _subject_matches(c.subject, subs)) and (not states or c.detail.lower() in states)
+        if w.kind == "plant_event":  # a plant needs water or looks unwell; optional subjects = plant names
+            events = [str(x).strip().lower() for x in (w.params.get("events") or ("needs_water", "unwell")) if str(x).strip()]
+            if not c.kind.startswith("plant_") or c.kind[len("plant_"):] not in events:
+                return False
+            subs = [str(x).strip() for x in (w.params.get("subjects") or []) if str(x).strip()]
+            return not subs or _subject_matches(c.subject, subs)
         if w.kind == "any_watch_item":
             if c.kind not in ("object_appeared", "object_moved") or household is None:
                 return False

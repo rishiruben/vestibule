@@ -161,6 +161,7 @@ pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 
     <a class="tab" href="#items" data-tab="items">Items</a>
     <a class="tab" href="#watchers" data-tab="watchers">Watchers</a>
     <a class="tab" href="#household" data-tab="household">Household</a>
+    <a class="tab" href="#plants" data-tab="plants">Plants</a>
     <a class="tab" href="#workouts" data-tab="workouts">Workouts</a>
     <a class="tab" href="#boundaries" data-tab="boundaries">Boundaries</a>
     <a class="tab" href="#agents" data-tab="agents">Agents</a>
@@ -184,7 +185,7 @@ const api = async (path, opts = {}) => {
 };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2400); };
 const copy = async (text, what = "Copied") => { try { await navigator.clipboard.writeText(text); toast(what); } catch { toast("Copy failed — select and copy it instead"); } };
-const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food", workouts: "Workouts", audio: "Sounds", sensors: "Home Assistant sensors" };
+const KIND_LABEL = { presence: "Who's home", activities: "What people are doing", pets: "Pets", objects: "Where things are", food: "Food", workouts: "Workouts", audio: "Sounds", sensors: "Home Assistant sensors", plants: "Plants" };
 const DETAIL_LABEL = { aggregate: "Yes/no only", summary: "Room by room", full: "Full, in plain language" };
 const DETAIL_HELP = { aggregate: "“Someone is home.” No rooms, times rounded to the hour.",
                       summary: "Room-by-room facts with exact times. Worded by Vestibule, no model.",
@@ -514,7 +515,7 @@ views.boundaries = async (main) => {
         k === "rooms" ? `<div class="checks">${b.rooms.map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join("")}</div>` :
         k === "cameras" ? `<div class="checks">${b.cameras.map((c) => `<label><input type="checkbox" value="${esc(c.id)}">${esc(c.name)} <span class="faint">(${esc(c.room)})</span></label>`).join("") || `<span class="faint">No cameras yet.</span>`}</div>` :
         k === "quiet_hours" ? `<div class="row"><label class="field">From<input type="time" id="fStart" value="22:00"></label><label class="field">Until<input type="time" id="fEnd" value="07:00"></label></div>` :
-        k === "allowlist" ? `<div class="stack"><div class="small muted">Rooms</div><div class="checks" id="alRooms">${b.rooms.map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join("")}</div><div class="small muted">Allowed kinds</div><div class="checks" id="alKinds">${["presence", "activities", "pets", "objects", "food", "workouts"].map((x) => `<label><input type="checkbox" value="${x}">${esc(KIND_LABEL[x] || x)}</label>`).join("")}</div><label class="field">Only these subjects (optional, comma-separated)<input type="text" id="fAlSubjects" placeholder="e.g. package, keys"></label></div>` :
+        k === "allowlist" ? `<div class="stack"><div class="small muted">Rooms</div><div class="checks" id="alRooms">${b.rooms.map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join("")}</div><div class="small muted">Allowed kinds</div><div class="checks" id="alKinds">${["presence", "activities", "pets", "objects", "food", "workouts", "audio", "sensors", "plants"].map((x) => `<label><input type="checkbox" value="${x}">${esc(KIND_LABEL[x] || x)}</label>`).join("")}</div><label class="field">Only these subjects (optional, comma-separated)<input type="text" id="fAlSubjects" placeholder="e.g. package, keys"></label></div>` :
         k === "empty_home" ? `<p class="muted small" style="margin:0">Agents won't be able to tell whether anyone is home, now or historically. For people worried about break-ins.</p>` :
         `<p class="muted small" style="margin:0">${esc(b.topics[k.split(":")[1]].help)}</p>`;
     };
@@ -998,7 +999,7 @@ views.watchers = async (main) => {
       <div class="card"><h2>New watcher</h2>
         <div class="stack">
           <label class="field">Name<input type="text" id="wName" placeholder="e.g. Porch deliveries"></label>
-          <label class="field">Trigger<select id="wKind"><option value="item_appeared">Item appeared or moved</option><option value="any_watch_item">Any household watch item</option><option value="room_activity">Room activity</option><option value="pet_event">Pet activity</option><option value="sensor_change">Home Assistant sensor changed</option></select></label>
+          <label class="field">Trigger<select id="wKind"><option value="item_appeared">Item appeared or moved</option><option value="any_watch_item">Any household watch item</option><option value="room_activity">Room activity</option><option value="pet_event">Pet activity</option><option value="sensor_change">Home Assistant sensor changed</option><option value="plant_event">A plant needs water or looks unwell</option></select></label>
           <label class="field">Subjects (optional, comma-separated)<input type="text" id="wSubs" placeholder="e.g. package, parcel"></label>
           <label class="field">Local webhook URL (optional)<input type="url" id="wHook" placeholder="http://127.0.0.1:9000/hook"></label>
           <button class="btn primary" id="wAdd">Add watcher</button>
@@ -1031,6 +1032,73 @@ views.watchers = async (main) => {
     } catch (e) { toast(e.message); }
   };
   await loadWatchers();
+};
+
+/* ------------------------------------------------------------------ plants */
+views.plants = async (main) => {
+  const when = (ts) => ts ? new Date(ts).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never";
+  const draw = async () => {
+    const d = await api("/api/plants");
+    main.innerHTML = `
+      <h1>Plants</h1>
+      <p class="lead">Each plant is checked about every ${esc(d.every_hours)} hours, when its room is empty and lit. The close-up stays on this computer. The model rates the plant from 1 to 5; after its first 6 checks, a plant is flagged when it scores at least a point below its own usual score twice in a row.</p>
+      ${d.error ? `<p class="notice">${esc(d.error)}</p>` : d.checking ? "" : `<p class="notice small">Checks run while <code>vestibule serve</code> is running with a local vision model. Watering reminders and the Watered button work either way.</p>`}
+      <div class="bgrid">
+        <div class="card"><h2>Add a plant</h2>
+          <div class="stack">
+            <label class="field">Name<input type="text" id="pName" maxlength="60" placeholder="e.g. Fern"></label>
+            <label class="field">Camera<select id="pCam">${d.cameras.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.room)}</option>`).join("")}</select></label>
+            <label class="field">Where it is in the picture (optional)<input type="text" id="pBox" placeholder="left, top, right, bottom as 0 to 1, e.g. 0.1, 0.5, 0.4, 0.95"></label>
+            <label class="field">Water every (days, optional)<input type="number" id="pEvery" min="0.5" max="120" step="0.5" placeholder="e.g. 7"></label>
+            <button class="btn primary" id="pAdd" ${d.cameras.length ? "" : "disabled"}>Add plant</button>
+            ${d.cameras.length ? "" : `<p class="small muted">Add a camera first.</p>`}
+          </div>
+        </div>
+        <div class="stack">
+          <div class="card"><h2>Your plants</h2>
+            ${d.plants.length ? d.plants.map((p) => `
+              <div style="padding:10px 0;border-bottom:1px solid var(--line)">
+                <div class="row between"><div><strong>${esc(p.name)}</strong> <span class="faint small">· ${esc(p.room || p.camera)}</span>${p.enabled ? "" : ` <span class="chip">paused</span>`}</div>
+                  <div class="row"><button class="btn sm" data-water="${esc(p.id)}">Watered</button>
+                    <button class="btn sm" data-toggle="${esc(p.id)}">${p.enabled ? "Pause" : "Resume"}</button>
+                    <button class="btn sm danger" data-del="${esc(p.id)}">Delete</button></div></div>
+                <div class="chips" style="margin:8px 0 4px">
+                  <span class="chip ${!p.health ? "" : p.health === "usual" ? "ok" : "warn"}">Leaves: ${esc(p.leaves)}</span>
+                  <span class="chip ${p.soil === "dry" ? "warn" : p.soil ? "ok" : ""}">Soil: ${esc(p.soil || "not judged yet")}</span>
+                  ${p.needs_water ? `<span class="chip warn">Needs water: ${esc(p.water_why)}</span>` : ""}
+                  ${p.in_view === false ? `<span class="chip warn">Not in view at the last check</span>` : ""}
+                </div>
+                <div class="small muted">Last checked ${esc(when(p.last_check))} · last watered ${esc(when(p.last_watered))}${p.next_watering ? ` · next watering ${esc(when(p.next_watering))}` : ""}</div>
+              </div>`).join("") : `<p class="empty">No plants yet.</p>`}
+          </div>
+          <div class="card"><h2>Last 14 days</h2>
+            ${d.recent.length ? `<ul class="timeline">${d.recent.map((e) => `<li><span class="t">${esc(e.when)}</span><span class="r">${esc(e.room)}</span><span>${esc(e.text)}</span></li>`).join("")}</ul>` : `<p class="empty">Nothing yet.</p>`}
+          </div>
+        </div>
+      </div>`;
+    const byId = Object.fromEntries(d.plants.map((p) => [p.id, p]));
+    $("#pAdd").onclick = async () => {
+      try {
+        await api("/api/plants", { method: "POST", body: { name: $("#pName").value.trim(), camera_id: $("#pCam").value,
+          box: $("#pBox").value.trim(), water_every_days: $("#pEvery").value ? Number($("#pEvery").value) : null } });
+        toast("Plant added"); draw();
+      } catch (e) { toast(e.message); }
+    };
+    main.querySelectorAll("[data-water]").forEach((b) => b.onclick = async () => {
+      await api(`/api/plants/${b.dataset.water}/watered`, { method: "POST" }); toast("Marked as watered"); draw();
+    });
+    main.querySelectorAll("[data-toggle]").forEach((b) => b.onclick = async () => {
+      const p = byId[b.dataset.toggle];
+      await api(`/api/plants/${p.id}`, { method: "PUT", body: { name: p.name, camera_id: p.camera_id, box: p.box,
+        water_every_days: p.water_every_days, enabled: !p.enabled } });
+      draw();
+    });
+    main.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+      if (!confirm("Delete this plant and its check history?")) return;
+      await api(`/api/plants/${b.dataset.del}`, { method: "DELETE" }); toast("Plant deleted"); draw();
+    });
+  };
+  await draw();
 };
 
 /* ------------------------------------------------------------------ modules */

@@ -169,6 +169,10 @@ class Change:
             "food_appeared": f"{self.subject} appeared",
             "food_gone": f"{self.subject} no longer seen",
             "sensor_changed": self.after or f"{self.subject} {self.detail}",
+            "plant_needs_water": f"{self.subject} needs water" + (f" ({self.detail})" if self.detail else ""),
+            "plant_watered": f"{self.subject} watered" + (f" ({self.detail})" if self.detail else ""),
+            "plant_unwell": f"{self.subject} looks worse than usual" + (f" ({self.detail})" if self.detail else ""),
+            "plant_recovered": f"{self.subject} looks like its usual self again",
         }.get(self.kind, f"{self.kind}: {self.subject}")
 
 

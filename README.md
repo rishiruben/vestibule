@@ -76,7 +76,7 @@ Testing doesn't write to the audit log.
 </picture>
 
 **Per-agent access with an audit log.** Each agent gets its own token, rooms, kinds of facts
-(presence, activities, pets, objects, workouts, audio, food), detail level and history window. Every
+(presence, activities, pets, objects, workouts, audio, food, sensors, plants), detail level and history window. Every
 request, answered or refused, is logged with what was held back. Revoke access at any time.
 
 <picture>
@@ -143,6 +143,19 @@ http://homeassistant.local:8123 --agent <id> --entity binary_sensor.front_door=f
 long-lived token in `VESTIBULE_HA_TOKEN`, and run `vestibule ha run --every 30`. The address must be on
 your home network.
 
+**Plant watcher.** Name your houseplants and pick the camera that sees each one (optionally the spot in
+the picture). About every three hours, when that room is empty and lit, the home's model looks at a
+close-up, rates the plant from 1 (dying) to 5 (perfect) and says whether the soil looks dry or moist.
+Dark and night-vision pictures are skipped. A small model can't tell a sick plant from a healthy one on
+its own: in a test on four photos, the 0.8B model called a shrivelled succulent and two yellowing plants
+healthy. But its score for the same plant stayed steady when the framing and light changed a little. So
+each plant's first 6 checks set its usual score, and it is only flagged when it scores at least a point
+below that twice in a row. Soil readings also need two checks in a row that agree. You can also set a
+watering schedule, which reminds you on its own without any model, counted from the last watering. Agents with the "plants" permission get
+`plants_status`, and a watcher can alert you when a plant needs water or looks unwell. Add one with
+`vestibule plants add Fern --camera living --water-every 7`, try the model on a photo with
+`vestibule plants try photo.jpg`, or use the Plants page.
+
 **Sound events.** Doorbells, barking, smoke alarms, crying and glass breaking become text events. No
 audio is stored.
 
@@ -192,6 +205,7 @@ clients and manual setup are covered in [docs/AGENTS.md](docs/AGENTS.md).
 | `who_is_home` | Whether anyone is home, and per room: people and what they're doing |
 | `where_is` | Where an item is now, or where it was last seen |
 | `pets_status` | Pets now and over the last 12 hours |
+| `plants_status` | How each plant looks against its usual, its soil, whether it needs water, and the last 7 days |
 | `recent_events` | The timeline of changes |
 | `ask_home` | An answer built only from facts the agent may see |
 | `daily_recap` | A summary of the day with exact totals |

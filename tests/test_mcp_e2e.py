@@ -97,6 +97,9 @@ def test_hermes_sees_its_slice_over_mcp(server):
     assert wallet["found"] is False  # it's in the bedroom
     pets = asyncio.run(call(url, tok, "pets_status"))
     assert pets["now"] == [{"pet": "dog", "doing": "lying", "room": "living room"}]
+    assert "plants_status" in asyncio.run(tools(url, tok))
+    plants = asyncio.run(call(url, tok, "plants_status"))
+    assert not plants["ok"] and "plants" in plants["error"]  # not in this agent's access
 
 
 def test_aggregate_agent_gets_yes_no_only(server):

@@ -41,12 +41,14 @@ def _key(c: Change) -> tuple:
 class Pipeline:
     def __init__(self, memory: Memory, vlm: Optional[VLMConfig] = None, *,
                  confirm_in: int = 2, confirm_out: int = 3, boundaries=None, household=None,
-                 frames=None, watchers=None, closeups=None, questions=None, verify_objects: bool = False):
+                 frames=None, watchers=None, closeups=None, questions=None, verify_objects: bool = False,
+                 plants=None):
         self.memory = memory
         self.closeups = closeups      # close-ups of small changes in a wide view (closeup.py)
         if closeups is not None and household is not None and getattr(closeups, "places", 0) is None:
             closeups.places = lambda cam: household.profile()["cameras"].get(cam, {}).get("in_view", "")
         self.questions = questions    # what to ask the resident instead of guessing (questions.py)
+        self.plants = plants          # houseplant checks when the room is empty and lit (plants.py)
         self.verify_objects = verify_objects
         self._cl_tasks: Dict[str, Any] = {}
         self._verified: Dict[str, Dict[str, tuple]] = {}   # camera -> {object name: (really there?, when checked)}
@@ -221,7 +223,9 @@ class Pipeline:
 
     def closeup_tick(self, camera_id: str, image: bytes, scene: Scene, ts: datetime) -> None:
         """Every frame, described or not: close-ups carry on in the background (one spot at a time), so a
-        quiet, empty room still gets its changed spots looked at."""
+        quiet, empty room still gets its changed spots looked at. Plants are checked from here too."""
+        if self.plants is not None:
+            self.plants.tick(camera_id, image, scene, ts)
         if self.closeups is None:
             return
         busy = self._cl_tasks.get(camera_id)

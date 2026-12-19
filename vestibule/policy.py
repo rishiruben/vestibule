@@ -28,7 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from .changes import canon_name
 from .memory import Camera, Memory, parse_iso, utc_iso
 
-KINDS = ("presence", "activities", "pets", "objects", "food", "workouts", "audio", "sensors")
+KINDS = ("presence", "activities", "pets", "objects", "food", "workouts", "audio", "sensors", "plants")
 DETAILS = ("aggregate", "summary", "full")
 EVENT_KIND = {
     "arrived": "presence", "left": "presence", "people_count": "presence",
@@ -38,6 +38,8 @@ EVENT_KIND = {
     "food_appeared": "food", "food_gone": "food",
     "sound_detected": "audio",
     "sensor_changed": "sensors",  # Home Assistant entities (homeassistant.py)
+    "plant_needs_water": "plants", "plant_watered": "plants",  # plant watcher (plants.py)
+    "plant_unwell": "plants", "plant_recovered": "plants",
 }
 
 SCHEMA = """

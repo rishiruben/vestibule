@@ -121,6 +121,11 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         return api.pets_status(current())
 
     @mcp.tool()
+    def plants_status() -> dict:
+        """How the houseplants are doing: leaves, soil, whether any need water, and plant events from the last 7 days (within your access)."""
+        return api.plants_status(current())
+
+    @mcp.tool()
     def recent_events(hours: float = 6, room: Optional[str] = None) -> dict:
         """Timeline of changes (arrivals, departures, activities, pets, objects moving) in the last N hours."""
         return api.recent_events(current(), hours, room)

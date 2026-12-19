@@ -74,8 +74,10 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     except Exception:  # noqa: BLE001 - not a local model: 'redact' documents stay held back
         asker = None
     sources = Sources(mem, boundaries, ask=asker, clock=clock)
+    from .plants import EVENT_KINDS as PLANT_EVENTS, PlantWatcher
+    plants = getattr(pipe, "plants", None) or PlantWatcher(mem, boundaries=boundaries, clock=clock)
     api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=tz, boundaries=boundaries, frames=frames,
-                   pictures=pictures, sources=sources)
+                   pictures=pictures, sources=sources, plants=plants)
     if getattr(pipe, "questions", None) is None:
         from .questions import QuestionStore
         pipe.questions = QuestionStore(mem, frames)
@@ -646,6 +648,34 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
     async def delete_watcher(request: Request):
         return JSONResponse({"deleted": watchers.delete(request.path_params["watcher_id"])})
 
+    if plants.watchers is None:
+        plants.watchers = watchers
+
+    async def get_plants(request: Request):
+        now = clock()
+        evs = mem.events(now - timedelta(days=14), None, kinds=list(PLANT_EVENTS), limit=30, newest_first=True)
+        return JSONResponse({
+            "plants": plants.status(now),
+            "checking": plants.ask is not None, "error": plants.error,
+            "every_hours": plants.every.total_seconds() / 3600,
+            "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in mem.cameras()],
+            "recent": [{"when": local_when(e["ts"], tz, now), "room": e["room"], "text": e["text"]} for e in evs],
+        })
+
+    async def put_plant(request: Request):
+        body = await request.json()
+        pid = request.path_params.get("plant_id")
+        p = plants.save(str(body.get("name") or ""), str(body.get("camera_id") or ""), box=body.get("box") or None,
+                        water_every_days=body.get("water_every_days") or None, enabled=bool(body.get("enabled", True)),
+                        plant_id=pid)
+        return JSONResponse(p.to_dict())
+
+    async def delete_plant(request: Request):
+        return JSONResponse({"deleted": plants.delete(request.path_params["plant_id"])})
+
+    async def plant_watered(request: Request):
+        return JSONResponse(plants.watered(request.path_params["plant_id"]).to_dict())
+
     async def get_alerts(request: Request):
         now = clock()
         hrs = float(request.query_params.get("hours", 24))
@@ -719,6 +749,9 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         R("/api/watchers/{watcher_id}", put_watcher, ("PUT",)),
         R("/api/watchers/{watcher_id}", delete_watcher, ("DELETE",)),
         R("/api/alerts", get_alerts),
+        R("/api/plants", get_plants), R("/api/plants", put_plant, ("POST",)),
+        R("/api/plants/{plant_id}", put_plant, ("PUT",)), R("/api/plants/{plant_id}", delete_plant, ("DELETE",)),
+        R("/api/plants/{plant_id}/watered", plant_watered, ("POST",)),
         R("/api/household", get_household), R("/api/household", put_household, ("PUT",)),
         R("/api/corrections/{cid}", delete_correction, ("DELETE",)),
         R("/api/events/{event_id}/correct", correct_event, ("POST",)),
