@@ -1,5 +1,6 @@
 import asyncio
 import io
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -94,15 +95,22 @@ def test_slow_model_never_builds_a_backlog():
 
     async def go():
         b.start()
+        start = time.monotonic()
         for i in range(20):  # 20 changing frames in ~1 s while each model call takes 0.2 s
             b.submit("cam", jpeg(person=i % 2 == 0, shade=60 + i * 8), T0 + timedelta(seconds=i))
             await asyncio.sleep(0.05)
+        took = time.monotonic() - start
         await asyncio.sleep(0.5)
         await b.stop()
+        return took
 
-    asyncio.run(go())
+    took = asyncio.run(go())
     st = b.stat("cam")
-    assert st.sent + st.dropped + st.unchanged == 20 and st.sent <= 7 and st.dropped >= 10
+    # One model call at a time: no more frames are sent than calls fit in the time it took, plus the newest frame
+    # still waiting in its slot when the frames stop (7 on an idle machine, more on a busy one). Everything else is
+    # dropped rather than queued.
+    fit = int(took / 0.2) + 2
+    assert st.sent + st.dropped + st.unchanged == 20 and st.sent <= fit and st.dropped >= 20 - fit - st.unchanged
     assert not b._slot  # nothing left queued
 
 
