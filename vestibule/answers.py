@@ -134,6 +134,22 @@ def occasions(x: Question, mem, start: datetime, end: datetime, now: datetime, t
     return sorted(out, key=lambda o: o.start)
 
 
+def stretches_between(marks: List[Occasion], start: datetime, end: datetime, now: datetime, tz: tzinfo, least: timedelta = AWAY) -> List[Occasion]:
+    """The long stretches between times people were there, or gave a sign of it. The night doesn't count:
+    people sleep where no camera looks."""
+    out = []
+    for a, b in zip(marks, marks[1:] + [None]):
+        if a.end is None:
+            continue
+        until = b.start if b is not None else end
+        la, lb, long = a.end.astimezone(tz), until.astimezone(tz), until - a.end
+        night = la.date() != lb.date() or la.hour < 5 or (b is None and lb.hour >= 22)
+        if long < least or (night and long < timedelta(hours=20)) or until <= start:
+            continue
+        out.append(Occasion(max(a.end, start), None if b is None and end >= now else until, a.last or a.room))
+    return out
+
+
 def _same_thing(subject: str, want: str) -> bool:
     want = canon_name(want)
     return subject == want or want in subject.split() or subject in want.split()
@@ -836,20 +852,9 @@ class _Env:
     # -- nobody home
 
     def _gaps(self) -> List[Occasion]:
-        """Stretches with nobody in view anywhere, long enough to have been out. The night doesn't count:
-        people sleep where no camera looks."""
+        """Stretches with nobody in view anywhere, long enough to have been out."""
         midnight = datetime.combine(self.start.astimezone(self.tz).date(), datetime.min.time(), self.tz)
-        xs, out = self.find(min(self.start, midnight), self.end, self.ask("people")), []
-        for a, b in zip(xs, xs[1:] + [None]):
-            if a.end is None:
-                continue
-            until = b.start if b is not None else self.end
-            la, lb, long = a.end.astimezone(self.tz), until.astimezone(self.tz), until - a.end
-            night = la.date() != lb.date() or la.hour < 5 or (b is None and lb.hour >= 22)
-            if long < AWAY or (night and long < timedelta(hours=20)) or until <= self.start:
-                continue
-            out.append(Occasion(max(a.end, self.start), None if b is None and self.end >= self.now else until, a.last or a.room))
-        return out
+        return stretches_between(self.find(min(self.start, midnight), self.end, self.ask("people")), self.start, self.end, self.now, self.tz)
 
     def _never_long(self) -> Computed:
         return self.nothing() if self.agent else Computed(f"There was no long stretch with nobody in view {self.label}.", data={"minutes": 0})
@@ -983,4 +988,4 @@ def facts(c: Computed, now: datetime, tz: tzinfo, names: Optional[Dict[str, str]
     return out
 
 
-__all__ = ["answer", "occasions", "facts", "day_told", "duration", "Computed", "Occasion", "Unshared", "KINDS"]
+__all__ = ["answer", "occasions", "facts", "day_told", "stretches_between", "duration", "Computed", "Occasion", "Unshared", "KINDS"]

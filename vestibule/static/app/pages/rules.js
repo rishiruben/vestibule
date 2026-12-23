@@ -13,7 +13,7 @@ function say(r, cams) {
     case "rooms": return [rec ? "Rooms that aren’t recorded" : "Private rooms", `${cap(list(rooms))}. ${rec ? "The cameras there aren’t looked at." : "Nothing that happens there gets out."}`];
     case "cameras": return [rec ? "Cameras that aren’t recorded" : "Private cameras", `${list((p.cameras || []).map((id) => cams.find((c) => c.id === id)?.name || id))}.`];
     case "quiet_hours": return ["Quiet hours", `From ${clock(p.start)} to ${clock(p.end)}, ${rec ? "nothing is recorded." : "agents hear nothing about what happens."}`];
-    case "empty_home": return ["Whether anyone is home", "No agent can tell if the house is empty: no comings, no goings, no “nobody’s home”."];
+    case "empty_home": return ["Whether anyone is home", "No agent is told if the house is empty: no comings, no goings, no “nobody’s home”."];
     case "allowlist": { const where = [...(p.cameras || []).map((id) => (id === "*" ? "every room" : cams.find((c) => c.id === id)?.name || id)), ...rooms]; return ["Only what’s listed", `In ${where.length > 1 || where[0] !== "every room" ? "the " : ""}${list(where)}, ${rec ? "only" : "agents only get"} ${list((p.kinds || []).map((k) => KIND[k].toLowerCase()))}${p.subjects?.length ? `, and only ${list(p.subjects)}` : ""}${rec ? " is recorded" : ""}.`]; }
     default: return [r.label, ""];
   }
@@ -31,13 +31,14 @@ export default function rules() {
         draw = part(a); sure = part(b); sure(1, check);
         putJson("/api/settings", { rules_seen: true }).catch(() => {});
       }
-      draw([d.rules, d.held_today], () => [h("ul.rules", d.rules.map(row)), h("p.small.dim.keep", h("button.link", { onclick: reset }, "Go back to the recommended rules"))]);
+      draw([d.rules, d.held_today, d.still_tell], () => [h("ul.rules", d.rules.map(row)), h("p.small.dim.keep", h("button.link", { onclick: reset }, "Go back to the recommended rules"))]);
     } catch (e) { if (!draw) fill(el, problem(e, load)); }
   }
   const save = async (r, change) => { await putJson(`/api/boundaries/${r.id}`, { kind: r.kind, scope: r.scope, enabled: r.enabled, params: r.params, ...change }); await load(); };
   const row = (r) => {
     const [title, text] = say(r, d.cameras), n = d.held_today[r.id];
     return h("li", { class: r.enabled ? "" : "off" }, h("div.grow", h("h3", title), h("p", text), r.enabled && r.guarantee === "best_effort" ? h("p.small.dimmer", "Goes by what your model notices, so it can miss something unusual.") : null,
+      r.kind === "empty_home" && r.enabled && d.still_tell.length ? h("p.small", d.still_tell.map((a, i) => [i ? (i === d.still_tell.length - 1 ? " and " : ", ") : "", h("a", { href: `#/agents/${a.id}` }, a.name)]), " could still work it out from other things you share.") : null,
       n ? h("p.small", h("span.held.show", `Kept something back ${times(n)} today`)) : null),
       h("div.row", r.enabled && r.kind !== "empty_home" ? choose(SCOPE, r.scope, { "aria-label": `${title}: what happens`, class: "slim", onchange: (e) => save(r, { scope: e.target.value }).catch((x) => { toast(x.message, { bad: true }); load(); }) }) : null,
         r.kind !== "topic" && r.kind !== "empty_home" ? h("button.btn.small", { onclick: () => edit(r) }, "Edit") : null, toggle(title, r.enabled, (on) => save(r, { enabled: on }))));
@@ -61,7 +62,7 @@ export default function rules() {
         : kind === "words" ? field("Which words?", h("input", { class: "f-words", value: (p.words || []).join(", "), placeholder: "birthday, present" }), "Separate them with commas. Everything that mentions one is covered.")
           : kind === "quiet_hours" ? h("div.two", field("From", h("input", { type: "time", class: "f-start", value: p.start || "22:00" })), field("To", h("input", { type: "time", class: "f-end", value: p.end || "07:00" })))
             : kind === "allowlist" ? [h("p.small.dim", "In these rooms, only what you tick is covered by nothing else. Everything you don’t tick is held back."), h("fieldset.f-rooms", h("legend", "In which rooms?"), h("div.ticks", ticks(d.rooms, p.rooms || []))), h("fieldset.f-kinds", h("legend", "What’s still fine?"), h("div.ticks", KINDS.map((k) => pick(KIND[k], { value: k, checked: (p.kinds || []).includes(k) })))), field("Only these things", h("input", { class: "f-subs", value: (p.subjects || []).join(", "), placeholder: "keys, wallet" }), "Leave it empty for any.")]
-              : h("p.dim", kind === "empty_home" ? "No agent can tell if the house is empty." : d.topics[kind.slice(6)].help),
+              : h("p.dim", kind === "empty_home" ? "No agent is told if the house is empty." : d.topics[kind.slice(6)].help),
       kind !== "empty_home" ? h("fieldset", h("legend", "Then"), SCOPE.map(([k, n]) => h("label.pick", h("input", { type: "radio", name: "scope", checked: scope === k, onchange: () => { scope = k; } }), h("span", n)))) : null);
     const split = (sel) => (box.querySelector(sel)?.value || "").split(",").map((x) => x.trim()).filter(Boolean);
     const submit = async (e) => {

@@ -27,6 +27,7 @@ export function requestCard(q, onchange) {
     q.reason && h("blockquote", q.reason),
     q.hidden_by_rule.length ? h("p.small.dim", `Even with a yes, the ${list(q.hidden_by_rule.map((x) => x.room))} stays private. Your house rule “${q.hidden_by_rule[0].rule}” covers it.`) : null,
     q.no_camera ? h("p.small.dim", `No camera covers the ${list(q.rooms)}, so there’s nothing to share. ${q.name} isn’t told that.`) : null,
+    q.also_tells ? h("p.small", `With this, ${q.name} could also work out when nobody’s home.`) : null,
     q.raises_detail ? h("p.small.dim", `A yes also gives ${q.name} more detail than it has now.`) : null, partly,
     h("div.answers", can && h("button.btn.main", { onclick: answer(q.hours || "hour") }, `Yes, for ${first}`), can && h("button.btn", { onclick: answer("today") }, "Today"), can && h("button.btn", { onclick: answer("always") }, "Always"), h("button.btn", { onclick: no }, "No")), part);
 }

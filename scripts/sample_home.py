@@ -91,6 +91,8 @@ WEEKDAY: Day = [
 WEEKEND: Day = [x for x in WEEKDAY if x[1] != "office" and x[2]["people"].get("activities") not in (["locking the door"], ["coming home"])] + [
     ("10:48", "porch", S(2, "going for a walk", pets=(DOG("walking"),))), ("10:50", "porch", S()),
     ("11:52", "porch", S(2, "coming home", pets=(DOG("walking"),))), ("11:54", "porch", S())]
+# Both out all day, and the baby at daycare: only the dog is home.
+OUT: Day = [x for x in WEEKDAY if not "09:00" <= x[0] <= "17:00"] + [("15:12", "living", S(0, pets=(DOG("waiting by the door"),)))]
 NIGHT: Day = [("21:58", "living", S(0, pets=(DOG("lying on the rug"),))), ("22:20", "bedroom", S(2, "reading in bed")), ("22:52", "bedroom", S(2, "sleeping"))]
 # Only today: somebody on the porch at night, and a delivery.
 ONLY_TODAY: Day = [
@@ -225,7 +227,7 @@ def build(db: Path, now: Optional[datetime] = None) -> Memory:
 
     for back in range(7, -1, -1):
         day = today - timedelta(days=back)
-        lines = list(WEEKDAY if day.weekday() < 5 or back == 0 else WEEKEND) + NIGHT
+        lines = list(WEEKEND if back and day.weekday() >= 5 else OUT if back in (1, 2, 5) else WEEKDAY) + NIGHT
         if back == 0:
             lines = [x for x in lines if x[0] not in {t for t, *_ in ONLY_TODAY}] + ONLY_TODAY
         # The whole day runs a little early or late, and so does each part of it.

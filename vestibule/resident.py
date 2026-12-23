@@ -150,8 +150,15 @@ def resident_routes(house: House) -> List[Route]:
             "topics": {k: {"label": v["label"], "help": v["help"], "words": v["words"],
                            "whole_scene": v.get("whole_scene", False)} for k, v in TOPICS.items()},
             "rooms": rooms, "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in mem.cameras()],
-            "held_today": held_today(),
+            "held_today": held_today(), "still_tell": still_tell(),
         })
+
+    def still_tell() -> List[Dict[str, str]]:
+        """With "whether anyone is home" kept from everyone: the agents that could work it out all the same."""
+        if not any(r.kind == "empty_home" for r in boundaries.rules(enabled_only=True)):
+            return []
+        now = clock()
+        return [{"id": g.id, "name": g.name} for g in policy.grants() if g.active(now) and house.agent_could_tell(g, now)["state"] in ("yes", "partly")]
 
     def held_today() -> Dict[str, int]:
         """How often each rule kept something from an agent since midnight."""

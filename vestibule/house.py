@@ -8,9 +8,10 @@ what's past its keep-by date.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from datetime import datetime, time as dtime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import httpx
 
@@ -22,12 +23,13 @@ from .bridge import Bridge
 from .devices import COOKIE, Devices
 from .downloads import Downloads
 from .door import Door, Request as AccessRequest, join_words, KIND_WORDS
+from .guess import Guesser
 from .household import Household
 from .llm import LLMConfig
 from .memory import parse_iso, utc_iso
 from .names import env
 from .probe import ProbeAPI
-from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView
+from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView, kinds_in
 from .receipts import Receipts
 from .story import in_the, lanes, many, moments, now_words, people_words, say, spans
 
@@ -100,6 +102,7 @@ class House:
         self.devices = Devices(mem)
         self.downloads = Downloads()
         self._tries: Optional[Tuple[datetime, List[str]]] = None
+        self._guesser: Optional[Tuple[datetime, Any, Guesser, Dict[str, Dict[str, Any]]]] = None
         self.ha = HomeAssistantLink(mem, policy, self.api, boundaries=boundaries, watchers=self.watchers, clock=clock)
         self.model: Dict[str, Any] = {"checked": None, "up": None, "has_model": None, "name": self.model_name()}
 
@@ -381,6 +384,32 @@ class House:
                 "last": n.get("last"), "last_call": self.when(n.get("last"), now),
                 "today": {"asked": t.get("calls", 0), "refused": t.get("denied", 0), "held": t.get("withheld", 0)}}
 
+    def could_tell(self, access: Dict[str, Iterable[str]], detail: str, pictures: Iterable[str] = (), now: Optional[datetime] = None) -> Dict[str, Any]:
+        """What an agent with this access could work out about when nobody is home (guess.py). It's about two
+        weeks, so the home is read again only every ten minutes, or when cameras or old events have gone."""
+        now, table = now or self.clock(), self.policy.check_access(access)
+        stamp = (self.memory.db.execute("SELECT MIN(id) FROM events").fetchone()[0], [(c.id, c.room) for c in self.memory.cameras()])
+        if self._guesser is None or self._guesser[1] != stamp or not timedelta() <= now - self._guesser[0] < timedelta(minutes=10):
+            self._guesser = (now, stamp, Guesser(self.memory, self.boundaries, now, self.tz), {})
+        _, _, guesser, known = self._guesser
+        key = json.dumps([{c: sorted(k) for c, k in sorted(table.items())}, detail, sorted(pictures), [r.to_dict() for r in self.boundaries.rules(enabled_only=True)]])
+        if key not in known:
+            grant = Grant("", "", [], set(), self.policy._detail(detail), None, utc_iso(now), access=table)
+            known[key] = guesser.run(grant, sorted(pictures)).to_dict()
+        return known[key]
+
+    def agent_could_tell(self, g: Grant, now: Optional[datetime] = None) -> Dict[str, Any]:
+        return self.could_tell(g.access or {}, g.detail, self.pictures.cameras_for(g.id), now)
+
+    def _also_tells(self, g: Optional[Grant], q: AccessRequest, cams: List[Any], now: datetime) -> bool:
+        """Whether a yes to this request would let the agent work out when nobody is home, which it can't now."""
+        kinds = set(q.kinds) & set(KINDS)
+        if g is None or not kinds or "presence" in kinds or self.agent_could_tell(g, now)["state"] not in ("no", "nothing"):
+            return False
+        more = {c.id: kinds_in(g.access or {}, c.id) | (kinds if c in cams else set()) for c in self.memory.cameras()}
+        detail = q.detail if q.detail in ("summary", "full") else "full" if g.detail == "full" else "summary"
+        return self.could_tell(more, detail, self.pictures.cameras_for(g.id), now)["state"] in ("yes", "partly")
+
     def agents(self, now: datetime) -> List[Dict[str, Any]]:
         counts, today = self.policy.counts(), self.policy.counts(self.day0(now))
         return [self.agent(g, now, counts, today) for g in self.policy.grants()]
@@ -400,7 +429,7 @@ class House:
                 "words": q.words(), "reason": q.reason, "status": q.status, "until": self.when(q.until, now),
                 "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in cams],
                 "raises_detail": bool(g and g.detail == "aggregate" and (q.rooms or q.detail in ("summary", "full"))) or "pictures" in q.kinds,
-                "no_camera": bool(q.rooms) and not cams, "hidden_by_rule": [{"room": r, "rule": lab} for r, lab in blocked.items()]}
+                "no_camera": bool(q.rooms) and not cams, "also_tells": self._also_tells(g, q, cams, now), "hidden_by_rule": [{"room": r, "rule": lab} for r, lab in blocked.items()]}
 
     # ---------------------------------------------------------------- what needs the resident
 

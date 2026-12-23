@@ -310,3 +310,37 @@ def test_versions_change_with_what_they_cover(a):
     assert {k for k in v if x[k] != w[k]} == {"requests", "receipts"}
     a.feed("kitchen", S(1))
     assert {"events", "now"} <= {k for k in v if a.house.version()[k] != x[k]}
+
+
+def out_every_day(a):
+    """A week of being out from 9 to 5. Things only move while somebody is there."""
+    for d in range(1, 8):
+        for start, end in ((31 + 24 * (d - 1), 30 + 24 * (d - 1)), (22 + 24 * (d - 1), 18 + 24 * (d - 1))):       # 8 to 9 am, and 5 to 9 pm
+            a.ev("kitchen", start, "arrived", before="0", after="1"); a.ev("kitchen", end, "left", before="1", after="0")
+            a.ev("kitchen", start - .1, "object_moved", "keys", before="counter", after="table"); a.ev("kitchen", end + .1, "object_moved", "keys", before="table", after="counter")
+
+
+def test_what_an_agent_could_work_out_shows_up_where_you_decide(a):
+    out_every_day(a)
+    tell = lambda access, **k: a.c.post("/api/could-tell", json={"access": access, "detail": "summary", **k}).json()  # noqa: E731
+    r = tell({"kitchen": ["objects"]})
+    assert (r["state"], r["stop"], r["answer"]) == ("yes", ["objects"], "Yes, mostly") and r["told"] == r["out"] and r["rows"][-2]["bars"] == [[540, 1020]]
+    assert tell({"kitchen": ["pets"]})["state"] == "no" and tell({"living": ["objects"]})["state"] == "no"
+    assert a.c.post("/api/could-tell", json={"access": {"attic": ["objects"]}}).status_code == 400
+    # On the agent's own page, and in the list.
+    a.pol.add_grant("Claude", access={"living": ["pets"]}, now=NOW)
+    a.pol.add_grant("Things", access={"kitchen": ["objects"]}, now=NOW)
+    assert a.c.get("/api/agents/things").json()["could_tell"] == {"state": "yes", "from": ["things"]}
+    assert a.c.get("/api/agents/claude").json()["could_tell"] == {"state": "no", "from": []}
+    # At the door: Claude can't tell now, and with this it could.
+    ask = lambda kinds: a.house.api.request_access(a.pol.grant("claude"), kinds=kinds, rooms=["kitchen"], reason="to help")  # noqa: E731
+    ask(["objects"]); ask(["pets"])
+    waiting = {tuple(q["kinds"]): q["also_tells"] for q in a.c.get("/api/requests").json()["waiting"]}
+    assert waiting == {("objects",): True, ("pets",): False}
+    # With the house rule on, who could still work it out.
+    assert a.c.get("/api/boundaries").json()["still_tell"] == []
+    a.b.save(Rule("empty-home", "empty_home", "share", True, {}))
+    assert a.c.get("/api/boundaries").json()["still_tell"] == [{"id": "things", "name": "Things"}]
+    # Forgetting the old days leaves nothing to measure.
+    a.m.db.execute("DELETE FROM events WHERE ts < ?", ((NOW - timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ"),))
+    assert tell({"kitchen": ["objects"]})["state"] == "early"

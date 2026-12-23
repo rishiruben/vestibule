@@ -264,11 +264,18 @@ def app_routes(house: House) -> List[Route]:
         return JSONResponse(one_agent(gid, now))
 
     def one_agent(gid: str, now: datetime) -> Dict[str, Any]:
-        return next(a for a in house.agents(now) if a["id"] == gid)
+        a, g = next(a for a in house.agents(now) if a["id"] == gid), policy.grant(gid)
+        tells = house.agent_could_tell(g, now) if g.active(now) else {"state": "nothing", "signs": []}
+        return a | {"could_tell": {"state": tells["state"], "from": [s["name"] for s in tells["signs"] if s["without"]["state"] == "no"]}}
 
     async def get_agent(request: Request):
-        the_agent(request.path_params["agent_id"])
-        return JSONResponse(one_agent(request.path_params["agent_id"], house.clock()))
+        return JSONResponse(one_agent(the_agent(request.path_params["agent_id"]).id, house.clock()))
+
+    async def could_tell(request: Request):
+        """For access that's being chosen, before it's saved: could it tell when nobody's home?"""
+        b = await body_of(request)
+        pics = [str(c) for c in b.get("pictures") or [] if mem.camera(str(c)) is not None]
+        return JSONResponse(house.could_tell({c: k for c, k in (b.get("access") or {}).items()}, str(b.get("detail") or "summary"), pics))
 
     async def pause_agent(request: Request):
         gid = request.path_params["agent_id"]
@@ -525,6 +532,7 @@ def app_routes(house: House) -> List[Route]:
         R("/api/watching", watching, "POST"), R("/api/door", door_switch, "POST"), R("/api/things", things),
         R("/api/requests", requests), R("/api/requests/{rid:int}/yes", answer_yes, "POST"), R("/api/requests/{rid:int}/no", answer_no, "POST"),
         R("/api/agent-server", agent_server), R("/api/extras/{xid:int}", end_extra, "DELETE"), R("/api/receipts", receipts),
+        R("/api/could-tell", could_tell, "POST"),
         R("/api/agents/{agent_id}", get_agent), R("/api/agents/{agent_id}", put_agent, "PUT"), R("/api/agents/{agent_id}", forget_agent, "DELETE"),
         R("/api/agents/{agent_id}/pause", pause_agent, "POST"), R("/api/agents/{agent_id}/resume", pause_agent, "POST"),
         R("/api/settings", settings), R("/api/settings", put_settings, "PUT"), R("/api/settings/notify-test", notify_test, "POST"),

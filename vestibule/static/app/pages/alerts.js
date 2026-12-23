@@ -1,11 +1,11 @@
-import { h, inThe, api, putJson, del, fill, part, run, ask, dialog, toast, toggle, waiting, problem, empty, choose, field, pick, cap, list } from "../lib.js";
+import { h, inThese, api, putJson, del, fill, part, run, ask, dialog, toast, toggle, waiting, problem, empty, choose, field, pick, cap, list } from "../lib.js";
 import { clock } from "./rules.js";
 
 const WHAT = [["item_appeared", "Something appears or moves"], ["any_watch_item", "One of the things you always look out for"], ["room_activity", "Someone is there"], ["pet_event", "A pet is there"], ["plant_event", "A plant needs water or looks worse"], ["sensor_change", "A Home Assistant sensor changes"]];
 const SUBJECT = { item_appeared: ["What?", "package, letter", "Leave it empty for anything."], pet_event: ["Which pet?", "dog", "Leave it empty for any."], plant_event: ["Which plant?", "monstera", "Leave it empty for all of them."], sensor_change: ["Which sensor?", "front door", "Leave it empty for all of them."] };
 const subjects = (w) => w.params[w.kind === "pet_event" ? "pets" : "subjects"] || [];
 export function sentence(w) {
-  const p = w.params, s = subjects(w), rooms = p.rooms || [], where = rooms.length ? ` ${list(rooms.map(inThe), "or")}` : "";
+  const p = w.params, s = subjects(w), rooms = p.rooms || [], where = rooms.length ? ` ${inThese(rooms, "or")}` : "";
   const what = { item_appeared: `${s.length ? cap(list(s, "or")) : "Anything"} appears or moves${where}`, any_watch_item: `Something you look out for turns up${where}`, room_activity: `Someone is ${where ? where.trim() : "in any room"}`, pet_event: `${s.length ? `The ${list(s, "or")}` : "A pet"} is ${where ? where.trim() : "in any room"}`, plant_event: `${s.length ? cap(list(s, "or")) : "A plant"} needs water or looks worse`, sensor_change: `${s.length ? cap(list(s, "or")) : "A sensor"} changes${where}` }[w.kind];
   return `${what}${p.start && p.end ? `, between ${clock(p.start)} and ${clock(p.end)}` : ""}.`;
 }
