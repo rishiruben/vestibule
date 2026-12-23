@@ -133,7 +133,7 @@ def test_pictures_are_off_until_the_resident_turns_them_on(home):
     feed("living", [S(1, ["reading"])] * 3, NOW)
     g, _ = pol.add_grant("Hermes", kinds=["presence", "activities"], detail="full", now=NOW)
     r = api.picture(g, "living room")
-    assert not r["ok"] and "turn on redacted pictures" in r["error"]
+    assert not r["ok"] and "Not shared with you: pictures" in r["error"]
     pics.set_cameras(g.id, ["living"])
     r = api.picture(g, "living room")
     assert r["ok"] and r["picture"]["blurred"]["people"] == 1 and r["_jpeg"][:2] == b"\xff\xd8"
@@ -222,7 +222,7 @@ def test_mcp_tool_sends_an_image_only_when_allowed(home):
     server = build_server(m, pol, stdio_token=token, api=api)
     out = asyncio.run(server.call_tool("see_room", {"room": "living room"}))
     blocks = out[0] if isinstance(out, tuple) else out
-    assert [b.type for b in blocks] == ["text"] and "turn on redacted pictures" in blocks[0].text
+    assert [b.type for b in blocks] == ["text"] and "Not shared with you: pictures" in blocks[0].text
     pics.set_cameras(g.id, ["living"])
     out = asyncio.run(server.call_tool("see_room", {"room": "living room"}))
     blocks = out[0] if isinstance(out, tuple) else out

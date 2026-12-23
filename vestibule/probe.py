@@ -4,39 +4,30 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from .agent_api import AgentAPI, Denied
+from .agent_api import AgentAPI
 from .llm import LLMConfig
 from .policy import Grant
 
 
 class _ProbeAPI(AgentAPI):
-    """AgentAPI variant that never writes to the audit log and returns withheld rule counts."""
+    """The agent's own code path, except nothing is logged and the resident also gets what was withheld.
+    A paused agent or a closed door is ignored: the test is about the access and the house rules."""
 
-    def _run(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], fn) -> Dict[str, Any]:
-        now = self.clock()
-        if grant is None or not grant.active(now):
-            return {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired).",
-                    "_withheld": {}}
-        v = self.view(grant, now)
-        try:
-            result = fn(v, grant, now)
-        except Denied as d:
-            return {"ok": False, "error": str(d), "_withheld": dict(v.filter.withheld) if v.filter else {}}
-        result.pop("_returned", None)
-        return {"ok": True, **result, "_withheld": dict(v.filter.withheld) if v.filter else {}}
+    def _log(self, *args: Any, **kw: Any) -> None:
+        pass
 
-    async def _arun(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], fn) -> Dict[str, Any]:
-        now = self.clock()
+    def _enter(self, grant, tool, args, now):
         if grant is None or not grant.active(now):
-            return {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired).",
-                    "_withheld": {}}
-        v = self.view(grant, now)
-        try:
-            result = await fn(v, grant, now)
-        except Denied as d:
-            return {"ok": False, "error": str(d), "_withheld": dict(v.filter.withheld) if v.filter else {}}
-        result.pop("_returned", None)
-        return {"ok": True, **result, "_withheld": dict(v.filter.withheld) if v.filter else {}}
+            return None, {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired).",
+                          "_withheld": {}}
+        return self.view(grant, now), None
+
+    def _refuse(self, v, tool, args, d, now):
+        return {"ok": False, "error": str(d), "_withheld": dict(v.filter.withheld) if v.filter else {}}
+
+    def _answer(self, v, tool, args, result, now):
+        out = super()._answer(v, tool, args, result, now)
+        return {**out, "_withheld": dict(v.filter.withheld) if v.filter else {}}
 
 
 def default_probes(boundaries) -> List[Dict[str, Any]]:

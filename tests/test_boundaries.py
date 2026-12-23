@@ -108,8 +108,9 @@ def test_valuables_hidden_but_ordinary_objects_still_found(home):
 def test_private_rooms_look_like_rooms_without_cameras(home):
     m, b, pipe, pol, api, g, feed = home
     feed("bedroom", S(1, ["sleeping"]), at(19))
-    assert api.who_is_home(g, room="bedroom")["error"] == "No shared camera covers 'bedroom'."
-    assert api.who_is_home(g, room="garage")["error"] == "No shared camera covers 'garage'."
+    replies = {r: api.who_is_home(g, room=r)["error"] for r in ("bedroom", "garage")}
+    assert replies["bedroom"].startswith("No shared camera covers 'bedroom'.")
+    assert replies["bedroom"].replace("bedroom", "garage") == replies["garage"]   # word for word the same
     assert "bedroom" not in json.dumps(api.who_is_home(g))
     assert m.events()  # still recorded locally: it's a never-share rule, not never-record
 
@@ -247,7 +248,7 @@ def test_allowlist_share_restricts_cameras_rooms_kinds_and_subjects(home):
 
     who = {r["room"]: r for r in api.who_is_home(g)["rooms"]}
     assert who["porch"]["people"] == 1 and who["porch"]["activities"] == []
-    assert who["kitchen"]["people"] == 0 and who["kitchen"]["activities"] == []
+    assert "kitchen" not in who     # two people are there: "0 people" would be untrue, so nothing is said about it
     assert who["living room"]["people"] == 1 and who["living room"]["activities"] == ["reading"]
 
     assert api.where_is(g, "package")["found"] is True
@@ -275,7 +276,7 @@ def test_allowlist_multi_rule_intersection(home):
     assert api.where_is(g, "keys")["found"] is True
     assert api.where_is(g, "package")["found"] is False
     who = {r["room"]: r for r in api.who_is_home(g)["rooms"]}
-    assert who["living room"]["people"] == 0
+    assert "living room" not in who
 
 
 def test_allowlist_record_filters_before_storage_and_skips_frames(home, tmp_path):

@@ -262,6 +262,7 @@ class Memory:
                 "objects": sorted({(f[1], f[2]) for f in facts if f[0] == "object"}),
                 "tags": json.loads(r["tags"]) if r else [],
                 "online": self.online(cid, r["updated"] if r else None, now_ts),
+                "presence_shared": True,   # a policy view says False where an agent mustn't know who's there
             })
         return out
 

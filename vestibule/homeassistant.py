@@ -72,7 +72,7 @@ class _QuietPolicy:
         self._p = policy
         self.notes: List[str] = []
 
-    def log(self, agent, tool, args, decision, reason="", returned=None, now=None):
+    def log(self, agent, tool, args, decision, reason="", returned=None, now=None, reply=None, held=None):
         if reason:
             self.notes.append(reason)
 

@@ -160,3 +160,41 @@ def test_one_time_connect_link_over_http(server):
     # The first authenticated connection shows up for the resident as "connected".
     asyncio.run(tools(server["url"], token))
     assert any(e["tool"] == "connected" and e["agent_id"] == g.id for e in pol.audit(limit=50))
+
+
+def test_asking_at_the_door_waits_for_the_answer(server):
+    """The agent asks, the resident says yes while the call is still open, and the agent carries on."""
+    from vestibule.door import Door
+    url, pol = server["url"], server["pol"]
+    g, tok = pol.add_grant("Asker", cameras=["living"], kinds=["presence"])
+    door = Door(pol.memory, pol)
+    assert "request_access" in asyncio.run(call(url, tok, "pets_status"))["error"]
+
+    async def go():
+        ask = asyncio.create_task(call(url, tok, "request_access",
+                                       {"kinds": ["pets"], "reason": "Is the dog on the sofa?", "hours": 1, "wait_seconds": 20}))
+        mine = []
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            mine = [q for q in door.waiting() if q.grant_id == g.id]
+            if mine:
+                break
+        assert mine[0].reason == "Is the dog on the sofa?" and not ask.done()
+        door.approve(mine[0].id, until=datetime.now(timezone.utc) + timedelta(hours=1))
+        return await ask
+    r = asyncio.run(go())
+    assert r["ok"] and r["request"]["status"] == "approved" and "said yes, until" in r["message"]
+    assert asyncio.run(call(url, tok, "pets_status"))["now"][0]["pet"] == "dog"
+    r = asyncio.run(call(url, tok, "request_access", {"kinds": ["objects"], "reason": "keys", "wait_seconds": 0}))
+    assert r["request"]["status"] == "waiting"                      # nobody answered: the agent isn't kept hanging
+
+
+def test_tools_say_which_ones_only_read(server):
+    async def go():
+        async with _http(server["hermes"][1]) as h, streamable_http_client(server["url"], http_client=h) as (r, w, _):
+            async with ClientSession(r, w) as session:
+                await session.initialize()
+                return {t.name: t for t in (await session.list_tools()).tools}
+    got = asyncio.run(go())
+    assert {n for n, t in got.items() if not t.annotations.readOnlyHint} == {"request_access"}
+    assert all(t.title and t.description for t in got.values())

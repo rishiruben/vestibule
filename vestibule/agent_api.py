@@ -33,7 +33,7 @@ class Denied(Exception):
 class AgentAPI:
     def __init__(self, memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc), tz=None,
-                 boundaries=None, frames=None, pictures=None, detector=None, sources=None, plants=None):
+                 boundaries=None, frames=None, pictures=None, detector=None, sources=None, plants=None, door=None):
         self.memory, self.policy, self.llm, self.clock = memory, policy, llm, clock
         # Redacted pictures (redact_image.py): all three are needed, and the resident turns it on per agent
         self.frames, self.pictures, self._detector = frames, pictures, detector
@@ -44,6 +44,10 @@ class AgentAPI:
             from .boundaries import Boundaries
             boundaries = Boundaries(memory, self.tz)
         self.boundaries = boundaries
+        if door is None:
+            from .door import Door
+            door = Door(memory, policy, pictures, clock)
+        self.door = door        # where agents ask for more (door.py)
 
     def view(self, grant: Grant, now: datetime) -> PolicyView:
         """What this agent may see right now: its grant, then the house rules on top."""
@@ -51,64 +55,81 @@ class AgentAPI:
 
     # ---------------------------------------------------------------- plumbing
 
-    def _run(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], fn) -> Dict[str, Any]:
-        now = self.clock()
-        agent = grant.id if grant else "unknown"
+    def _log(self, *args: Any, **kw: Any) -> None:
+        self.policy.log(*args, **kw)
+
+    def _enter(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], now: datetime):
+        """The agent at the door: (its view, None), or (None, the refusal, already logged)."""
+        why, say = "", ""
         if grant is None or not grant.active(now):
-            self.policy.log(agent, tool, args, "denied", "no active grant", now=now)
-            return {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired)."}
-        v = self.view(grant, now)
-        try:
-            result = fn(v, grant, now)
-        except Denied as d:
-            self.policy.log(agent, tool, args, "denied", str(d), now=now)
-            return {"ok": False, "error": str(d)}
+            why, say = "no active grant", "Access denied: this token is not valid (unknown, revoked or expired)."
+        elif grant.paused_at:
+            why, say = "this agent is paused", "The resident paused your access. Nothing is shared with you right now."
+        elif self.policy.door(now)["closed"]:
+            why, say = "the door is closed", "The resident isn't sharing anything right now."
+        if why:
+            self._log(grant.id if grant else "unknown", tool, args, "denied", why, now=now, reply={"error": say})
+            return None, {"ok": False, "error": say}
+        return self.view(grant, now), None
+
+    def _refuse(self, v: PolicyView, tool: str, args: Dict[str, Any], d: "Denied", now: datetime) -> Dict[str, Any]:
+        self._log(v.grant.id, tool, args, "denied", str(d), now=now, reply={"error": str(d)})
+        return {"ok": False, "error": str(d)}
+
+    def _answer(self, v: PolicyView, tool: str, args: Dict[str, Any], result: Dict[str, Any], now: datetime) -> Dict[str, Any]:
+        """Log what the agent is about to be told, word for word, then hand it over."""
         returned = result.pop("_returned", 1)
+        jpeg, receipt = result.pop("_jpeg", None), result.pop("_receipt", {})
         # The agent is never told something was withheld (that would reveal it); the resident sees it here.
         note = f"withheld by house rules: {v.filter.summary()}" if v.filter and v.filter.withheld else ""
-        if result.get("_note"):
-            note = "; ".join(x for x in (note, result.pop("_note")) if x)
-        result.pop("_note", None)
-        self.policy.log(agent, tool, args, "allowed", note, returned, now=now)
-        return {"ok": True, **result}
+        note = "; ".join(x for x in (note, result.pop("_note", "")) if x)
+        self._log(v.grant.id, tool, args, "allowed", note, returned, now=now, reply={**result, **receipt},
+                  held=v.filter.held if v.filter else [])
+        return {"ok": True, **result, **({"_jpeg": jpeg} if jpeg else {})}
 
-    async def _arun(self, grant, tool, args, fn) -> Dict[str, Any]:
+    def _run(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], fn) -> Dict[str, Any]:
         now = self.clock()
-        agent = grant.id if grant else "unknown"
-        if grant is None or not grant.active(now):
-            self.policy.log(agent, tool, args, "denied", "no active grant", now=now)
-            return {"ok": False, "error": "Access denied: this token is not valid (unknown, revoked or expired)."}
-        v = self.view(grant, now)
+        v, refused = self._enter(grant, tool, args, now)
+        if v is None:
+            return refused
         try:
-            result = await fn(v, grant, now)
+            return self._answer(v, tool, args, fn(v, v.grant, now), now)
         except Denied as d:
-            self.policy.log(agent, tool, args, "denied", str(d), now=now)
-            return {"ok": False, "error": str(d)}
-        returned = result.pop("_returned", 1)
-        note = f"withheld by house rules: {v.filter.summary()}" if v.filter and v.filter.withheld else ""
-        self.policy.log(agent, tool, args, "allowed", note, returned, now=now)
-        return {"ok": True, **result}
+            return self._refuse(v, tool, args, d, now)
+
+    async def _arun(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], fn) -> Dict[str, Any]:
+        now = self.clock()
+        v, refused = self._enter(grant, tool, args, now)
+        if v is None:
+            return refused
+        try:
+            return self._answer(v, tool, args, await fn(v, v.grant, now), now)
+        except Denied as d:
+            return self._refuse(v, tool, args, d, now)
 
     @staticmethod
     def _need(grant: Grant, kind: str, what: str) -> None:
         if kind not in grant.kinds:
-            raise Denied(f"Not shared with you: {what}. Ask the resident to add '{kind}' to your access.")
+            raise Denied(f"Not shared with you: {what}. You can ask the resident: request_access(kinds=['{kind}'], reason=...).")
 
     @staticmethod
     def _need_detail(grant: Grant, level: str, what: str) -> None:
         order = ["aggregate", "summary", "full"]
         if order.index(grant.detail) < order.index(level):
-            raise Denied(f"Not shared with you: {what} (needs '{level}' detail; your access is '{grant.detail}').")
+            raise Denied(f"Not shared with you: {what} (needs '{level}' detail; your access is '{grant.detail}'). "
+                         f"You can ask the resident: request_access(detail='{level}', reason=...).")
 
-    def _rooms(self, view: PolicyView, room: Optional[str]) -> Optional[List[str]]:
+    def _rooms(self, view: PolicyView, room: Optional[str], kind: Optional[str] = None) -> Optional[List[str]]:
+        """Camera ids for the room asked about (None = every shared one), limited to those that share `kind`."""
+        cams = [c for c in view.cameras() if kind is None or view.grant.allows(c.id, kind)]
         if not room:
-            return None
-        r = room.lower().strip()
+            return None if kind is None else [c.id for c in cams]
+        r = str(room).lower().strip()[:60]
         r = ROOM_ALIASES.get(r, r)
-        ids = [c.id for c in view.cameras() if c.room == r or c.name.lower() == r or r in c.name.lower()]
+        ids = [c.id for c in cams if c.room.lower() == r or c.name.lower() == r or (r and r in c.name.lower())]
         if not ids:
             # Same answer whether the room has no camera or just isn't shared: no leak.
-            raise Denied(f"No shared camera covers '{room}'.")
+            raise Denied(f"No shared camera covers '{r}'. You can ask the resident: request_access(rooms=['{r}'], reason=...).")
         return ids
 
     def _as_of(self, ts: Optional[str], grant: Grant, now: datetime) -> Optional[str]:
@@ -138,15 +159,22 @@ class AgentAPI:
             if self.frames is None or self.pictures is None:
                 raise Denied("Pictures aren't available from this home.")
             cams = self._rooms(v, room)
-            allowed = set(self.pictures.cameras_for(g.id))
-            cams = [c for c in (cams or []) if c in allowed]
+            # How far back a picture may be from: the access's own window, or that of a "yes" for a while.
+            # "Live state only" still means the current view, so the last ten minutes.
+            windows: Dict[str, Optional[float]] = {c: g.history_hours for c in self.pictures.cameras_for(g.id)}
+            for x in g.extras:
+                for c in x.pictures:
+                    h = windows.get(c, 0)
+                    windows[c] = None if h is None or x.history_hours is None else max(h, x.history_hours)
+            cams = [c for c in (cams or []) if c in windows]
             if not cams:
-                raise Denied(f"Not shared with you: pictures of '{room}'. Ask the resident to turn on "
-                             f"redacted pictures for this room.")
+                raise Denied(f"Not shared with you: pictures of '{str(room)[:60]}'. You can ask the resident: "
+                             f"request_access(kinds=['pictures'], rooms=[...], reason=...).")
             from .redact_image import redact
-            earliest = v.earliest()
             held = "No picture of this room can be shared right now."
             for cid in cams:
+                h = windows[cid]
+                earliest = None if h is None else now - timedelta(hours=max(h, 1 / 6))
                 q = ("SELECT o.id, o.ts, o.scene FROM observations o JOIN frames f ON f.observation_id = o.id "
                      "WHERE o.camera_id = ?" + (" AND o.ts >= ?" if earliest else "") + " ORDER BY o.ts DESC LIMIT 1")
                 args: List[Any] = [cid] + ([_iso(earliest)] if earliest else [])
@@ -171,7 +199,8 @@ class AgentAPI:
                                     "as_of": local_when(r["ts"], self.tz, now),
                                     "blurred": {"people": red.people_found, "faces": red.faces_found,
                                                 "privacy_masks": red.masks}},
-                        "_jpeg": red.jpeg, "_note": f"picture sent ({red.people_found} people blurred)"}
+                        "_jpeg": red.jpeg, "_note": f"picture sent ({red.people_found} people blurred)",
+                        "_receipt": {"_frame": r["id"]}}   # so the resident can look at the same picture later
             return {"picture": None, "message": "No recent picture of this room.", "_returned": 0}
         return self._run(grant, "picture", {"room": room}, fn)
 
@@ -231,8 +260,7 @@ class AgentAPI:
             self._need(g, "presence", "who is home")
             if v.presence_hidden:
                 raise Denied("Not shared with you: whether anyone is home (a house rule).")
-            cams = self._rooms(v, room)
-            states = v.now(cams)
+            states = [s for s in v.now(self._rooms(v, room, "presence")) if s["presence_shared"]]
             live = [s for s in states if s["online"]]
             latest = max((s["updated"] for s in live if s["updated"]), default=None)
             # Offline cameras say nothing about now: "unknown", never a stale "nobody" or "1 person".
@@ -246,7 +274,7 @@ class AgentAPI:
             for s in states:
                 if s["online"]:
                     rooms.append({"room": s["room"], "camera": s["camera"], "people": s["people"],
-                                  **({"activities": s["activities"]} if "activities" in g.kinds else {}),
+                                  **({"activities": s["activities"]} if g.allows(s["camera_id"], "activities") else {}),
                                   "as_of": self._as_of(s["updated"], g, now)})
                 else:
                     rooms.append({"room": s["room"], "camera": s["camera"], "camera_offline": True,
@@ -259,9 +287,9 @@ class AgentAPI:
             from .routines import stitch_object_trail
             self._need(g, "objects", "object locations")
             self._need_detail(g, "summary", "object locations")
-            hits = v.where_is(item)
+            hits = v.where_is(str(item)[:80])
             if not hits:
-                return {"found": False, "answer": f"Not seen on any camera shared with you: {item}.", "_returned": 0}
+                return {"found": False, "answer": f"Not seen on any camera shared with you: {str(item)[:80]}.", "_returned": 0}
             out = [{"item": h["object"], "location": h["location"], "room": h["room"], "camera": h["camera"],
                     "visible_now": h["seen_now"], "since": self._as_of(h.get("since"), g, now)} for h in hits]
             trail = stitch_object_trail(v, item)[-5:] if g.history_hours != 0 else []
@@ -278,34 +306,17 @@ class AgentAPI:
 
     def recent_alerts(self, grant: Optional[Grant], hours: float = 24) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):
-            from .policy import EVENT_KIND
             from .watchers import Watchers
             self._need_detail(g, "summary", "alerts")
             hrs = max(0.0, min(float(hours), 24 * 7))
-            since = now - timedelta(hours=hrs)
-            lo = v.earliest()
-            if lo and lo > since:
-                since = lo
-            if g.history_hours == 0:
-                return {"alerts": [], "_returned": 0}
             ws = Watchers(self.memory, boundaries=self.boundaries)
+            seen = {c.id for c in v.cameras()}
             out = []
-            for a in ws.alerts(since=since, limit=200):
-                if not g.allows_camera(a["camera_id"]):
+            for a in ws.alerts(since=now - timedelta(hours=hrs), limit=200):
+                why = v.why_not(a) if a["camera_id"] in seen else "not shared"
+                if why:
+                    v._held(why, alert=a["id"])
                     continue
-                dk = EVENT_KIND.get(a["kind"], "objects")
-                if dk not in g.kinds:
-                    continue
-                if v.presence_hidden and dk == "presence":
-                    continue
-                if v.filter is not None:
-                    ts = parse_iso(a["ts"])
-                    if not v.filter.camera(a["camera_id"], ts):
-                        continue
-                    if not v.filter.allows_fact(a["camera_id"], dk, a["subject"]):
-                        continue
-                    if not v.filter.text(a["text"], a["subject"], tags=a["tags"]):
-                        continue
                 out.append({"time": local_when(a["ts"], self.tz, now), "room": a["room"],
                             "watcher": a["watcher_id"], "what": a["text"]})
             return {"alerts": out, "_returned": len(out)}
@@ -328,14 +339,14 @@ class AgentAPI:
             self._need(g, "plants", "plants")
             from .plants import EVENT_KINDS, PlantWatcher
             pw = self.plants if self.plants is not None else PlantWatcher(self.memory)
-            lo = v.earliest()
 
-            def known(ts: Optional[str]) -> bool:   # past times only inside the access's history window
-                return bool(ts) and g.history_hours != 0 and (lo is None or parse_iso(ts) >= lo)
+            def known(p, ts: Optional[str]) -> bool:   # past times only inside the access's history window
+                lo = v.earliest(p.camera_id, "plants")
+                return bool(ts) and lo != now and (lo is None or parse_iso(ts) >= lo)
 
             shown = []
             for p in pw.list():
-                cam = v.camera(p.camera_id) if p.enabled else None
+                cam = v.camera(p.camera_id) if p.enabled and g.allows(p.camera_id, "plants") else None
                 if cam is None:
                     continue
                 f = v.filter
@@ -349,9 +360,9 @@ class AgentAPI:
             rows = [{"plant": p.name, "room": cam.room,
                      "leaves": p.leaves(), "soil": p.soil or "not judged yet",
                      "needs_water": needs,
-                     "why": why if (known(p.last_watered) or not why.startswith("due")) else "watering is due",
-                     "last_watered": self._as_of(p.last_watered, g, now) if known(p.last_watered) else None,
-                     "last_checked": self._as_of(p.last_check, g, now) if known(p.last_check) else None}
+                     "why": why if (known(p, p.last_watered) or not why.startswith("due")) else "watering is due",
+                     "last_watered": self._as_of(p.last_watered, g, now) if known(p, p.last_watered) else None,
+                     "last_checked": self._as_of(p.last_check, g, now) if known(p, p.last_check) else None}
                     for p, cam, needs, why in shown]
             evs = v.events(now - timedelta(days=7), None, kinds=list(EVENT_KINDS), limit=20, newest_first=True)
             recent = [{"time": local_when(e["ts"], self.tz, now), "room": e["room"], "what": e["text"]} for e in evs]
@@ -372,7 +383,46 @@ class AgentAPI:
             return {"events": out, **({"note": note} if note else {}), "_returned": len(out)}
         return self._run(grant, "recent_events", {"hours": hours, "room": room}, fn)
 
+    def request_access(self, grant: Optional[Grant], kinds: Any = (), reason: str = "", rooms: Any = (),
+                       hours: Optional[float] = None, detail: str = "", history_hours: Optional[float] = None) -> Dict[str, Any]:
+        """Ask the resident for more. They answer in the app; `access_request` says how it went."""
+        def fn(v: PolicyView, g: Grant, now):
+            from .door import CannotAsk
+            try:
+                req = self.door.ask(g, v, kinds, reason=reason, rooms=rooms, hours=hours, detail=detail,
+                                    history_hours=history_hours)
+            except CannotAsk as e:
+                raise Denied(str(e))
+            return self._request(req, now)
+        args = {"kinds": kinds, "rooms": rooms, "hours": hours, "detail": detail, "history_hours": history_hours, "reason": reason}
+        return self._run(grant, "request_access", {k: v for k, v in args.items() if v not in (None, "", (), [])}, fn)
+
+    def access_request(self, grant: Optional[Grant], request_id: int, quiet: bool = False) -> Dict[str, Any]:
+        """How a request went: waiting, approved (and until when), denied or expired. `quiet` checks
+        without a log line, for a call that is waiting for the answer."""
+        now = self.clock()
+        if quiet:
+            req = self.door.get(int(request_id))
+            return {"ok": True, **self._request(req, now)} if req and grant and req.grant_id == grant.id else {"ok": False}
+
+        def fn(v: PolicyView, g: Grant, now):
+            req = self.door.get(int(request_id))
+            if req is None or req.grant_id != g.id:
+                raise Denied("You have no request with that number.")
+            return self._request(req, now)
+        return self._run(grant, "access_request", {"request_id": request_id}, fn)
+
+    def _request(self, req, now: datetime) -> Dict[str, Any]:
+        say = {"open": "The resident has been asked. They haven't answered yet.",
+               "approved": "The resident said yes" + (f", until {local_when(req.until, self.tz, now)}." if req.until else "."),
+               "denied": "The resident said no. Don't ask for the same thing again today.",
+               "expired": "Nobody answered within a day, so the request ended."}[req.status]
+        return {"request": {"id": req.id, "asked_for": req.words(), "status": "waiting" if req.status == "open" else req.status},
+                "message": say}
+
     async def ask_home(self, grant: Optional[Grant], question: str) -> Dict[str, Any]:
+        question = str(question)[:500]
+
         async def fn(v: PolicyView, g: Grant, now):
             self._need_detail(g, "summary", "questions about the home")
             if g.detail == "full":
@@ -397,19 +447,19 @@ class AgentAPI:
             except ValueError:
                 raise Denied("date must look like 2026-11-20")
             start = datetime.combine(day, datetime.min.time(), self.tz)
-            lo = max([t for t in (start, v.earliest()) if t is not None])
             if v.presence_hidden:  # a workout's time says someone was home; the house rules say agents can't know
                 return {"sets": [], "_returned": 0}
             self.memory.db.executescript(SCHEMA)
             rows = self.memory.db.execute("SELECT * FROM workout_sets WHERE started >= ? AND started < ? ORDER BY started",
-                                          (_iso(lo), _iso(start + timedelta(days=1)))).fetchall()
+                                          (_iso(start), _iso(start + timedelta(days=1)))).fetchall()
             out = []
             for r in rows:
                 ts = parse_iso(r["started"])
                 cam = r["camera_id"]
-                if cam and not g.allows_camera(cam):
+                if not g.allows(cam or "*", "workouts"):   # a set filmed without a camera needs access to all of them
                     continue
-                if not cam and "*" not in g.cameras:
+                lo = v.earliest(cam or "*", "workouts")
+                if lo is not None and ts < lo:
                     continue
                 if self.boundaries._camera_blocked(cam or "", "share", ts):
                     continue

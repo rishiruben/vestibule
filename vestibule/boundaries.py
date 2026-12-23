@@ -378,61 +378,72 @@ class ShareFilter:
         self.b = b
         self.rules = rules
         self.withheld: Dict[str, int] = {}
+        self.held: List[Dict[str, Any]] = []      # what each of those was: {"rule", "event"} or {"rule", "now", ...}
         self.hide_presence = any(r.kind == "empty_home" for r in rules)
         self._content = [(r.id, _pattern(r.words())) for r in rules if r.kind in ("topic", "words")]
         self._tag_rules = {r.id for r in rules if r.whole_scene}
         self._allowlists = [r for r in rules if r.kind == "allowlist"]
         self._rooms = {c.id: c.room for c in b.memory.cameras()}   # looked up once, not once per fact
 
-    def _hit(self, rule_id: str, n: int = 1) -> None:
-        self.withheld[rule_id] = self.withheld.get(rule_id, 0) + n
+    def hit(self, rule_id: str, ref: Optional[Dict[str, Any]] = None) -> None:
+        """Count something held back, and remember what it was for the resident's receipt."""
+        self.withheld[rule_id] = self.withheld.get(rule_id, 0) + 1
+        item = {"rule": rule_id, **(ref or {})}
+        if ref and len(self.held) < 60 and item not in self.held:
+            self.held.append(item)
 
-    def camera(self, camera_id: str, ts: Optional[datetime] = None, count: bool = True) -> bool:
-        """True if this camera may be shared (at this time)."""
-        rid = self.b._camera_blocked(camera_id, "share", ts, self.rules, self._rooms.get(camera_id, ""))
-        if rid:
-            if count:
-                self._hit(rid)
-            return False
-        return True
+    # -- which rule stops this? ("" = none)
 
-    def allows_kind(self, camera_id: str, kind: str, count: bool = True) -> bool:
+    def camera_rule(self, camera_id: str, ts: Optional[datetime] = None) -> str:
+        return self.b._camera_blocked(camera_id, "share", ts, self.rules, self._rooms.get(camera_id, "")) or ""
+
+    def _kind_rule(self, camera_id: str, kind: str) -> str:
         for r in self._allowlists:
             if self.b._allowlist_matches_camera(r, camera_id, self._rooms.get(camera_id, "")):
-                allowed = {str(x).strip().lower() for x in (r.params.get("kinds") or [])}
-                if kind not in allowed:
-                    if count:
-                        self._hit(r.id)
-                    return False
-        return True
+                if kind not in {str(x).strip().lower() for x in (r.params.get("kinds") or [])}:
+                    return r.id
+        return ""
 
-    def allows_fact(self, camera_id: str, kind: str, subject: str = "", count: bool = True) -> bool:
-        if not self.allows_kind(camera_id, kind, count=count):
-            return False
-        if kind == "presence":
-            return True
+    def fact_rule(self, camera_id: str, kind: str, subject: str = "") -> str:
+        rid = self._kind_rule(camera_id, kind)
+        if rid or kind == "presence":
+            return rid
         for r in self._allowlists:
             if self.b._allowlist_matches_camera(r, camera_id, self._rooms.get(camera_id, "")):
                 subs = [str(x).strip() for x in (r.params.get("subjects") or []) if str(x).strip()]
                 if subs and not _subject_matches(subject, subs):
-                    if count:
-                        self._hit(r.id)
-                    return False
-        return True
+                    return r.id
+        return ""
 
-    def text(self, *parts: str, tags: Iterable[str] = ()) -> bool:
-        """True if this text (and its stored scene tags) may be shared."""
+    def text_rule(self, *parts: str, tags: Iterable[str] = ()) -> str:
+        """Text is checked together with the scene tags stored with it."""
         for t in tags:
             base = t.split(":", 1)[0]
             if t.endswith(":visual") or base in self._tag_rules:
-                self._hit(base)
-                return False
+                return base
         s = " ".join(p for p in parts if p)
-        for rid, pat in self._content:
-            if pat and pat.search(s):
-                self._hit(rid)
-                return False
-        return True
+        return next((rid for rid, pat in self._content if pat and pat.search(s)), "")
+
+    # -- may this be shared? (counts what isn't)
+
+    def _ok(self, rid: str, count: bool) -> bool:
+        if rid and count:
+            self.hit(rid)
+        return not rid
+
+    def camera(self, camera_id: str, ts: Optional[datetime] = None, count: bool = True) -> bool:
+        """True if this camera may be shared (at this time)."""
+        return self._ok(self.camera_rule(camera_id, ts), count)
+
+    def allows_kind(self, camera_id: str, kind: str, count: bool = True) -> bool:
+        return self._ok(self._kind_rule(camera_id, kind), count)
+
+    def allows_fact(self, camera_id: str, kind: str, subject: str = "", count: bool = True) -> bool:
+        return self._ok(self.fact_rule(camera_id, kind, subject), count)
+
+    def text(self, *parts: str, tags: Iterable[str] = ()) -> bool:
+        """True if this text (and its stored scene tags) may be shared."""
+        return self._ok(self.text_rule(*parts, tags=tags), True)
 
     def summary(self) -> str:
         return ", ".join(f"{k}×{v}" for k, v in sorted(self.withheld.items()))

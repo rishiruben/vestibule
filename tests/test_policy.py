@@ -95,8 +95,7 @@ def test_cameras_kinds_and_unshared_rooms_do_not_leak(home):
     rooms = {r["room"] for r in api.who_is_home(g)["rooms"]}
     assert rooms == {"kitchen", "living room"}  # no bedroom
     # Bedroom exists but isn't shared: same reply as a room with no camera at all.
-    assert api.who_is_home(g, room="bedroom")["error"] == "No shared camera covers 'bedroom'."
-    assert api.who_is_home(g, room="garage")["error"] == "No shared camera covers 'garage'."
+    assert api.who_is_home(g, room="bedroom")["error"].replace("bedroom", "attic") == api.who_is_home(g, room="attic")["error"]
     assert api.where_is(g, "wallet") == {"ok": True, "found": False,
                                          "answer": "Not seen on any camera shared with you: wallet.", }
     assert api.where_is(g, "remote")["results"][0]["room"] == "living room"
