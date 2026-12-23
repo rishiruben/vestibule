@@ -93,7 +93,7 @@ def test_wake_and_audio_endpoints():
     assert a3.status_code == 200 and a3.json()["kind"] == "smoke_alarm"
 
 
-def test_bridge_delivers_watcher_webhooks_on_process_next():
+def test_bridge_delivers_watcher_webhooks():
     import asyncio, httpx
     from vestibule.boundaries import Boundaries
     from vestibule.watchers import Watcher, Watchers
@@ -118,6 +118,7 @@ def test_bridge_delivers_watcher_webhooks_on_process_next():
     br = Bridge(pipe, analyze=analyze, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     br.submit("porch", jpeg())
     asyncio.run(br.process_next())
+    assert asyncio.run(br.deliver_alerts()) == 1 and asyncio.run(br.deliver_alerts()) == 0   # once, not twice
     assert len(delivered) == 1 and "package" in delivered[0]
 
 

@@ -22,6 +22,10 @@ ROOM_ALIASES = {"lounge": "living room", "family room": "living room", "den": "l
                 "study": "office", "front door": "porch", "doorstep": "porch"}
 
 
+# Said with every "nobody", so it gives nothing away: a quiet shared room doesn't mean an empty home.
+COVERS = "Only the rooms shared with you. Someone can be in a room you can't see."
+
+
 class Denied(Exception):
     pass
 
@@ -233,10 +237,11 @@ class AgentAPI:
             latest = max((s["updated"] for s in live if s["updated"]), default=None)
             # Offline cameras say nothing about now: "unknown", never a stale "nobody" or "1 person".
             anyone = True if any(s["people"] for s in live) else (False if live and len(live) == len(states) else None)
+            covers = {} if anyone else {"covers": COVERS}
             if g.detail == "aggregate":
                 if room:
                     raise Denied("Not shared with you: per-room presence (needs 'summary' detail; your access is 'aggregate').")
-                return {"anyone_home": anyone, "as_of": self._as_of(latest, g, now)}
+                return {"anyone_home": anyone, "as_of": self._as_of(latest, g, now), **covers}
             rooms = []
             for s in states:
                 if s["online"]:
@@ -246,7 +251,7 @@ class AgentAPI:
                 else:
                     rooms.append({"room": s["room"], "camera": s["camera"], "camera_offline": True,
                                   "last_seen": self._as_of(s["updated"], g, now)})
-            return {"anyone_home": anyone, "rooms": rooms, "_returned": len(rooms)}
+            return {"anyone_home": anyone, "rooms": rooms, **covers, "_returned": len(rooms)}
         return self._run(grant, "who_is_home", {"room": room}, fn)
 
     def where_is(self, grant: Optional[Grant], item: str) -> Dict[str, Any]:

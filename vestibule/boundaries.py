@@ -60,7 +60,6 @@ KINDS = ("topic", "words", "rooms", "cameras", "quiet_hours", "empty_home", "all
 HARD = {"rooms", "cameras", "quiet_hours", "empty_home", "allowlist"}
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS boundaries (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
   params TEXT NOT NULL, created_at TEXT NOT NULL
@@ -188,8 +187,10 @@ class Boundaries:
 
     def save(self, rule: Rule) -> Rule:
         self.validate(rule)
-        self.db.execute("DELETE FROM boundaries WHERE id=?", (rule.id,))
-        self._insert(rule)
+        cur = self.db.execute("UPDATE boundaries SET kind=?, scope=?, enabled=?, params=? WHERE id=?",
+                              (rule.kind, rule.scope, int(rule.enabled), json.dumps(rule.params), rule.id))
+        if cur.rowcount == 0:   # an existing rule keeps its place in the list
+            self._insert(rule)
         self.db.commit()
         return rule
 
@@ -239,16 +240,19 @@ class Boundaries:
 
     # ---------------------------------------------------------------- checks
 
-    def _camera_blocked(self, camera_id: str, scope: str, ts: Optional[datetime] = None) -> Optional[str]:
-        cam = self.memory.camera(camera_id)
-        for r in self.rules(enabled_only=True):
+    def _camera_blocked(self, camera_id: str, scope: str, ts: Optional[datetime] = None,
+                        rules: Optional[List[Rule]] = None, room: Optional[str] = None) -> Optional[str]:
+        if room is None:
+            cam = self.memory.camera(camera_id)
+            room = cam.room if cam else ""
+        for r in (self.rules(enabled_only=True) if rules is None else rules):
             if scope == "share" and r.scope not in ("share", "record"):
                 continue
             if scope == "record" and r.scope != "record":
                 continue
             if r.kind == "cameras" and camera_id in r.params.get("cameras", []):
                 return r.id
-            if r.kind == "rooms" and cam and cam.room in [x.lower() for x in r.params.get("rooms", [])]:
+            if r.kind == "rooms" and room and room.lower() in [str(x).strip().lower() for x in r.params.get("rooms", [])]:
                 return r.id
             if r.kind == "quiet_hours" and ts is not None and in_window(ts, r.params["start"], r.params["end"], self.tz):
                 return r.id
@@ -258,15 +262,16 @@ class Boundaries:
         """Rule id that forbids even describing this camera's frame right now (no model call)."""
         return self._camera_blocked(camera_id, "record", ts)
 
-    def _allowlist_matches_camera(self, r: Rule, camera_id: str) -> bool:
+    def _allowlist_matches_camera(self, r: Rule, camera_id: str, room: Optional[str] = None) -> bool:
         cams = [str(x).strip() for x in (r.params.get("cameras") or [])]
         if "*" in cams or camera_id in cams:
             return True
         rooms = [str(x).strip().lower() for x in (r.params.get("rooms") or [])]
         if rooms:
-            cam = self.memory.camera(camera_id)
-            if cam and cam.room.lower() in rooms:
-                return True
+            if room is None:
+                cam = self.memory.camera(camera_id)
+                room = cam.room if cam else ""
+            return room.lower() in rooms
         return False
 
     def has_record_allowlist(self, camera_id: str) -> bool:
@@ -377,13 +382,14 @@ class ShareFilter:
         self._content = [(r.id, _pattern(r.words())) for r in rules if r.kind in ("topic", "words")]
         self._tag_rules = {r.id for r in rules if r.whole_scene}
         self._allowlists = [r for r in rules if r.kind == "allowlist"]
+        self._rooms = {c.id: c.room for c in b.memory.cameras()}   # looked up once, not once per fact
 
     def _hit(self, rule_id: str, n: int = 1) -> None:
         self.withheld[rule_id] = self.withheld.get(rule_id, 0) + n
 
     def camera(self, camera_id: str, ts: Optional[datetime] = None, count: bool = True) -> bool:
         """True if this camera may be shared (at this time)."""
-        rid = self.b._camera_blocked(camera_id, "share", ts)
+        rid = self.b._camera_blocked(camera_id, "share", ts, self.rules, self._rooms.get(camera_id, ""))
         if rid:
             if count:
                 self._hit(rid)
@@ -392,7 +398,7 @@ class ShareFilter:
 
     def allows_kind(self, camera_id: str, kind: str, count: bool = True) -> bool:
         for r in self._allowlists:
-            if self.b._allowlist_matches_camera(r, camera_id):
+            if self.b._allowlist_matches_camera(r, camera_id, self._rooms.get(camera_id, "")):
                 allowed = {str(x).strip().lower() for x in (r.params.get("kinds") or [])}
                 if kind not in allowed:
                     if count:
@@ -406,7 +412,7 @@ class ShareFilter:
         if kind == "presence":
             return True
         for r in self._allowlists:
-            if self.b._allowlist_matches_camera(r, camera_id):
+            if self.b._allowlist_matches_camera(r, camera_id, self._rooms.get(camera_id, "")):
                 subs = [str(x).strip() for x in (r.params.get("subjects") or []) if str(x).strip()]
                 if subs and not _subject_matches(subject, subs):
                     if count:

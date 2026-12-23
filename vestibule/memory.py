@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS state (
   camera_id TEXT PRIMARY KEY REFERENCES cameras(id) ON DELETE CASCADE,
   facts TEXT NOT NULL, updated TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -104,6 +105,26 @@ class Memory:
         for table in ("events", "state"):
             if "tags" not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+        self.db.commit()
+
+    # ---------------------------------------------------------------- settings
+
+    def get_meta(self, key: str, default: Any = None) -> Any:
+        """One saved setting (JSON), or `default`. Shared by every process that opens this file."""
+        r = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        if r is None:
+            return default
+        try:
+            return json.loads(r["value"])
+        except ValueError:
+            return r["value"]
+
+    def set_meta(self, key: str, value: Any) -> None:
+        if value is None:
+            self.db.execute("DELETE FROM meta WHERE key=?", (key,))
+        else:
+            self.db.execute("INSERT INTO meta(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            (key, json.dumps(value)))
         self.db.commit()
 
     # ---------------------------------------------------------------- camera sources

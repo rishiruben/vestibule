@@ -60,6 +60,25 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def clip(value: Any, text: int = 300, items: int = 20) -> Any:
+    """What an agent sent, shortened for the log. Long text is cut inside the value, so what's stored
+    is always valid JSON (cutting the JSON itself once left rows nothing could read)."""
+    if isinstance(value, str):
+        return value if len(value) <= text else value[:text] + "…"
+    if isinstance(value, dict):
+        return {str(k)[:60]: clip(v, text, items) for k, v in list(value.items())[:items]}
+    if isinstance(value, (list, tuple, set)):
+        return [clip(v, text, items) for v in list(value)[:items]]
+    return value if value is None or isinstance(value, (bool, int, float)) else clip(str(value), text)
+
+
+def _loads(raw: Optional[str], default: Any) -> Any:
+    try:
+        return json.loads(raw) if raw else default
+    except ValueError:
+        return default
+
+
 @dataclass
 class Grant:
     id: str
@@ -167,7 +186,7 @@ class Policy:
             returned: int = 0, now: Optional[datetime] = None) -> None:
         self.db.execute("INSERT INTO audit(ts, agent_id, tool, args, decision, reason, returned) VALUES (?,?,?,?,?,?,?)",
                         (utc_iso(now or datetime.now(timezone.utc)), agent_id, tool,
-                         json.dumps(args, default=str)[:2000], decision, reason[:500], returned))
+                         json.dumps(clip(args)), decision, reason[:500], returned))
         self.db.commit()
 
     def audit(self, agent_id: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
@@ -175,7 +194,16 @@ class Policy:
         if agent_id:
             q += " WHERE agent_id=?"; args.append(agent_id)
         q += " ORDER BY id DESC LIMIT ?"; args.append(limit)
-        return [dict(r) | {"args": json.loads(r["args"])} for r in self.db.execute(q, args)]
+        return [dict(r) | {"args": _loads(r["args"], {"unreadable": r["args"][:200]})} for r in self.db.execute(q, args)]
+
+    def counts(self, since: Optional[datetime] = None) -> Dict[str, Dict[str, Any]]:
+        """Per agent: how many requests, how many refused, how many had something held back, and the last one."""
+        rows = self.db.execute(
+            "SELECT agent_id, COUNT(*) AS calls, SUM(decision='denied') AS denied, "
+            "SUM(decision='allowed' AND reason LIKE 'withheld%') AS withheld, MAX(ts) AS last FROM audit "
+            "WHERE ts >= ? AND tool != 'connected' GROUP BY agent_id", (utc_iso(since) if since else "",))
+        return {r["agent_id"]: {"calls": r["calls"], "denied": r["denied"] or 0, "withheld": r["withheld"] or 0,
+                                "last": r["last"]} for r in rows}
 
 
 @dataclass

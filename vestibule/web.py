@@ -18,8 +18,10 @@ from __future__ import annotations
 import contextlib
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
@@ -28,6 +30,30 @@ from starlette.staticfiles import StaticFiles
 from .bridge import Bridge
 
 STATIC = Path(__file__).parent / "static"
+
+
+class SameOriginOnly:
+    """Refuse anything that changes data when another website sent it.
+
+    A page open in the resident's browser can post to http://localhost just as they can, and every
+    household route trusts this machine. Browsers say where a request came from; scripts and cameras
+    (which send neither header) carry their own token and aren't affected."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD", "OPTIONS"):
+            h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            site, origin = h.get("sec-fetch-site", ""), h.get("origin", "")
+            foreign = site in ("cross-site", "same-site") or (
+                bool(origin) and urlsplit(origin).netloc.lower() != h.get("host", "").lower())
+            if foreign:
+                r = JSONResponse({"error": "refused: this request came from another website"}, status_code=403)
+                return await r(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 MAX_FRAME = 5_000_000
 MAX_SET = 6_000_000
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -232,4 +258,4 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         Route("/api/workouts/{set_id:int}", delete_workout, methods=["DELETE"]),
         Route("/api/workouts/{set_id:int}/frames/{rep:int}", workout_frame),
         Mount("/static", StaticFiles(directory=STATIC)),
-    ], lifespan=lifespan)
+    ], middleware=[Middleware(SameOriginOnly)], lifespan=lifespan)

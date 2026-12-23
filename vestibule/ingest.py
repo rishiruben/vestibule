@@ -210,6 +210,9 @@ class Pipeline:
             kept = [k for k in (self._closeup_change(camera_id, c) for c in changes) if k is not None]
             if kept:
                 self.memory.add_events(camera_id, ts, [k[0] for k in kept], "close-up", [k[1] for k in kept])
+                if self.watchers is not None:   # items come from close-ups, so item alerts have to start here
+                    self.watchers.evaluate(camera_id, [k[0] for k in kept], ts, change_tags=[k[1] for k in kept],
+                                           household=self.household)
             while self.closeups.questions:
                 q = self.closeups.questions.pop(0)
                 if self.questions is not None:

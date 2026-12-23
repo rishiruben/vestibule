@@ -35,7 +35,7 @@ from PIL import Image
 
 from .closeup import GATE_AREA, changed_area, small
 from .ingest import FrameOutcome, Pipeline
-from .memory import CameraSource
+from .memory import CameraSource, parse_iso, utc_iso
 from .privacy import PrivacyError, is_local_url
 from .scene import Scene
 from . import secrets as secrets_store
@@ -113,7 +113,7 @@ class Bridge:
         self.client = client
         self.clock = clock
         self.stats: Dict[str, CamStats] = {}
-        self.paused = False
+        self.stopped_by_error = ""      # a privacy misconfiguration stops everything until it's fixed
         self._thumb: Dict[str, bytes] = {}            # thumbnail of the last frame the model saw
         self._small: Dict[str, object] = {}           # its low-resolution picture, for the changed-area check
         self._sent_at: Dict[str, float] = {}
@@ -132,6 +132,38 @@ class Bridge:
 
     def stat(self, cid: str) -> CamStats:
         return self.stats.setdefault(cid, CamStats())
+
+    # ---------------------------------------------------------------- stop watching
+
+    @property
+    def paused(self) -> bool:
+        """Whether the resident stopped all watching. Saved, so a restart doesn't quietly start it again."""
+        if self.stopped_by_error:
+            return True
+        p = self.memory.get_meta("paused")
+        if not p:
+            return False
+        until = p.get("until") if isinstance(p, dict) else None
+        if until and parse_iso(until) <= self.clock():
+            self.memory.set_meta("paused", None)
+            return False
+        return True
+
+    @paused.setter
+    def paused(self, on: bool) -> None:
+        self.pause() if on else self.resume()
+
+    def pause(self, until: Optional[datetime] = None) -> None:
+        self.memory.set_meta("paused", {"since": utc_iso(self.clock()), "until": utc_iso(until) if until else None})
+
+    def resume(self) -> None:
+        self.stopped_by_error = ""
+        self.memory.set_meta("paused", None)
+
+    @property
+    def paused_until(self) -> Optional[str]:
+        p = self.memory.get_meta("paused") if self.paused else None
+        return p.get("until") if isinstance(p, dict) else None
 
     def is_bursting(self, camera_id: str) -> bool:
         return self.adaptive_polling and self._monotonic() < self._burst_until.get(camera_id, 0.0)
@@ -228,7 +260,7 @@ class Bridge:
                 except PrivacyError as exc:
                     st.errors += 1
                     st.last_error = str(exc)
-                    self.paused = True  # a privacy misconfiguration stops everything until fixed
+                    self.stopped_by_error = str(exc)  # a privacy misconfiguration stops everything until fixed
                     raise
                 if out.blocked_by:
                     st.blocked += 1
@@ -243,11 +275,6 @@ class Bridge:
                     self._small[cid] = sm
                     self._sent_at[cid] = self._monotonic()
                     st.last_error = ""
-                    if out.alerts and getattr(self.pipeline, "watchers", None) is not None:
-                        try:
-                            await self.pipeline.watchers.deliver_webhooks(out.alerts, client=self.client)
-                        except Exception:  # noqa: BLE001
-                            pass
                 else:
                     st.errors += 1
                     st.last_error = out.error[:200]
@@ -263,6 +290,19 @@ class Bridge:
                     await self.process_next()
                 except PrivacyError:
                     return
+
+    async def deliver_alerts(self) -> int:
+        """Send alerts waiting for a webhook, wherever they came from. Returns how many went out."""
+        ws = getattr(self.pipeline, "watchers", None)
+        return await ws.deliver_pending(client=self.client, now=self.clock()) if ws is not None else 0
+
+    async def _deliverer(self, every_s: float = 2.0) -> None:
+        while True:
+            try:
+                await self.deliver_alerts()
+            except Exception:  # noqa: BLE001 - a bad webhook never stops the bridge
+                pass
+            await asyncio.sleep(every_s)
 
     # ---------------------------------------------------------------- polling
 
@@ -429,6 +469,7 @@ class Bridge:
     def start(self) -> None:
         """Start the model worker and one poller per snapshot/Reolink camera (call inside a running loop)."""
         self._tasks.append(asyncio.create_task(self._worker()))
+        self._tasks.append(asyncio.create_task(self._deliverer()))
         for src in self.memory.sources():
             if src.source in ("snapshot", "reolink"):
                 t = asyncio.create_task(self._poller(src.camera_id))
@@ -464,4 +505,5 @@ class Bridge:
                         "bursting": self.is_bursting(c.id),
                         "effective_poll_s": round(self.next_poll_delay(src), 1),
                         **self.stat(c.id).as_dict()})
-        return {"paused": self.paused, "pending": sorted(self._slot), "cameras": out}
+        return {"paused": self.paused, "paused_until": self.paused_until, "stopped_by_error": self.stopped_by_error,
+                "pending": sorted(self._slot), "cameras": out}

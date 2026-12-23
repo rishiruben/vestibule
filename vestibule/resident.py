@@ -123,14 +123,13 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
         asks = [{**q, "time": local_time(q["ts"], tz), "when": local_when(q["ts"], tz, now)}
                 for q in questions.open() if parse_iso(q["ts"]) >= now - timedelta(hours=24)]
         grants = [g for g in policy.grants() if g.active(now)]
-        audit = policy.audit(limit=200)
-        today_calls = [a for a in audit if parse_iso(a["ts"]) >= day0]
+        today = policy.counts(day0).values()
         return JSONResponse({
             "now": local_time(now.strftime("%Y-%m-%dT%H:%M:%SZ"), tz), "paused": bridge.paused,
             "rooms": rooms, "events": events, "asks": asks, "stats": mem.stats(day0, now),
             "rules_on": len(boundaries.rules(enabled_only=True)), "household_set": household.profile()["set"],
-            "agents": len(grants), "agent_calls_today": len(today_calls), "questions": questions.count_open(),
-            "withheld_today": sum(1 for a in today_calls if a["reason"].startswith("withheld") or a["decision"] == "denied"),
+            "agents": len(grants), "agent_calls_today": sum(c["calls"] for c in today), "questions": questions.count_open(),
+            "withheld_today": sum(c["withheld"] + c["denied"] for c in today),
         })
 
     async def get_questions(request: Request):
@@ -366,16 +365,16 @@ def resident_routes(bridge: Bridge, *, policy: Policy, boundaries: Boundaries,
 
     async def agents(request: Request):
         now = clock()
-        audit = policy.audit(limit=1000)
+        counts = policy.counts()
         out = []
         for g in policy.grants():
-            calls = [a for a in audit if a["agent_id"] == g.id]
+            n = counts.get(g.id, {"calls": 0, "denied": 0, "last": None})
             out.append({"id": g.id, "name": g.name, "active": g.active(now), "revoked": bool(g.revoked_at),
                         "access": g.describe(api.view(g, now).cameras()), "cameras": g.cameras,
                         "kinds": sorted(g.kinds), "detail": g.detail, "history_hours": g.history_hours,
                         "picture_cameras": pictures.cameras_for(g.id), "sources": sources.rules_for(g.id),
-                        "calls": len(calls), "denied": sum(1 for a in calls if a["decision"] == "denied"),
-                        "last_call": local_when(calls[0]["ts"], tz, now) if calls else None})
+                        "calls": n["calls"], "denied": n["denied"],
+                        "last_call": local_when(n["last"], tz, now) if n["last"] else None})
         return JSONResponse({"agents": out, "kinds": list(KINDS), "details": list(DETAILS),
                              "cameras": [{"id": c.id, "name": c.name, "room": c.room,
                                           "private": boundaries._camera_blocked(c.id, "share", None) is not None}

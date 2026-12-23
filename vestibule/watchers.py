@@ -64,6 +64,10 @@ class Watchers:
         self.db = memory.db
         self.boundaries = boundaries
         self.db.executescript(SCHEMA)
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(alerts)")}
+        if "attempts" not in have:   # webhook sends: tries so far, and how it ended (sent, withheld, failed)
+            self.db.execute("ALTER TABLE alerts ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+            self.db.execute("ALTER TABLE alerts ADD COLUMN outcome TEXT NOT NULL DEFAULT ''")
         self.db.commit()
 
     @staticmethod
@@ -234,6 +238,18 @@ class Watchers:
             out.append(d)
         return out
 
+    def pending(self, now: datetime, max_age: timedelta = timedelta(hours=1), tries: int = 5) -> List[Dict[str, Any]]:
+        """Alerts still waiting to go to a webhook: recent, not sent, not withheld, not given up on."""
+        rows = self.db.execute(
+            "SELECT a.* FROM alerts a JOIN watchers w ON w.id = a.watcher_id WHERE w.webhook_url != '' AND a.delivered = 0 "
+            "AND a.outcome = '' AND a.attempts < ? AND a.ts >= ? ORDER BY a.id LIMIT 50", (tries, utc_iso(now - max_age)))
+        return [dict(r) | {"tags": json.loads(r["tags"] or "[]")} for r in rows]
+
+    async def deliver_pending(self, *, client: Optional[httpx.AsyncClient] = None, now: Optional[datetime] = None) -> int:
+        """Send whatever is waiting, however the alert came about (a described frame, a quiet one, a
+        close-up, a sound, a plant check or Home Assistant). A webhook that doesn't answer is tried again."""
+        return await self.deliver_webhooks(self.pending(now or datetime.now(timezone.utc)), client=client)
+
     async def deliver_webhooks(self, alerts_list: List[Dict[str, Any]], *,
                                client: Optional[httpx.AsyncClient] = None) -> int:
         if not alerts_list:
@@ -247,28 +263,32 @@ class Watchers:
                 w = self.get(a["watcher_id"])
                 if w is None or not w.webhook_url or not is_local_url(w.webhook_url):
                     continue
-                if sf is not None:
-                    ts = parse_iso(a["ts"])
-                    dk = EVENT_KIND.get(a["kind"], "objects")
-                    if sf.hide_presence and dk == "presence":
-                        continue
-                    if not sf.camera(a["camera_id"], ts, count=False):
-                        continue
-                    if not sf.allows_fact(a["camera_id"], dk, a["subject"], count=False):
-                        continue
-                    if not sf.text(a["text"], a["subject"], tags=a.get("tags") or []):
-                        continue
+                if sf is not None and not self._shareable(sf, a):
+                    self.db.execute("UPDATE alerts SET outcome='withheld' WHERE id=?", (a["id"],))
+                    continue
                 payload = {k: a[k] for k in ("id", "watcher_id", "ts", "camera_id", "room", "kind", "subject", "text")}
                 try:
                     r = await http.post(w.webhook_url, json=payload)
-                    if 200 <= r.status_code < 300:
-                        self.db.execute("UPDATE alerts SET delivered=1 WHERE id=?", (a["id"],))
-                        sent += 1
+                    ok = 200 <= r.status_code < 300
                 except Exception:  # noqa: BLE001
-                    pass
-            if sent:
-                self.db.commit()
+                    ok = False
+                if ok:
+                    sent += 1
+                    self.db.execute("UPDATE alerts SET delivered=1, outcome='sent', attempts=attempts+1 WHERE id=?", (a["id"],))
+                else:
+                    self.db.execute("UPDATE alerts SET attempts=attempts+1, "
+                                    "outcome=CASE WHEN attempts+1 >= 5 THEN 'failed' ELSE '' END WHERE id=?", (a["id"],))
+            self.db.commit()
         finally:
             if own:
                 await http.aclose()
         return sent
+
+    @staticmethod
+    def _shareable(sf, a: Dict[str, Any]) -> bool:
+        """A webhook is the outside of the house: the same house rules as for agents."""
+        ts = parse_iso(a["ts"])
+        dk = EVENT_KIND.get(a["kind"], "objects")
+        return not (sf.hide_presence and dk == "presence") and sf.camera(a["camera_id"], ts, count=False) \
+            and sf.allows_fact(a["camera_id"], dk, a["subject"], count=False) \
+            and sf.text(a["text"], a["subject"], tags=a.get("tags") or [])
