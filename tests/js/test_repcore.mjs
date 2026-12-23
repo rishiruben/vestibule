@@ -1,4 +1,4 @@
-// node --test tests/js
+// node --test 'tests/js/*.mjs'
 // Synthetic side-view skeletons driven by joint angles, with angle noise, landmark jitter and dropped
 // frames, run through the same repcore.mjs the workout page uses.
 import test from "node:test";

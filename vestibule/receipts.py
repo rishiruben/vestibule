@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from .ask import local_when
 from .memory import Memory, parse_iso
 from .policy import Policy
-from .story import say
+from .story import in_the, say, spot
 
 
 def _span(hours: Any) -> str:
@@ -34,9 +34,9 @@ def asked(tool: str, args: Dict[str, Any]) -> str:
     if tool == "ask_home":
         return str(a.get("question") or "").strip() or "A question about the home"
     if tool == "who_is_home":
-        return f"Is anyone in the {room}?" if room else "Is anyone home?"
+        return f"Is anyone {in_the(room)}?" if room else "Is anyone home?"
     if tool == "recent_events":
-        return f"What happened in the last {_span(a.get('hours', 6))}{f' in the {room}' if room else ''}?"
+        return f"What happened in the last {_span(a.get('hours', 6))}{f' {in_the(room)}' if room else ''}?"
     if tool == "request_access":
         from .door import KIND_WORDS, join_words
         kinds = [k for k in ([a["kinds"]] if isinstance(a.get("kinds"), str) else a.get("kinds") or []) if k in KIND_WORDS]
@@ -72,7 +72,7 @@ def _line(e: Dict[str, Any]) -> str:
 
 def _people(n: int, room: str, acts: List[str]) -> str:
     who = "Nobody" if not n else "1 person" if n == 1 else f"{n} people"
-    return f"{who} in the {room}" + (f", {', '.join(say(x) for x in acts)}" if acts else "")
+    return f"{who} {in_the(room)}" + (f", {', '.join(say(x) for x in acts)}" if acts else "")
 
 
 def told(tool: str, r: Optional[Dict[str, Any]]) -> List[str]:
@@ -91,12 +91,12 @@ def told(tool: str, r: Optional[Dict[str, Any]]) -> List[str]:
     if tool == "where_is":
         if not r.get("found"):
             return [str(r.get("answer") or "Not seen")]
-        return [f"{_cap(h['item'])}: {h['location'] or 'an unclear spot'}, {h['room']}"
+        return [f"{_cap(h['item'])}: {', '.join(filter(None, (spot(h['location'] or ''), in_the(h['room']))))}"
                 + (" (in view now)" if h.get("visible_now") else f" ({h['since']})" if h.get("since") else "") for h in r.get("results", [])]
     if tool == "pets_status":
         if "pets_in_view" in r:
             return [f"In view: {', '.join(r['pets_in_view'])}" if r["pets_in_view"] else "No pets in view"]
-        now = [f"{_cap(p['pet'])} is in the {p['room']} now" + (f", {p['doing']}" if p.get("doing") else "") for p in r.get("now", [])]
+        now = [f"{_cap(p['pet'])} is {in_the(p['room'])} now" + (f", {p['doing']}" if p.get("doing") else "") for p in r.get("now", [])]
         return (now + [_line(e) for e in r.get("last_12h", [])]) or ["Nothing about the pets"]
     if tool == "plants_status":
         if isinstance(r.get("plants"), int):

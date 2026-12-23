@@ -17,7 +17,8 @@ from starlette.routing import Route
 
 from . import qr
 from .app_api import guard
-from .ask import ask, local_time, local_when
+from .ask import ask, follow_ups, local_time, local_when
+from .asking import follows
 from .boundaries import TOPICS, Rule
 from .household import CATEGORIES
 from .house import House, local_host
@@ -133,9 +134,12 @@ def resident_routes(house: House) -> List[Route]:
                 raise ValueError("no such agent")
             r = await house.tryout.ask_home(g, q)
             return JSONResponse({"answer": r.get("answer", ""), "refused": "" if r["ok"] else refusal(r["error"], r), "sources": r.get("sources", []),
-                                 "held": house.receipts.held_words(r.get("_held", []), clock()), "warnings": r.get("warnings", [])})
-        a = await ask(q, mem, llm=llm, now=clock(), tz=tz)
-        return JSONResponse(a.to_dict())
+                                 "held": house.receipts.held_words(r.get("_held", []), clock()), "warnings": r.get("warnings", []), **r.get("_shape", {})})
+        # "And yesterday?" leans on the question before it: the page sends the chain along, and gets it back.
+        after = [str(x)[:300] for x in body.get("after") or [] if isinstance(x, str)][-6:]
+        a = await ask(q, mem, llm=llm, now=clock(), tz=tz, names=house.pet_names(), after=after)
+        chain = [*after, q] if after and follows(q) is not None else [q]
+        return JSONResponse({**a.to_dict(), "chain": chain, "next": follow_ups(a, chain, mem, clock(), tz, house.pet_names())})
 
     # ------------------------------------------------------------------ boundaries
 

@@ -54,12 +54,18 @@ def build_memory(day: dict) -> tuple[Memory, datetime, ZoneInfo, dict]:
     pipe = Pipeline(mem)
     rng = random.Random(7)
     frames = 0
+    last: dict = {}
     for seg in day["segments"]:
+        last[seg["camera"]] = seg["scene"]
         t0 = datetime.fromisoformat(f"{day['date']}T{seg['at']}").replace(tzinfo=tz)
         for i in range(seg["frames"]):
             pipe.process_scene(seg["camera"], normalize(noisy(seg["scene"], rng)), t0 + timedelta(seconds=10 * i))
             frames += 1
     now = datetime.fromisoformat(f"{day['date']}T{day['now']}").replace(tzinfo=tz)
+    for i in range(6):                      # nothing changed since, and the cameras are still on
+        for cam, scene in last.items():
+            pipe.process_scene(cam, normalize(noisy(scene, rng)), now - timedelta(seconds=10 * (6 - i)))
+            frames += 1
     n_obs = mem.db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
     n_ev = mem.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
     return mem, now, tz, {"frames": frames, "observations": n_obs, "events": n_ev}

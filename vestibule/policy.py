@@ -24,6 +24,7 @@ Every call, allowed or denied, goes into the audit log, with exactly what the ag
 from __future__ import annotations
 
 import hashlib
+import copy
 import json
 import re
 import secrets
@@ -456,6 +457,14 @@ class PolicyView:
     def presence_hidden(self) -> bool:
         return bool(self.filter and self.filter.hide_presence)
 
+    def quiet(self) -> "PolicyView":
+        """The same view for looking things up on the way to an answer: what it leaves out isn't noted as held back."""
+        v = copy.copy(self)
+        if v.filter is not None:
+            v.filter = copy.copy(v.filter)
+            v.filter.withheld, v.filter.held = {}, []
+        return v
+
     # -- helpers
     def _cam_ids(self, camera_ids: Optional[Iterable[str]] = None) -> List[str]:
         allowed = [c.id for c in self.cameras()]
@@ -522,7 +531,7 @@ class PolicyView:
             return TOO_OLD
         if f is None:
             return ""
-        if f.hide_presence and kind == "presence":
+        if f.hide_presence and kind in ("presence", "activities"):       # "someone started reading" says someone is home
             return HIDDEN_HOME
         tags = e.get("tags") or []
         rid = (f.camera_rule(cid, ts) or f.fact_rule(cid, kind, e["subject"])

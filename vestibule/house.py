@@ -10,13 +10,13 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import datetime, time as dtime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
 from . import plan as floor
 from .agent_api import AgentAPI
-from .ask import local_time, local_when
+from .ask import exact, local_time, local_when
 from .boundaries import Boundaries
 from .bridge import Bridge
 from .devices import COOKIE, Devices
@@ -29,7 +29,7 @@ from .names import env
 from .probe import ProbeAPI
 from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView
 from .receipts import Receipts
-from .story import lanes, moments, now_words, people_words, say
+from .story import in_the, lanes, many, moments, now_words, people_words, say, spans
 
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
@@ -99,6 +99,7 @@ class House:
                                pictures=self.pictures, sources=self.sources, plants=self.plants, door=self.door)
         self.devices = Devices(mem)
         self.downloads = Downloads()
+        self._tries: Optional[Tuple[datetime, List[str]]] = None
         self.ha = HomeAssistantLink(mem, policy, self.api, boundaries=boundaries, watchers=self.watchers, clock=clock)
         self.model: Dict[str, Any] = {"checked": None, "up": None, "has_model": None, "name": self.model_name()}
 
@@ -227,6 +228,33 @@ class House:
         """The household's names for its pets, where there's one of a kind. Never sent to agents."""
         pets = self.household.profile()["pets"]
         return {p["kind"]: p["name"] for p in pets if p["name"] and p["count"] == 1 and sum(q["kind"] == p["kind"] for q in pets) == 1}
+
+    def tries(self, now: datetime, view: Optional[PolicyView] = None) -> List[str]:
+        """A few questions to start from: ones that have an answer in this home right now. For an agent, the
+        ones a resident would want to test it with."""
+        if view is not None:
+            on = self.boundaries.rules(enabled_only=True)
+            private = next((r.params["rooms"][0] for r in on if r.kind == "rooms" and r.params.get("rooms")), None)
+            topics = {r.params.get("topic") for r in on if r.kind == "topic"}
+            return ["Is anyone home?", "What happened today?", *([f"Who is {in_the(private)}?"] if private else []), *(["Was there a baby today?"] if "children" in topics else []),
+                    *(["Where is the jewelry?"] if "valuables" in topics else [])][:4]
+        if self._tries and self._tries[0] <= now < self._tries[0] + timedelta(minutes=10):
+            return self._tries[1]
+        names = self.pet_names()
+        pet = next(iter(names.values()), None) or next((f"the {p['kind']}" for p in self.household.profile()["pets"]), None)
+        busiest = max(((sum(s.minutes(now) for s in spans(self.memory, self.day0(now), now, now=now, camera_ids=[c.id for c in self.memory.cameras() if c.room == room]) if s.kind == "people"), room)
+                       for room in {c.room for c in self.memory.cameras()}), default=(0, ""))[1]
+        asks = [*(f"Where {'are' if many(w) else 'is'} the {w}?" for w in self.household.profile()["watch"][:1]), *([f"When did {pet} last eat?", f"How long was {pet} alone today?"] if pet else []),
+                "What happened while we were out?", *([f"How long was someone {in_the(busiest)} today?"] if busiest else []), "Is anything unusual today?", "When do we usually eat dinner?", "What happened yesterday?"]
+        good = []
+        for q in asks:
+            a = exact(q, self.memory, now, self.tz, names)
+            if a is not None and (a.lines or a.stats.get("times") or a.stats.get("found") or a.stats.get("unusual")):
+                good.append(q)
+            if len(good) == 4:
+                break
+        self._tries = (now, good or ["What happened today?"])
+        return self._tries[1]
 
     def headline(self, rooms: List[Dict[str, Any]], view: Optional[PolicyView] = None, now: Optional[datetime] = None) -> Dict[str, str]:
         """Right now in a sentence. With an agent's view: what that agent could say, and nothing more."""

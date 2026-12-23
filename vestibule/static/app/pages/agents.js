@@ -1,4 +1,4 @@
-import { h, api, post, putJson, del, fill, part, run, ask, toast, waiting, problem, plural, times, cap, list, field, KIND, KINDS, icon, $ } from "../lib.js";
+import { h, inThe, api, post, putJson, del, fill, part, run, ask, toast, waiting, problem, plural, times, cap, list, field, KIND, KINDS, icon, $ } from "../lib.js";
 import { requestCard, endExtra } from "../door.js";
 import { receiptFeed } from "../receipts.js";
 import { table, limits, spread, squeeze, smallPlan } from "../access.js";
@@ -10,7 +10,7 @@ export default function agents(ctx) {
   const [which] = ctx.args;
   return which === "new" ? add(ctx) : which ? one(ctx, which) : all(ctx);
 }
-const words = (a) => (a.detail === "aggregate" ? "Only whether someone is home" : a.rooms.length ? `${cap(list(KINDS.filter((k) => a.kinds.includes(k)).map((k) => KIND[k].toLowerCase()).slice(0, 4)))}${a.kinds.length > 4 ? ` and ${a.kinds.length - 4} more` : ""}, in the ${list(a.rooms)}` : "Nothing yet");
+const words = (a) => (a.detail === "aggregate" ? "Only whether someone is home" : a.rooms.length ? `${cap(list(KINDS.filter((k) => a.kinds.includes(k)).map((k) => KIND[k].toLowerCase()).slice(0, 4)))}${a.kinds.length > 4 ? ` and ${a.kinds.length - 4} more` : ""}, ${list(a.rooms.map(inThe))}` : "Nothing yet");
 const today = (a) => (a.today.asked ? `Asked ${times(a.today.asked)} today${a.today.held ? `. Something was held back ${times(a.today.held)}` : ""}` : a.last_call ? `Last asked ${a.last_call}` : "Hasn’t asked anything yet");
 
 // ---------------------------------------------------------------- all of them
@@ -27,7 +27,7 @@ function all() {
         parts = [part(a), part(b), part(c)];
       }
       parts[0]([d.waiting], () => (d.waiting.length ? h("div.asks", d.waiting.map((q) => requestCard(q, () => { load(); refreshState(); }))) : null));
-      parts[1]([on.map((a) => ({ ...a, last: 0 }))], () => (on.length ? h("ul.agents", on.map((a) => h("li", h("a.bigname", { href: `#/agents/${a.id}` }, a.name), h("div.grow", h("p", words(a)), a.extras.map((x) => h("p.small", h("span.glass", `Also ${x.what} in the ${x.where} until ${x.until_label.replace("today at ", "")}`), " ", h("button.link.small", { onclick: endExtra(x, load) }, "End now"))), h("p.small.dim", a.paused ? "Paused. It gets nothing until you resume it." : today(a), a.expires_label ? `. Ends ${a.expires_label}` : "")),
+      parts[1]([on.map((a) => ({ ...a, last: 0 }))], () => (on.length ? h("ul.agents", on.map((a) => h("li", h("a.bigname", { href: `#/agents/${a.id}` }, a.name), h("div.grow", h("p", words(a)), a.extras.map((x) => h("p.small", h("span.glass", `Also ${x.what} ${inThe(x.where)} until ${x.until_label.replace("today at ", "")}`), " ", h("button.link.small", { onclick: endExtra(x, load) }, "End now"))), h("p.small.dim", a.paused ? "Paused. It gets nothing until you resume it." : today(a), a.expires_label ? `. Ends ${a.expires_label}` : "")),
         h("button.btn.small", { onclick: (e) => run(e.currentTarget, () => post(`/api/agents/${a.id}/${a.paused ? "resume" : "pause"}`)).then(load) }, a.paused ? "Resume" : "Pause"))))
         : h("div.empty", h("h3", "Nobody has been let in"), h("p", "Hermes, Claude or any agent that speaks MCP can ask your home questions. It gets nothing until you add it here, and you choose room by room what it may know."), h("div.row", h("a.btn.main", { href: "#/agents/new" }, "Let an agent in")))));
       parts[2]([off, d.answered], () => [off.length ? h("details.sect", h("summary", `${plural(off.length, "agent")} no longer let in`), h("ul.agents", off.map((a) => h("li", h("span.bigname", a.name), h("div.grow", h("p.dim", a.revoked ? "You ended its access." : `Its access ended ${a.expires_label}.`)), h("button.btn.small.danger", { onclick: async (e) => { const b = e.currentTarget; if (await ask(`Delete everything about ${a.name}?`, "Its access is already over. This also deletes what it asked and what it was told.", "Delete")) { await run(b, () => del(`/api/agents/${a.id}`)); load(); } } }, "Delete"))))) : null]);
@@ -89,7 +89,7 @@ function one(ctx, id) {
     requestAnimationFrame(drawMini); blur();
   }
   const drawTop = () => top([a.name, a.paused, a.extras, a.today, a.last_call, a.active], () => [h("div.head", h("div", h("h1", a.name), h("p", a.paused ? "Paused. It gets nothing until you resume it." : a.active ? `${today(a)}.` : "Its access has ended.")), a.active ? h("div.row", h("button.btn", { onclick: rename }, "Rename"), h("button.btn", { class: a.paused ? "main" : "", onclick: (e) => run(e.currentTarget, () => post(`/api/agents/${id}/${a.paused ? "resume" : "pause"}`)).then(load) }, a.paused ? "Resume" : "Pause")) : null),
-    a.extras.length ? h("ul.lines", a.extras.map((x) => h("li", h("span", h("span.glass", `Also ${x.what} in the ${x.where}, until ${x.until_label.replace("today at ", "")}`)), h("button.link", { onclick: endExtra(x, load) }, "End now")))) : null]);
+    a.extras.length ? h("ul.lines", a.extras.map((x) => h("li", h("span", h("span.glass", `Also ${x.what} ${inThe(x.where)}, until ${x.until_label.replace("today at ", "")}`)), h("button.link", { onclick: endExtra(x, load) }, "End now")))) : null]);
   async function rename() {
     const { dialog } = await import("../lib.js"), input = h("input", { value: a.name, maxlength: 60, autocomplete: "off" });
     const d = dialog("Rename", h("form.row", { onsubmit: async (e) => { e.preventDefault(); if (await run(e.submitter, () => putJson(`/api/agents/${id}`, { name: input.value }))) { d.close(); load(); refreshState(); } } }, h("div.grow", input), h("button.btn.main", "Save")));

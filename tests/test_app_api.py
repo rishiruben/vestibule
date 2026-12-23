@@ -189,7 +189,7 @@ def test_receipts_read_like_a_conversation(a):
     assert by[4][0] == "What happened in the last 6 hours?" and any("cat appeared" in x for x in by[4][1])
     held = got[4]["held"][0]
     assert held["label"] == "Children and babies" and {"text": "2 people arrived", "room": "kitchen", "when": "today at 3:00 pm"} in held["items"]
-    assert by[5] == ("Where is: remote?", ["Remote: sofa, living room (in view now)"])
+    assert by[5] == ("Where is: remote?", ["Remote: on the sofa, in the living room (in view now)"])
     assert by[6] == ("Is anyone in the kitchen?", ["2 people in the kitchen"]) and got[6]["held"][0]["items"][0]["text"] == "Someone playing"
     assert by[7][0] == "What are the pets doing?" and got[7]["times"] == 3 and got[7]["since"] == "today at 3:01 pm"
     assert "baby" not in json.dumps([r["told"] for r in got])

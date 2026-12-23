@@ -88,6 +88,31 @@ def spans(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: Opt
     return sorted(out, key=lambda s: (s.start, s.room, s.kind))
 
 
+def pet_doing(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: Optional[Iterable[str]] = None) -> List[Span]:
+    """What each pet did and for how long: a span per activity ("the dog, sleeping, 1:10 to 3:40 pm")."""
+    pets = [s for s in spans(mem, start, end, now=now, camera_ids=camera_ids) if s.kind == "pet"]
+    evs = {e["id"]: e for e in mem.events(start, end, camera_ids=camera_ids, kinds=PETS, limit=100_000)} if pets else {}
+    out: List[Span] = []
+    for s in pets:
+        mine = sorted((evs[i] for i in s.events if i in evs), key=lambda e: (e["ts"], e["id"]))
+        known = s.began_before and s.doing and not (mine and mine[0]["after"] == s.doing[0])     # what it was already doing
+        cur = Span("pet", s.room, s.start, None, s.subject, doing=s.doing[:1] if known else [], began_before=s.began_before, cameras=s.cameras)
+        for e in mine:
+            what = {"pet_appeared": e["detail"], "pet_activity": e["after"]}.get(e["kind"]) or ""
+            if e["kind"] != "pet_left" and cur is not None and what in (cur.doing[:1] or [""]):
+                cur.events.append(e["id"])
+                continue
+            t = parse_iso(e["ts"])
+            if cur is not None:
+                cur.end = t
+                out.append(cur)
+            cur = None if e["kind"] == "pet_left" else Span("pet", s.room, t, None, s.subject, doing=[what] if what else [], events=[e["id"]], cameras=s.cameras)
+        if cur is not None:
+            cur.end = s.end
+            out.append(cur)
+    return [s for s in out if s.doing and (s.end is None or s.end > s.start)]
+
+
 def _camera_spans(evs, room, cid, start, end, now, live, before) -> List[Span]:
     out: List[Span] = []
     people, pets = before
@@ -95,15 +120,30 @@ def _camera_spans(evs, room, cid, start, end, now, live, before) -> List[Span]:
     acts: Dict[str, Span] = {}
     here = {k: Span("pet", room, start, None, subject=k, doing=[a] if a else [], began_before=True, cameras=[cid]) for k, a in pets.items()}
 
+    times = {e["id"]: parse_iso(e["ts"]) for e in evs}
+
     def close(s: Optional[Span], t: datetime) -> None:
         if s is not None:
             s.end = t
             out.append(s)
 
+    def last_word(s: Span) -> datetime:          # someone doing something is also a word about their visit
+        doing = [times[e["id"]] for e in evs if e["kind"] in ACTIVITIES and times[e["id"]] >= s.start and s is visit] if s.kind == "people" else []
+        return max([s.start, *(times[i] for i in s.events if i in times), *(t for t in doing if t <= upto[0])])
+
+    upto = [start]                               # how far the reading below has got
+    # Something that begins again had ended, even if nobody said so (the camera was off for it, or a house rule
+    # keeps the end from this agent). Then the first time is known only up to the last word about it.
     for e in evs:
-        t, k = parse_iso(e["ts"]), e["kind"]
+        t, k = times[e["id"]], e["kind"]
         if k in ("arrived", "people_count"):
             n = _num(e["after"])
+            if k == "arrived" and visit is not None:
+                last = last_word(visit)
+                for a in acts.values():
+                    close(a, last)
+                close(visit, last)
+                visit, acts = None, {}
             if visit is None and n:
                 visit = Span("people", room, t, None, count=n, cameras=[cid])
             if visit is not None:
@@ -126,6 +166,9 @@ def _camera_spans(evs, room, cid, start, end, now, live, before) -> List[Span]:
                 a.events.append(e["id"])
                 close(a, t)
         elif k == "pet_appeared":
+            if e["subject"] in here:
+                old = here.pop(e["subject"])
+                close(old, last_word(old))
             if e["subject"] not in here:
                 here[e["subject"]] = Span("pet", room, t, None, subject=e["subject"], cameras=[cid],
                                           doing=[e["detail"]] if e["detail"] else [])
@@ -142,13 +185,20 @@ def _camera_spans(evs, room, cid, start, end, now, live, before) -> List[Span]:
             if p is not None:
                 p.events.append(e["id"])
                 close(p, t)
+        upto[0] = t
     # What's left open: still going on if the camera is watching; otherwise it's known only up to its last word.
     stop: Optional[datetime] = end if end < now else None
     if stop is None and live is not None and not live["online"] and live["updated"]:
         stop = max(start, min(now, parse_iso(live["updated"])))
+    # And if the camera doesn't see it any more, its end wasn't recorded (or this agent isn't told of it): then it's
+    # known only up to the last word about it, not "still there".
+    seen = None if stop is not None or live is None else {"people": {""} if live["people"] else set(), "activity": set(live["activities"]), "pet": {k for k, _ in live["pets"]}}
+    ended = last_word(visit) if visit is not None and seen is not None and not seen["people"] else None
     for s in [visit, *acts.values(), *here.values()]:
         if s is not None:
             s.end = None if stop is None else max(stop, s.start)
+            if seen is not None and s.subject not in seen[s.kind]:
+                s.end = ended if ended is not None and s.kind != "pet" else last_word(s)
             out.append(s)
     return out
 
@@ -231,11 +281,52 @@ def say(text: str) -> str:
     return "lying down" if text == "lying" else text
 
 
-def listed(xs: Iterable[str], most: int = 4) -> str:
+_IN = {"drawer", "basket", "sink", "bowl", "bag", "box", "closet", "cupboard", "cabinet", "fridge", "refrigerator", "bin", "crib", "corner", "area", "oven", "microwave", "wardrobe"}
+_BY = {"door", "doorway", "window", "entrance", "entry", "stairs", "fireplace", "gate"}
+_ON_ROOMS = {"porch", "front porch", "balcony", "patio", "deck", "terrace", "stairs", "landing", "driveway"}
+SOUND_WORDS = {"doorbell": "The doorbell rang", "baby_crying": "A baby was crying", "dog_bark": "A dog barked", "smoke_alarm": "The smoke alarm went off", "glass_breaking": "Glass broke"}
+
+
+def spot(place: str) -> str:
+    """Where a thing is, as a person would say it: "on the counter", "in the sink", "by the door"."""
+    if not place or re.match(r"(?:on|in|at|by|near|under|behind|next to|beside|inside)\b", place):
+        return place or ""
+    last = re.sub(r"\s*\(.*\)$", "", place).split(" of ")[0].split()[-1:]
+    return f"{'in' if last and last[0] in _IN else 'by' if last and last[0] in _BY else 'on'} the {place}"
+
+
+def in_the(room: str) -> str:
+    """"in the kitchen", "on the porch"."""
+    return f"{'on' if room.lower() in _ON_ROOMS else 'in'} the {room}" if room else ""
+
+
+def many(name: str) -> bool:
+    return name.endswith("s") and not name.endswith("ss")
+
+
+_NO_ONE = re.compile(r"(?:jewel(?:le)?ry|money|cash|mail|post|food|water|medicine|medication|laundry|clothing|furniture|luggage|equipment)$")
+
+
+def one(name: str) -> str:
+    """"an umbrella", "a wallet", "any keys", "any mail"."""
+    return f"any {name}" if many(name) or _NO_ONE.search(name) else f"{'an' if name[:1] in 'aeiou' else 'a'} {name}"
+
+
+def event_words(e: Dict[str, Any]) -> str:
+    """A single change in a person's words. The record keeps its own ("package appeared at table")."""
+    kind, what, be = e["kind"], say(e["subject"]), "were" if many(e["subject"]) else "was"
+    at, was = spot(e["after"] or e["detail"] or ""), spot(e["before"] or "")
+    text = {"object_appeared": f"The {what} turned up {at}", "object_moved": f"The {what} moved from {was.split(' ', 1)[-1] if was else 'somewhere'} to {at.split(' ', 1)[-1] if at else 'somewhere'}",
+            "object_gone": f"The {what} {be} gone" + (f" from {was.split(' ', 1)[-1]}" if was else ""), "food_appeared": f"There was {what}", "food_gone": f"The {what} {be} gone",
+            "sound_detected": SOUND_WORDS.get(e["subject"], "")}.get(kind) or say(e["text"])
+    return (text[:1].upper() + text[1:]).strip()
+
+
+def listed(xs: Iterable[str], most: int = 4, more: str = "things") -> str:
     """"cooking, eating and washing up". Long lists end in "and 3 more things"."""
     xs = [say(x) for x in xs if x]
     if len(xs) > most:
-        xs = xs[:most - 1] + [f"{len(xs) - most + 1} more things"]
+        xs = xs[:most - 1] + [f"{len(xs) - most + 1} more {more}"]
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + (" and " + xs[-1] if xs else "")
 
 
@@ -261,19 +352,19 @@ def now_words(rooms: List[Dict[str, Any]], names: Optional[Dict[str, str]] = Non
     elif len(busy) == 1:
         r = busy[0]
         who = "Someone is" if r["people"] == 1 else f"{num(r['people']).capitalize()} people are"
-        head = f"{who} in the {r['room']}" + (f", {listed(r['doing'], 3)}" if r["doing"] else "") + "."
+        head = f"{who} {in_the(r['room'])}" + (f", {listed(r['doing'], 3)}" if r["doing"] else "") + "."
     else:
         first, *more = busy
-        head = f"{num(first['people']).capitalize()} {'person is' if first['people'] == 1 else 'people are'} in the {first['room']}"
-        parts = [f"{num(r['people'])} in the {r['room']}" for r in more]
+        head = f"{num(first['people']).capitalize()} {'person is' if first['people'] == 1 else 'people are'} {in_the(first['room'])}"
+        parts = [f"{num(r['people'])} {in_the(r['room'])}" for r in more]
         head += (", " + ", ".join(parts[:-1]) if len(parts) > 1 else "") + f" and {parts[-1]}."
     rest = []
     if len(busy) > 1:
-        rest += [f"In the {r['room']}: {listed(r['doing'], 3)}." for r in busy if r["doing"]]
+        rest += [f"{in_the(r['room']).capitalize()}: {listed(r['doing'], 3)}." for r in busy if r["doing"]]
     for r in on:
         for p in r["pets"]:
             name = names.get(p["pet"]) or f"The {p['pet']}"
-            place = "with them" if r in busy and (r["people"] or 0) > 1 and len(busy) == 1 else "there too" if r in busy and len(busy) == 1 else f"in the {r['room']}"
+            place = "with them" if r in busy and (r["people"] or 0) > 1 and len(busy) == 1 else "there too" if r in busy and len(busy) == 1 else in_the(r["room"])
             rest.append(f"{name} is {place}" + (f", {say(p['doing'])}" if p.get("doing") else "") + ".")
     if not head:
         head = rest.pop(0) if rest else "It can’t tell anything right now."
@@ -317,7 +408,7 @@ def moments(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: O
             v.events.append(e["id"])
         else:
             single.append({"type": "event", "room": e["room"], "start": e["ts"], "end": e["ts"], "began_before": False, "count": 0, "pet": "",
-                           "with": [], "text": say(e["text"][:1].upper() + e["text"][1:]), "kind": e["kind"], "events": [e["id"]]})
+                           "with": [], "text": event_words(e), "kind": e["kind"], "events": [e["id"]]})
     out = [{"type": "visit" if s.kind == "people" else "pet", "room": s.room, "start": utc_iso(s.start), "end": utc_iso(s.end) if s.end else None,
             "began_before": s.began_before, "count": s.count, "pet": s.subject if s.kind == "pet" else "", "with": company.get(id(s), []),
             "text": visit_words(s), "events": sorted(s.events)} for s in alone]
@@ -333,5 +424,5 @@ def lanes(mem, start: datetime, end: datetime, *, now: datetime) -> List[Dict[st
         rooms[s.room][{"people": "people", "activity": "activities", "pet": "pets"}[s.kind]].append(s.to_dict())
     for e in mem.events(start, end, limit=100_000):
         if e["kind"] not in PRESENCE + PETS + ACTIVITIES and e["room"] in rooms:
-            rooms[e["room"]]["points"].append({"ts": e["ts"], "kind": e["kind"], "text": e["text"], "id": e["id"]})
+            rooms[e["room"]]["points"].append({"ts": e["ts"], "kind": e["kind"], "text": event_words(e), "id": e["id"]})
     return list(rooms.values())

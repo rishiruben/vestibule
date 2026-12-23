@@ -86,7 +86,7 @@ def app_routes(house: House) -> List[Route]:
             "watching": {"on": not house.bridge.paused, "until": paused_until, "until_label": house.when(paused_until, now),
                          "error": house.bridge.stopped_by_error},
             "door": {"open": not door_state["closed"], "until": door_state["until"], "until_label": house.when(door_state["until"], now)},
-            "headline": house.headline(rooms, view, now), "pets": house.pet_names(), "wanted": house.household.profile()["watch"],
+            "headline": house.headline(rooms, view, now), "pets": house.pet_names(), "wanted": house.household.profile()["watch"], "tries": house.tries(now, view),
             "rooms": rooms, "plan": floor.current(mem.get_meta("plan"), [r["room"] for r in rooms]),
             "agents": [a for a in house.agents(now) if a["active"]], "requests": [house.request(q, now) for q in door.waiting()],
             "moments": house.moments(day, now + timedelta(seconds=1), now, view, limit=14), "asks": asks,

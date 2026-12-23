@@ -1,6 +1,7 @@
 """Ask your memory, and the daily recap.
 
-Retrieval is deterministic: the question is matched to an intent (where is X, who's home, pets,
+Questions with an exact answer (how long, how often, when last, what's usual) are worked out from the
+record in answers.py, without a model. The rest goes this way. Retrieval is deterministic: the question is matched to an intent (where is X, who's home, pets,
 what happened), a time window ("this morning", "last night") and optionally a room. The facts
 come straight from `Memory`, numbered as citations. The local model only turns those facts into a
 sentence or two, and any citation it invents is removed. If the model is down, the same facts
@@ -12,11 +13,12 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timedelta, timezone, tzinfo
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 from .llm import LLMConfig, chat
 from .memory import Memory, parse_iso
+from .story import event_words, in_the, one
 from .names import env
 
 PET_WORDS = ("dog", "cat", "pet", "puppy", "kitten")
@@ -117,15 +119,27 @@ class Answer:
     seconds: float = 0.0
     stats: Dict[str, Any] = field(default_factory=dict)  # exact numbers, computed, never from the model
     warnings: List[str] = field(default_factory=list)     # e.g. times the model stated that no fact supports
+    strip: List[Dict[str, Any]] = field(default_factory=list)    # when it happened, a row per day, for drawing
+    head: str = ""                                        # an answer that's a list: its heading and its lines
+    lines: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {"answer": self.text, "source": self.source, "intent": self.intent, "window": self.window,
                 "citations": self.citations, "facts": [f.__dict__ for f in self.facts],
-                "model": self.model, "seconds": self.seconds, "stats": self.stats, "warnings": self.warnings}
+                "model": self.model, "seconds": self.seconds, "stats": self.stats, "warnings": self.warnings,
+                "strip": self.strip, "head": self.head, "lines": self.lines}
 
 
 def _event_fact(e: Dict[str, Any], tz, now) -> Fact:
-    return Fact(f"E{e['id']}", f"{local_when(e['ts'], tz, now)}, {e['camera']} ({e['room']}): {e['text']}")
+    words = event_words(e)
+    return Fact(f"E{e['id']}", f"{local_when(e['ts'], tz, now)}, {in_the(e['room'])}: {words[:1].lower() + words[1:]}")
+
+
+def closest(facts: List[Fact], label: str, agent: bool) -> Tuple[str, List[str]]:
+    """For a question the record can't answer exactly, when no model can word an answer: say so, then what
+    was recorded that comes nearest."""
+    return (f"There’s no exact answer to that in {'what you’re allowed to see' if agent else 'the record'}. What was recorded {label}",
+            [f.text[:1].upper() + f.text[1:] for f in facts[-8:]])
 
 
 def _with_context(focus: List[Dict[str, Any]], pool: List[Dict[str, Any]],
@@ -154,8 +168,7 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
     if obj and not any(w in obj for w in PET_WORDS):
         hits = mem.where_is(obj)
         if not hits:
-            scope = " shared with you" if hasattr(mem, "grant") else ""
-            return "where", label, [], f"I haven't seen {obj} on any camera{scope}."
+            return "where", label, [], f"There’s nothing about {obj} in what you’re allowed to see." if hasattr(mem, "grant") else f"No camera has seen {one(obj)}."
         facts, lines = [], []
         for i, h in enumerate(hits, 1):
             when = local_when(h["since"], tz, now) if h.get("since") else "earlier"
@@ -190,14 +203,14 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
         total = sum(s["people"] for s in states)
         seen = [s for s in states if s["people"]]
         if total == 0 and not states:
-            det = "No camera is online right now, so I can't tell." if offline else "No camera has reported yet."
+            det = "No camera is on right now, so there’s no telling." if offline else "No camera has reported yet."
         elif total == 0:
             det = ("Nobody is in view on any camera right now." if not cams else "Nobody is in view there right now.")
             if offline:
                 det += f" ({len(offline)} camera(s) offline: " + ", ".join(s["room"] for s in offline) + ".)"
         else:
             det = "Right now: " + "; ".join(
-                f"{s['people']} in the {s['room']}" + (f" ({', '.join(s['activities'])})" if s["activities"] else "")
+                f"{s['people']} {in_the(s['room'])}" + (f" ({', '.join(s['activities'])})" if s["activities"] else "")
                 for s in seen) + "."
         return "now", "right now", facts, det
 
@@ -226,8 +239,8 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
         where = " there" if cams else ""
         shared = " shared with you" if hasattr(mem, "grant") else ""
         return intent, label, [], f"Nothing{shared}{where} was recorded {label}."
-    det = f"{label.capitalize()}: " + "; ".join(f.text for f in facts[-8:]) + "."
-    return intent, label, facts, det
+    head, lines = closest(facts, label, hasattr(mem, "grant"))
+    return intent, label, facts, f"{head}: {'. '.join(lines)}."
 
 
 SYSTEM = ("You answer questions about a home using ONLY the numbered facts provided, which come from "
@@ -251,8 +264,24 @@ _ABSENCE = re.compile(
     r"(?:was|were|is|are|appeared|came|arrived)\b)", re.I)
 
 
+_NO = re.compile(r"^\W*(?:no|nope)\b(?!\s+(?:longer|one)\b)[\s,.!:;-]*", re.I)
+
+
 def absence_claims(text: str) -> List[str]:
-    return [sent for sent in re.split(r"(?<=[.!?])\s+", text) if _ABSENCE.search(sent)]
+    return [sent for sent in re.split(r"(?<=[.!?])\s+", text) if _ABSENCE.search(sent) or _NO.fullmatch(sent)]
+
+
+def only_what_was_seen(text: str) -> Tuple[str, bool]:
+    """A model's answer without its claims that something didn't happen: the record can't show that. In
+    "No, two people ate it" the "no" goes and the rest stays. Also says whether anything was taken out."""
+    dropped, kept = set(absence_claims(text)), []
+    for sent in re.split(r"(?<=[.!?])\s+", text):
+        cut = _NO.sub("", sent)
+        if sent in dropped or not re.search(r"[A-Za-z]{2}", re.sub(r"\[[^\]]*\]", "", cut)):       # leftover citations alone say nothing
+            continue
+        kept.append(cut[:1].upper() + cut[1:] if cut != sent else sent)
+    out = " ".join(kept).strip()
+    return out, out != text
 
 
 def not_in_scope(label: str, agent: bool) -> str:
@@ -260,8 +289,8 @@ def not_in_scope(label: str, agent: bool) -> str:
     back by a rule or never happened, so it says nothing about what an agent can't see."""
     when = f" {label}" if label and label != "any" else ""
     if agent:
-        return f"I can't see anything about that{when} in what I'm allowed to see."
-    return f"Nothing about that is in the records{when}. Cameras don't see everything, so it may still have happened."
+        return f"There’s nothing about that{when} in what you’re allowed to see."
+    return f"Nothing in the record is about that{when}. Cameras don’t see everything, so it may still have happened."
 
 
 _TIME = re.compile(r"\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b", re.I)
@@ -283,18 +312,18 @@ def grounding_issues(text: str, facts: List[Fact]) -> List[str]:
     must match a time in the facts *that sentence cites*; a time that matches no fact at all
     is invented. Sentences with times but no citation are reported as uncited."""
     by_id = {f.id: {_norm_time(m) for m in _TIME.finditer(f.text)} for f in facts}
-    issues = [f"invented time {t}" for t in unsupported_times(text, facts)]
+    invented = unsupported_times(text, facts)
+    issues = [f"{t} isn’t a time in the record." for t in invented]
     for sent in re.split(r"(?<=[.!?])\s+", text):
         times = [_norm_time(m) for m in _TIME.finditer(sent)]
         if not times:
             continue
         cited = re.findall(r"\b([A-Z]\d+)\b", " ".join(re.findall(r"\[([^\]]+)\]", sent)))
         if not cited:
-            issues.append(f"uncited: {sent[:60]}")
+            issues.append(f"It doesn’t say what this rests on: “{sent[:60]}”")
             continue
         allowed = set().union(*(by_id.get(c, set()) for c in cited))
-        issues += [f"{t} not in cited {','.join(cited)}" for t in times if t not in allowed
-                   and f"invented time {t}" not in issues]
+        issues += [f"{t} is when something else happened." for t in times if t not in allowed and t not in invented]
     return issues
 
 
@@ -314,8 +343,38 @@ def _clean_citations(text: str, valid: set) -> Tuple[str, List[str]]:
     return re.sub(r"\s+([.,])", r"\1", re.sub(r"\s{2,}", " ", text)).strip(), used
 
 
-async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None,
-              now: Optional[datetime] = None, tz: Optional[tzinfo] = None) -> Answer:
+def exact(question: str, mem: Memory, now: datetime, tz: tzinfo, names: Optional[Dict[str, str]] = None, after: Sequence[str] = ()) -> Optional[Answer]:
+    """The answer worked out from the record, when the question is one that has an exact one (answers.py)."""
+    from .answers import answer, facts as basis
+    c = answer(question, mem, now=now, tz=tz, names=names, after=after)
+    if c is None:
+        return None
+    fs = [Fact(f"E{i}" if i else f"N{k}", text) for k, (i, text) in enumerate(basis(c, now, tz, names), 1)]
+    return Answer(c.text, "record", c.ask, c.label, fs, [f.id for f in fs], stats=c.data, strip=c.strip, head=c.head, lines=c.lines)
+
+
+OVER_TIME = ("how_long", "how_often", "how_many", "when", "whether", "tell", "foods", "first", "empty", "left_home", "came_home", "away", "unusual")
+
+
+def follow_ups(a: Answer, chain: Sequence[str], mem: Memory, now: datetime, tz: tzinfo, names: Optional[Dict[str, str]] = None) -> List[str]:
+    """The same question about another day or the week, where the record has an answer to it."""
+    if a.source != "record" or a.intent not in OVER_TIME or not re.search(r"\b(?:today|yesterday|week|days|morning|afternoon|evening|night|while)\b", " ".join(chain).lower()):
+        return []
+    out = []
+    for q in ("And today?", "And yesterday?", "And this week?"):
+        b = exact(q, mem, now, tz, names, chain)
+        if b is not None and b.window != a.window and (b.lines or b.stats.get("times") or "unusual" in b.stats):
+            out.append(q)
+    return out[:2]
+
+
+async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None, now: Optional[datetime] = None, tz: Optional[tzinfo] = None,
+              names: Optional[Dict[str, str]] = None, after: Sequence[str] = ()) -> Answer:
+    """Worked out from the record if it can be. Otherwise the local model words an answer from the facts found."""
+    now, tz = now or datetime.now(timezone.utc), tz or home_tz()
+    found = exact(question, mem, now, tz, names, after)
+    if found is not None:
+        return found
     intent, label, facts, det = gather(question, mem, now, tz)
     if not facts:
         return Answer(det, "fallback", intent, label)
@@ -323,7 +382,8 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None,
               + "\n".join(f"[{f.id}] {f.text}" for f in facts))
     reply = await chat([{"role": "system", "content": ASK_SYSTEM}, {"role": "user", "content": prompt}], llm)
     if not reply.ok:
-        return Answer(det, "fallback", intent, label, facts, [f.id for f in facts[-8:]])
+        head, lines = closest(facts, label, False) if intent not in ("now", "where") else ("", [])
+        return Answer(det, "fallback", intent, label, facts, [f.id for f in facts[-8:]], head=head, lines=lines)
     agent = hasattr(mem, "grant")
     raw = reply.text.strip()
     if re.match(r"^\W*none\b", raw, re.I):
@@ -332,12 +392,10 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None,
     text, cites = _clean_citations(raw, {f.id for f in facts})
     warn = grounding_issues(text, facts)
     if intent != "now":  # "nobody is in view right now" comes from a live count; elsewhere absence is a guess
-        dropped = absence_claims(text)
-        if dropped:
-            kept = [sent for sent in re.split(r"(?<=[.!?])\s+", text) if sent not in dropped
-                    and re.search(r"[A-Za-z]{2}", re.sub(r"\[[^\]]*\]", "", sent))]  # not just leftover citations
-            text = " ".join(kept).strip() or not_in_scope(label, agent)
-            warn.append(f"dropped {len(dropped)} sentence(s) claiming something didn't happen")
+        text, cut = only_what_was_seen(text)
+        text = text or not_in_scope(label, agent)
+        if cut:
+            warn.append("It also said that something didn’t happen. The record can’t show that, so it was left out.")
     return Answer(text, "model", intent, label, facts, cites, reply.model, reply.seconds, warnings=warn)
 
 
@@ -355,12 +413,8 @@ async def recap(mem: Memory, day: Optional[datetime] = None, *, llm: Optional[LL
         return Answer(f"Nothing was recorded {label}.", "fallback", "recap", label)
     st = mem.stats(start, end)
     facts = [_event_fact(e, tz, now) for e in evs[-60:]]
-    # Deterministic fallback: a short timeline of the notable moments.
-    notable = ("arrived", "pet_appeared", "pet_activity", "object_appeared", "object_moved",
-               "food_appeared", "activity_started")
-    hi = [e for e in evs if e["kind"] in notable][:30]
-    det = f"{label.capitalize()} at home: " + "; ".join(
-        f"{local_time(e['ts'], tz)} {e['room']}: {e['text']}" for e in hi) + "."
+    from .answers import day_told
+    det = f"{label[:1].upper()}{label[1:]} at home: {day_told(mem, start, end, now, tz)}"          # without a model
     if not phrase:
         return Answer(det, "fallback", "recap", label, facts, stats=st)
     # The model gets events only. Totals are returned separately in `stats`: small models given

@@ -1,4 +1,4 @@
-import { h, api, post, fill, part, run, toast, waiting, problem, times, plural, list, cap, icon, $ } from "../lib.js";
+import { h, api, post, fill, part, inThe, run, toast, waiting, problem, times, plural, list, cap, icon, $ } from "../lib.js";
 import { drawPlan } from "../plan.js";
 import { momentList } from "../moments.js";
 import { requestCard } from "../door.js";
@@ -30,7 +30,7 @@ export default function home(ctx) {
       el.classList.toggle("new", !d.rooms.length);
       if (!d.rooms.length) { const { setup } = await import("../setup.js"); fill(el, setup(d, load)); delete at.top; return; }
       at.top([d.headline, d.as, d.attention, state.agents], () => top(d, load));
-      at.asks([d.as, d.asks], () => [askBox(d.as ? ["Is anyone home?", "Was there a baby today?", "Who is in the bedroom?"] : tries(d), d.as), d.as ? null : d.asks.map((q) => questionCard(q, load))]);
+      at.asks([d.as, d.asks, d.as ? d.tries : 0], () => [askBox(d.tries, d.as), d.as ? null : d.asks.map((q) => questionCard(q, load))]);
       drawPlanPart();
       at.door([d.requests, d.agents.map((a) => [a.id, a.name, a.paused, a.today, a.extras]), d.door], () => door(d, load));
       at.alerts([d.alerts], () => (d.alerts.length ? [h("h2", "Alerts today"), h("ul.guests", d.alerts.slice(0, 3).map((a) => h("li", h("span", a.text.split(": ")[0]), h("span.dim", a.time)))), h("a.small", { href: "#/alerts" }, "All alerts")] : null));
@@ -40,8 +40,6 @@ export default function home(ctx) {
   load();
   return { el, refresh: load };
 }
-
-const tries = (d) => [d.wanted[0] ? `Where are the ${d.wanted[0]}?` : "Who was home today?", Object.values(d.pets)[0] ? "When did the dog last eat?" : "What happened this morning?", "How long was someone in the kitchen today?"];
 
 function top(d, load) {
   const closed = d.rooms.filter((r) => !r.sees).map((r) => r.room), a = d.as;
@@ -64,7 +62,7 @@ function door(d, load) {
     !d.door.open && h("p.dim", `No agent gets anything${d.door.until_label ? ` until ${d.door.until_label.replace("today at ", "")}` : ""}.`),
     d.requests.map((q) => requestCard(q, load)),
     d.agents.length ? h("ul.guests.calm", d.agents.map((a) => h("li", h("a", { href: `#/agents/${a.id}` }, a.name), h("span.dim", a.paused ? "Paused" : asking.has(a.id) && !a.today.asked ? "Waiting" : a.today.asked ? `Asked ${times(a.today.asked)} today` : "Quiet today"),
-      a.extras.map((x) => h("small.dim", `Also ${x.what} in the ${x.where}, until ${x.until_label.replace("today at ", "")}`))))) : h("p.dim", "Nobody has been let in. An agent sees nothing until you add it here."),
+      a.extras.map((x) => h("small.dim", `Also ${x.what} ${inThe(x.where)}, until ${x.until_label.replace("today at ", "")}`))))) : h("p.dim", "Nobody has been let in. An agent sees nothing until you add it here."),
     h("a.btn.small", { href: "#/agents/new", class: d.agents.length ? "calm" : "" }, d.agents.length ? "Add an agent" : "Let an agent in")];
 }
 

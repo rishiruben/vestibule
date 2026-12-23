@@ -91,8 +91,10 @@ def test_children_rule_withholds_the_whole_scene_even_when_the_event_text_lost_t
         return LLMReply(True, "Someone is cooking [E1].", "fake", 0.1)
 
     monkeypatch.setattr(ask_mod, "chat", fake)
-    r = asyncio.run(api.ask_home(g, "what happened this evening?"))
-    assert r["ok"] and "playing" not in seen["p"] and "baby" not in json.dumps(r)
+    r = asyncio.run(api.ask_home(g, "tell me a nice story about this evening"))
+    assert r["ok"] and "cooking" in seen["p"] and "playing" not in seen["p"] and "baby" not in json.dumps(r)
+    r = asyncio.run(api.ask_home(g, "what happened this evening?"))         # from the record, without the model
+    assert r["phrased_by"] == "record" and "cooking" in r["answer"] and "playing" not in json.dumps(r) and "living" not in json.dumps(r)
     # The agent is never told; the resident's audit log says what was withheld.
     log = pol.audit(limit=5)
     assert "withheld by house rules: children" in log[0]["reason"]
@@ -110,6 +112,27 @@ def test_an_agent_that_was_not_told_of_a_visit_is_not_told_it_ended(home):
     feed("living", S(0), at(12, 40), 4)
     said = [e["what"] for e in api.recent_events(g, hours=12)["events"]]
     assert "1 person arrived" in said and "Everyone left" in [s[:1].upper() + s[1:] for s in said] and not any("2 people" in s for s in said)
+
+
+def test_what_an_agent_heard_begin_it_also_hears_end(home):
+    m, b, pipe, pol, api, g, feed = home
+    told = lambda: [e["what"] for e in api.recent_events(g, hours=12)["events"]]  # noqa: E731
+    # The dog and the keys were there before the baby came in, and are gone after it left.
+    feed("living", S(1, ["reading"], pets=[("dog", "sleeping")], objects=[("keys", "coffee table")]), at(10))
+    feed("living", S(2, ["reading", "holding a baby"], pets=[("dog", "sitting")], objects=[("keys", "coffee table")]), at(10, 30))
+    assert not any("sitting" in x or "2 people" in x for x in told())
+    feed("living", S(1, ["holding a baby"], pets=[("dog", "sitting")], objects=[("keys", "coffee table")]), at(10, 45), 4)
+    feed("living", S(0), at(11), 8)
+    assert {"dog left", "keys no longer seen at coffee table", "everyone left"} <= set(told())
+    # What only came with the baby is hidden from its beginning to its end.
+    feed("living", S(1, ["playing with a baby"], pets=[("cat", "playing")], objects=[("wallet", "sofa")]), at(12))
+    feed("living", S(0), at(12, 30), 8)
+    assert not any("cat" in x or "wallet" in x for x in told())
+    # A thing that was moved while the baby was there: its end would say where it was moved to.
+    feed("living", S(0, objects=[("remote", "shelf")]), at(13))
+    feed("living", S(1, ["holding a baby"], objects=[("remote", "armchair")]), at(13, 30))
+    feed("living", S(0), at(14), 8)
+    assert not any("armchair" in x for x in told())
 
 
 def test_valuables_hidden_but_ordinary_objects_still_found(home):
@@ -136,9 +159,9 @@ def test_empty_home_rule_hides_presence_everywhere(home):
     b.save(Rule("empty-home", "empty_home", "share", True, {}))
     assert "whether anyone is home" in api.who_is_home(g)["error"]
     a = asyncio.run(api.ask_home(g, "is anyone home right now?"))
-    assert a["answer"] == "Whether anyone is home isn't shared (a house rule)."
+    assert a["error"] == "Not shared with you: whether anyone is home (a house rule)."
     kinds = {e["what"] for e in api.recent_events(g, hours=12)["events"]}
-    assert not any("arrived" in k or "left" in k for k in kinds) and any("reading" in k for k in kinds)
+    assert not any("arrived" in k or "left" in k or "reading" in k for k in kinds)       # someone reading is someone home
 
 
 def test_quiet_hours_share_rule(home):

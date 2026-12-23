@@ -47,7 +47,7 @@ def test_home_and_ask():
     assert rooms["living room"]["online"] and rooms["living room"]["people"] == 1
     assert rooms["bedroom"]["private"] and not rooms["living room"]["private"] and o["moments"][0]["time"]
     a = c.post("/api/ask", json={"question": "where are my keys?"}).json()
-    assert "coffee table" in a["answer"] and a["source"] == "fallback"  # model unreachable in tests
+    assert "coffee table" in a["answer"] and a["source"] == "record" and a["chain"] == ["where are my keys?"]
     assert c.post("/api/ask", json={"question": " "}).status_code == 400
 
 

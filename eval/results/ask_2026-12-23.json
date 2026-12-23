@@ -1,0 +1,664 @@
+[
+  {
+    "model": "fallback (no model)",
+    "memory": {
+      "frames": 172,
+      "observations": 22,
+      "events": 34
+    },
+    "score": "12/12",
+    "recap_ok": true,
+    "model_answers": 0,
+    "avg_s": null,
+    "recap": {
+      "answer": "Today at home: 1 person in the kitchen, 7:10 to 8:15 am, eating (there was coffee and oatmeal; the keys turned up on the kitchen counter; the mug turned up on the kitchen counter). The keys were gone from the kitchen counter, in the kitchen at 8:20 am. The dog in the living room, 9:00 am to 1:10 pm, sleeping, waiting and eating. The package turned up on the front door step, on the porch at 11:30 am. 1 person on the porch, 5:45 to 5:47 pm. 2 people in the living room, since 5:50 pm, working and watching TV, with the dog (the keys turned up on the coffee table; the laptop turned up on the sofa; the keys moved from the coffee table to the bookshelf). 2 people in the kitchen, 6:30 to 7:10 pm, cooking (there was pasta).",
+      "source": "fallback",
+      "intent": "recap",
+      "window": "today",
+      "citations": [],
+      "facts": [
+        {
+          "id": "E1",
+          "text": "today at 7:10 am, Kitchen cam (kitchen): 1 person arrived"
+        },
+        {
+          "id": "E2",
+          "text": "today at 7:10 am, Kitchen cam (kitchen): keys appeared at kitchen counter"
+        },
+        {
+          "id": "E3",
+          "text": "today at 7:10 am, Kitchen cam (kitchen): mug appeared at kitchen counter"
+        },
+        {
+          "id": "E4",
+          "text": "today at 7:40 am, Kitchen cam (kitchen): someone started eating"
+        },
+        {
+          "id": "E5",
+          "text": "today at 7:40 am, Kitchen cam (kitchen): coffee appeared"
+        },
+        {
+          "id": "E6",
+          "text": "today at 7:40 am, Kitchen cam (kitchen): oatmeal appeared"
+        },
+        {
+          "id": "E7",
+          "text": "today at 7:40 am, Kitchen cam (kitchen): mug no longer seen at kitchen counter"
+        },
+        {
+          "id": "E8",
+          "text": "today at 8:15 am, Kitchen cam (kitchen): everyone left"
+        },
+        {
+          "id": "E9",
+          "text": "today at 8:15 am, Kitchen cam (kitchen): coffee no longer seen"
+        },
+        {
+          "id": "E10",
+          "text": "today at 8:15 am, Kitchen cam (kitchen): oatmeal no longer seen"
+        },
+        {
+          "id": "E11",
+          "text": "today at 8:20 am, Kitchen cam (kitchen): keys no longer seen at kitchen counter"
+        },
+        {
+          "id": "E12",
+          "text": "today at 9:00 am, Living room cam (living room): dog appeared, sleeping"
+        },
+        {
+          "id": "E13",
+          "text": "today at 11:30 am, Porch cam (porch): package appeared at front door step"
+        },
+        {
+          "id": "E14",
+          "text": "today at 12:30 pm, Living room cam (living room): dog went from sleeping to waiting"
+        },
+        {
+          "id": "E15",
+          "text": "today at 1:00 pm, Living room cam (living room): dog went from waiting to eating"
+        },
+        {
+          "id": "E16",
+          "text": "today at 1:10 pm, Living room cam (living room): dog left"
+        },
+        {
+          "id": "E17",
+          "text": "today at 5:45 pm, Porch cam (porch): 1 person arrived"
+        },
+        {
+          "id": "E18",
+          "text": "today at 5:47 pm, Porch cam (porch): everyone left"
+        },
+        {
+          "id": "E19",
+          "text": "today at 5:47 pm, Porch cam (porch): package no longer seen at front door step"
+        },
+        {
+          "id": "E20",
+          "text": "today at 5:50 pm, Living room cam (living room): 1 person arrived"
+        },
+        {
+          "id": "E21",
+          "text": "today at 5:50 pm, Living room cam (living room): someone started working"
+        },
+        {
+          "id": "E22",
+          "text": "today at 5:50 pm, Living room cam (living room): keys appeared at coffee table"
+        },
+        {
+          "id": "E23",
+          "text": "today at 5:50 pm, Living room cam (living room): laptop appeared at sofa"
+        },
+        {
+          "id": "E24",
+          "text": "today at 6:30 pm, Kitchen cam (kitchen): 2 people arrived"
+        },
+        {
+          "id": "E25",
+          "text": "today at 6:30 pm, Kitchen cam (kitchen): someone started cooking"
+        },
+        {
+          "id": "E26",
+          "text": "today at 6:30 pm, Kitchen cam (kitchen): pasta appeared"
+        },
+        {
+          "id": "E27",
+          "text": "today at 7:10 pm, Kitchen cam (kitchen): everyone left"
+        },
+        {
+          "id": "E28",
+          "text": "today at 7:10 pm, Kitchen cam (kitchen): pasta no longer seen"
+        },
+        {
+          "id": "E29",
+          "text": "today at 7:15 pm, Living room cam (living room): people in view went from 1 to 2"
+        },
+        {
+          "id": "E30",
+          "text": "today at 7:15 pm, Living room cam (living room): someone started watching tv"
+        },
+        {
+          "id": "E31",
+          "text": "today at 7:15 pm, Living room cam (living room): dog appeared, lying"
+        },
+        {
+          "id": "E32",
+          "text": "today at 7:15 pm, Living room cam (living room): someone stopped working"
+        },
+        {
+          "id": "E33",
+          "text": "today at 7:15 pm, Living room cam (living room): laptop no longer seen at sofa"
+        },
+        {
+          "id": "E34",
+          "text": "today at 8:40 pm, Living room cam (living room): keys moved from coffee table to bookshelf"
+        }
+      ],
+      "model": "",
+      "seconds": 0.0,
+      "stats": {
+        "events": 34,
+        "arrivals": 4,
+        "departures": 3,
+        "activities": [
+          "cooking",
+          "eating",
+          "watching tv",
+          "working"
+        ],
+        "pets_seen": [
+          "dog"
+        ],
+        "objects_moved": [
+          "keys"
+        ],
+        "rooms": [
+          "kitchen",
+          "living room",
+          "porch"
+        ]
+      },
+      "warnings": [],
+      "strip": [],
+      "head": "",
+      "lines": []
+    },
+    "rows": [
+      {
+        "q": "Where are my keys?",
+        "ok": true,
+        "answer": "The keys are on the bookshelf, in the living room, since 8:40 pm.",
+        "source": "record",
+        "intent": "where",
+        "window": "today",
+        "citations": [
+          "E34"
+        ],
+        "facts": [
+          {
+            "id": "E34",
+            "text": "Today, 8:40 pm, living room"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "found": true,
+          "item": "keys",
+          "room": "living room",
+          "place": "bookshelf",
+          "visible_now": true
+        },
+        "warnings": [],
+        "strip": [],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "Is anyone home right now?",
+        "ok": true,
+        "answer": "Two people are in the living room, watching TV.",
+        "source": "record",
+        "intent": "now",
+        "window": "right now",
+        "citations": [],
+        "facts": [],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "people": 2
+        },
+        "warnings": [],
+        "strip": [],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "Did a package come today?",
+        "ok": true,
+        "answer": "Yes. The package turned up on the front door step, on the porch at 11:30 am.",
+        "source": "record",
+        "intent": "whether",
+        "window": "today",
+        "citations": [
+          "E13"
+        ],
+        "facts": [
+          {
+            "id": "E13",
+            "text": "Today, 11:30 am, porch, front door step"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 1,
+          "when": [
+            {
+              "from": "2026-11-20 11:30",
+              "room": "porch"
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [],
+            "points": [
+              690
+            ],
+            "upto": 1260
+          }
+        ],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "When was the package picked up from the porch?",
+        "ok": true,
+        "answer": "The package was gone from the front door step, on the porch at 5:47 pm.",
+        "source": "record",
+        "intent": "when",
+        "window": "today",
+        "citations": [
+          "E19"
+        ],
+        "facts": [
+          {
+            "id": "E19",
+            "text": "Today, 5:47 pm, porch, front door step"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 1,
+          "when": [
+            {
+              "from": "2026-11-20 17:47",
+              "room": "porch"
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [],
+            "points": [
+              1068
+            ],
+            "upto": 1260
+          }
+        ],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "What did the dog do today?",
+        "ok": true,
+        "answer": "Today the dog was seen 9:00 am to 1:10 pm, in the living room, sleeping, waiting and eating; since 7:15 pm, in the living room, lying down.",
+        "source": "record",
+        "intent": "tell",
+        "window": "today",
+        "citations": [
+          "E12",
+          "E31"
+        ],
+        "facts": [
+          {
+            "id": "E12",
+            "text": "9:00 am to 1:10 pm, in the living room, sleeping, waiting and eating"
+          },
+          {
+            "id": "E31",
+            "text": "Since 7:15 pm, in the living room, lying down"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 2,
+          "when": [
+            {
+              "from": "2026-11-20 09:00",
+              "room": "living room",
+              "to": "2026-11-20 13:10"
+            },
+            {
+              "from": "2026-11-20 19:15",
+              "room": "living room",
+              "still_going": true
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [
+              [
+                540,
+                790
+              ],
+              [
+                1155,
+                1260
+              ]
+            ],
+            "points": [],
+            "upto": 1260
+          }
+        ],
+        "head": "The dog today",
+        "lines": [
+          "9:00 am to 1:10 pm, in the living room, sleeping, waiting and eating",
+          "Since 7:15 pm, in the living room, lying down"
+        ]
+      },
+      {
+        "q": "When did the dog eat?",
+        "ok": true,
+        "answer": "The dog ate at 1:00 pm, in the living room, for 10 minutes.",
+        "source": "record",
+        "intent": "when",
+        "window": "today",
+        "citations": [
+          "E15"
+        ],
+        "facts": [
+          {
+            "id": "E15",
+            "text": "Today, 1:00 to 1:10 pm, living room, eating"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 1,
+          "when": [
+            {
+              "from": "2026-11-20 13:00",
+              "room": "living room",
+              "to": "2026-11-20 13:10"
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [
+              [
+                780,
+                790
+              ]
+            ],
+            "points": [],
+            "upto": 1260
+          }
+        ],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "What did we eat today?",
+        "ok": true,
+        "answer": "Coffee and oatmeal at 7:40 am and pasta at 6:30 pm, in the kitchen.",
+        "source": "record",
+        "intent": "foods",
+        "window": "today",
+        "citations": [
+          "E5",
+          "E6",
+          "E26"
+        ],
+        "facts": [
+          {
+            "id": "E5",
+            "text": "Today, 7:40 am, kitchen"
+          },
+          {
+            "id": "E6",
+            "text": "Today, 7:40 am, kitchen"
+          },
+          {
+            "id": "E26",
+            "text": "Today, 6:30 pm, kitchen"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 3,
+          "foods": [
+            "coffee",
+            "oatmeal",
+            "pasta"
+          ],
+          "when": [
+            {
+              "from": "2026-11-20 07:40",
+              "room": "kitchen"
+            },
+            {
+              "from": "2026-11-20 07:40",
+              "room": "kitchen"
+            },
+            {
+              "from": "2026-11-20 18:30",
+              "room": "kitchen"
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [],
+            "points": [
+              460,
+              460,
+              1110
+            ],
+            "upto": 1260
+          }
+        ],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "What happened in the kitchen this morning?",
+        "ok": true,
+        "answer": "This morning: 1 person in the kitchen, 7:10 to 8:15 am, eating. The keys were gone from the kitchen counter, in the kitchen at 8:20 am.",
+        "source": "record",
+        "intent": "tell",
+        "window": "this morning",
+        "citations": [
+          "E1",
+          "E11"
+        ],
+        "facts": [
+          {
+            "id": "E1",
+            "text": "1 person in the kitchen, 7:10 to 8:15 am, eating"
+          },
+          {
+            "id": "E11",
+            "text": "The keys were gone from the kitchen counter, in the kitchen at 8:20 am"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "moments": 2
+        },
+        "warnings": [],
+        "strip": [],
+        "head": "This morning",
+        "lines": [
+          "1 person in the kitchen, 7:10 to 8:15 am, eating",
+          "The keys were gone from the kitchen counter, in the kitchen at 8:20 am"
+        ]
+      },
+      {
+        "q": "Who was cooking this evening and when?",
+        "ok": true,
+        "answer": "Someone cooked at 6:30 pm, in the kitchen, for 40 minutes, with 2 people there. The cameras don\u2019t know who\u2019s who.",
+        "source": "record",
+        "intent": "when",
+        "window": "this evening",
+        "citations": [
+          "E25"
+        ],
+        "facts": [
+          {
+            "id": "E25",
+            "text": "Today, 6:30 to 7:10 pm, kitchen, 2 people"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 1,
+          "when": [
+            {
+              "from": "2026-11-20 18:30",
+              "room": "kitchen",
+              "to": "2026-11-20 19:10",
+              "people": 2
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [
+              [
+                1110,
+                1150
+              ]
+            ],
+            "points": [],
+            "upto": 1260
+          }
+        ],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "Was anyone on the porch today?",
+        "ok": true,
+        "answer": "Yes. Someone was on the porch at 5:45 pm, for 2 minutes.",
+        "source": "record",
+        "intent": "whether",
+        "window": "today",
+        "citations": [
+          "E17"
+        ],
+        "facts": [
+          {
+            "id": "E17",
+            "text": "Today, 5:45 to 5:47 pm, porch, 1 person"
+          }
+        ],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 1,
+          "when": [
+            {
+              "from": "2026-11-20 17:45",
+              "room": "porch",
+              "to": "2026-11-20 17:47",
+              "people": 1
+            }
+          ]
+        },
+        "warnings": [],
+        "strip": [
+          {
+            "date": "2026-11-20",
+            "day": "Today",
+            "bars": [
+              [
+                1065,
+                1067
+              ]
+            ],
+            "points": [],
+            "upto": 1260
+          }
+        ],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "Where is my umbrella?",
+        "ok": true,
+        "answer": "No camera has seen an umbrella.",
+        "source": "record",
+        "intent": "where",
+        "window": "today",
+        "citations": [],
+        "facts": [],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "found": false
+        },
+        "warnings": [],
+        "strip": [],
+        "head": "",
+        "lines": []
+      },
+      {
+        "q": "What happened last night?",
+        "ok": true,
+        "answer": "There\u2019s no telling: the record only starts at 7:10 am.",
+        "source": "record",
+        "intent": "tell",
+        "window": "last night",
+        "citations": [],
+        "facts": [],
+        "model": "",
+        "seconds": 0.0,
+        "stats": {
+          "times": 0
+        },
+        "warnings": [],
+        "strip": [],
+        "head": "",
+        "lines": []
+      }
+    ]
+  }
+]

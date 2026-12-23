@@ -43,6 +43,7 @@ export const del = (p) => api(p, "DELETE");
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 export const plural = (n, one, many) => `${n.toLocaleString("en")} ${n === 1 ? one : many || one + "s"}`;
 export const list = (xs, and = "and") => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${and} ${xs.at(-1)}`);
+export const inThe = (room) => `${/^(front porch|porch|balcony|patio|deck|terrace|stairs|landing|driveway)$/i.test(room) ? "on" : "in"} the ${room}`;
 export const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 export const KIND = { presence: "Who’s there", activities: "What people do", pets: "Pets", objects: "Things", food: "Meals", workouts: "Workouts", audio: "Sounds", sensors: "Sensors", plants: "Plants" };
 export const KINDS = Object.keys(KIND);

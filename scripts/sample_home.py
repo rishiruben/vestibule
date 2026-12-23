@@ -65,6 +65,7 @@ WEEKDAY: Day = [
     ("06:38", "bedroom", S(2, "getting dressed")), ("07:04", "bedroom", S()),
     ("06:55", "nursery", S(1, "feeding a baby")), ("07:18", "nursery", S()),
     ("07:10", "kitchen", S(1, "making coffee", things=(KEYS("counter"),))),
+    ("07:39", "living", S()),
     ("07:40", "kitchen", S(2, "eating breakfast", pets=(DOG("eating from its bowl"),), things=(KEYS("counter"),), food=("oatmeal", "coffee"))),
     ("08:06", "kitchen", S(1, "washing up", things=(KEYS("counter"),))), ("08:14", "kitchen", S()),
     ("08:15", "porch", S(1, "locking the door")), ("08:17", "porch", S()),

@@ -145,7 +145,10 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
 
     @read("Ask about the home")
     async def ask_home(question: str) -> dict:
-        """Ask a natural-language question about the home ("when did the package arrive?"). Answered only from facts you're allowed to see."""
+        """Ask about the home in plain words, answered only from what you're allowed to see. Good at exact answers, worked out from the record:
+        where something is ("where are the keys?"), when ("when did the dog last eat?"), how long and how often ("how long was someone in the kitchen
+        today?"), what's usual ("when do they usually eat dinner?"), what stands out ("anything unusual today?") and what happened ("while they were out").
+        Those come with `data`: the numbers and every time it happened. "Nothing about that" also covers things you may not see: don't report it as a no."""
         return await api.ask_home(current(), question)
 
     @read("Workouts")

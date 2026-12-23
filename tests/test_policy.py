@@ -127,7 +127,7 @@ def test_model_only_sees_facts_inside_the_grant(home, monkeypatch):
 
     monkeypatch.setattr(ask_mod, "chat", fake_chat)
     g, _ = grant(pol, cameras=["living"], kinds=["presence", "activities"], detail="full")
-    r = asyncio.run(api.ask_home(g, "What has happened today?"))
+    r = asyncio.run(api.ask_home(g, "What interesting things happened today?"))
     assert r["ok"] and r["phrased_by"] == "fake"
     p = seen["prompt"].lower()
     assert "living room" in p and "bedroom" not in p and "kitchen" not in p and "wallet" not in p and "dog" not in p
@@ -142,9 +142,9 @@ def test_summary_detail_never_calls_a_model(home, monkeypatch):
     monkeypatch.setattr(ask_mod, "chat", boom)
     g, _ = grant(pol, kinds=list(("presence", "activities", "pets", "objects")), detail="summary")
     a = asyncio.run(api.ask_home(g, "Where is the remote?"))
-    assert a["ok"] and a["phrased_by"] == "deterministic" and "sofa" in a["answer"]
+    assert a["ok"] and a["phrased_by"] == "record" and "sofa" in a["answer"]
     r = asyncio.run(api.daily_recap(g))
-    assert r["ok"] and r["phrased_by"] == "deterministic" and r["totals"]["pets_seen"] == ["dog"]
+    assert r["ok"] and r["phrased_by"] == "record" and r["totals"]["pets_seen"] == ["dog"]
 
 
 def test_every_call_is_audited(home):
@@ -180,7 +180,7 @@ def test_aggregate_access_does_not_learn_the_layout_and_empty_answers_say_shared
     assert d["rooms"] == ["whole home (no per-room detail)"] and d["cameras"] == ["3 camera(s)"]
     g2, _ = grant(pol, "Living only", cameras=["living"], kinds=["presence"], detail="summary")
     a = asyncio.run(api.ask_home(g2, "what happened yesterday?"))
-    assert a["answer"] == "Nothing shared with you was recorded yesterday."
+    assert a["answer"] == "There’s nothing about that yesterday in what you’re allowed to see."
 
 
 def test_a_stopped_camera_is_offline_not_an_unchanged_room(home):
@@ -193,7 +193,7 @@ def test_a_stopped_camera_is_offline_not_an_unchanged_room(home):
     living = next(x for x in r["rooms"] if x["room"] == "living room")
     assert living["camera_offline"] is True and "people" not in living
     a = asyncio.run(api.ask_home(g, "is anyone home right now?"))
-    assert a["answer"] == "No camera is online right now, so I can't tell."
+    assert a["answer"] == "The cameras in the bedroom, kitchen and living room are off or offline, so there’s no telling."
 
 
 def test_agent_hears_the_same_reply_whether_something_was_held_back_or_never_happened(home, monkeypatch):
@@ -203,7 +203,7 @@ def test_agent_hears_the_same_reply_whether_something_was_held_back_or_never_hap
     g, _ = grant(pol, cameras=["living"], kinds=["presence", "activities"], detail="full")
     a = asyncio.run(api.ask_home(g, "Was there a baby in the living room today?"))
     b = asyncio.run(api.ask_home(g, "Was there a giraffe in the living room today?"))
-    assert a["answer"] == b["answer"] == "I can't see anything about that today in what I'm allowed to see."
+    assert a["answer"] == b["answer"] == "There’s nothing about that today in what you’re allowed to see."
 
 
 async def _reply(text):

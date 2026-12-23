@@ -11,8 +11,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from .ask import ask, gather, home_tz, local_time, local_when, recap
-from .ask import Answer
+from .ask import Answer, ask, closest, exact, gather, home_tz, local_time, local_when, recap
+from .asking import Unshared
 from .llm import LLMConfig
 from .memory import Memory, parse_iso
 from .memory import utc_iso as _iso
@@ -80,6 +80,7 @@ class AgentAPI:
         """Log what the agent is about to be told, word for word, then hand it over."""
         returned = result.pop("_returned", 1)
         jpeg, receipt = result.pop("_jpeg", None), result.pop("_receipt", {})
+        result.pop("_shape", None)                      # how the resident's app draws it: only for "see it as this agent"
         # The agent is never told something was withheld (that would reveal it); the resident sees it here.
         note = f"withheld by house rules: {v.filter.summary()}" if v.filter and v.filter.withheld else ""
         note = "; ".join(x for x in (note, result.pop("_note", "")) if x)
@@ -107,10 +108,19 @@ class AgentAPI:
         except Denied as d:
             return self._refuse(v, tool, args, d, now)
 
+    # One wording for each refusal. A room that's private, not shared or not there gets the very same words.
+
     @staticmethod
-    def _need(grant: Grant, kind: str, what: str) -> None:
+    def _not_shared(kind: str, what: str) -> Denied:
+        return Denied(f"Not shared with you: {what}. You can ask the resident: request_access(kinds=['{kind}'], reason=...).")
+
+    @staticmethod
+    def _no_camera(room: str) -> Denied:
+        return Denied(f"No shared camera covers '{room}'. You can ask the resident: request_access(rooms=['{room}'], reason=...).")
+
+    def _need(self, grant: Grant, kind: str, what: str) -> None:
         if kind not in grant.kinds:
-            raise Denied(f"Not shared with you: {what}. You can ask the resident: request_access(kinds=['{kind}'], reason=...).")
+            raise self._not_shared(kind, what)
 
     @staticmethod
     def _need_detail(grant: Grant, level: str, what: str) -> None:
@@ -128,8 +138,7 @@ class AgentAPI:
         r = ROOM_ALIASES.get(r, r)
         ids = [c.id for c in cams if c.room.lower() == r or c.name.lower() == r or (r and r in c.name.lower())]
         if not ids:
-            # Same answer whether the room has no camera or just isn't shared: no leak.
-            raise Denied(f"No shared camera covers '{r}'. You can ask the resident: request_access(rooms=['{r}'], reason=...).")
+            raise self._no_camera(r)
         return ids
 
     def _as_of(self, ts: Optional[str], grant: Grant, now: datetime) -> Optional[str]:
@@ -429,15 +438,24 @@ class AgentAPI:
         question = str(question)[:500]
 
         async def fn(v: PolicyView, g: Grant, now):
+            from .door import KIND_WORDS
             self._need_detail(g, "summary", "questions about the home")
-            if g.detail == "full":
+            try:
+                a = exact(question, v, now, self.tz)  # type: ignore[arg-type]
+            except Unshared as u:
+                if u.kind == "hidden":
+                    raise Denied("Not shared with you: whether anyone is home (a house rule).")
+                raise self._no_camera(u.room) if u.room else self._not_shared(u.kind, KIND_WORDS[u.kind])
+            if a is None and g.detail == "full":
                 a = await ask(question, v, llm=self.llm, now=now, tz=self.tz)  # type: ignore[arg-type]
-            else:
+            elif a is None:
                 intent, label, facts, det = gather(question, v, now, self.tz)  # type: ignore[arg-type]
-                a = Answer(det, "deterministic", intent, label, facts)
+                head, lines = closest(facts, label, True) if facts and intent not in ("now", "where") else ("", [])
+                a = Answer(det, "record", intent, label, facts, head=head, lines=lines)
             return {"answer": a.text, "phrased_by": a.model or a.source,
                     "sources": [f.text for f in a.facts if not a.citations or f.id in a.citations][:12],
-                    **({"warnings": a.warnings} if a.warnings else {}), "_returned": len(a.facts)}
+                    **({"data": a.stats} if a.stats else {}), **({"warnings": a.warnings} if a.warnings else {}),
+                    "_returned": len(a.facts), "_shape": {"strip": a.strip, "head": a.head, "lines": a.lines}}
         return await self._arun(grant, "ask_home", {"question": question}, fn)
 
     def workout_summary(self, grant: Optional[Grant], date: Optional[str] = None) -> Dict[str, Any]:
@@ -490,7 +508,7 @@ class AgentAPI:
                     raise Denied("date must look like 2026-11-20")
             r = await recap(v, day, llm=self.llm, now=now, tz=self.tz,  # type: ignore[arg-type]
                             phrase=g.detail == "full")
-            return {"recap": r.text, "phrased_by": r.model or ("deterministic" if r.source == "fallback" else r.source),
+            return {"recap": r.text, "phrased_by": r.model or ("record" if r.source == "fallback" else r.source),
                     "totals": r.stats, **({"warnings": r.warnings} if r.warnings else {}),
                     "_returned": len(r.facts)}
         return await self._arun(grant, "daily_recap", {"date": date}, fn)

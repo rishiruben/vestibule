@@ -33,6 +33,11 @@ _KIND_FACT = {"activity_started": "activity", "activity_stopped": "activity", "o
               "arrived": "people", "left": "people", "people_count": "people"}
 
 
+# What ends each kind of thing, and the changes that say it began or went on.
+BEGAN = {"left": ("arrived", "people_count"), "pet_left": ("pet_appeared", "pet_activity"), "activity_stopped": ("activity_started",),
+         "object_gone": ("object_appeared", "object_moved"), "food_gone": ("food_appeared",)}
+
+
 def _key(c: Change) -> tuple:
     """The fact a change is about, as (kind, subject): matches facts(scene)[:2]."""
     kind = _KIND_FACT.get(c.kind, c.kind)
@@ -109,7 +114,7 @@ class Pipeline:
         if tags:
             for f in facts(scene):
                 sticky.setdefault(f[:2], set()).update(tags)
-        change_tags = [sorted(sticky.get(_key(c), set()) | (self._hidden_visit(camera_id) if c.kind == "left" else set())) for c in changes]
+        change_tags = [sorted(self._end_tags(camera_id, c, sticky.get(_key(c), set())) if c.kind in BEGAN else sticky.get(_key(c), set())) for c in changes]
         for c in extra or ():
             kept = self._closeup_change(camera_id, c)
             if kept is not None:
@@ -138,20 +143,23 @@ class Pipeline:
         return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs,
                             scene=scene, frame_saved=saved, alerts=alerts)
 
-    def _hidden_visit(self, camera_id: str) -> set:
-        """The rules that hid the visit now ending. An agent that was never told anyone came isn't told
-        they left either: "everyone left" would give the visit away. If it did hear of the visit, it also
-        hears the end of it."""
+    def _end_tags(self, camera_id: str, c: Change, sticky: set) -> set:
+        """The rules that hide the end of something: the ones that hid its beginning. An agent that was never
+        told anyone came isn't told they left either, because "everyone left" would give the visit away. What
+        it did hear the beginning of, it also hears the end of, or it would believe it's still going on."""
+        rows = self.memory.db.execute(f"SELECT kind, tags FROM events WHERE camera_id=? AND subject=? AND kind IN ({','.join('?' * (len(BEGAN[c.kind]) + 1))}) "
+                                      "ORDER BY id DESC LIMIT 50", (camera_id, c.subject, c.kind, *BEGAN[c.kind])).fetchall()
         tags: set = set()
-        for e in self.memory.db.execute("SELECT kind, tags FROM events WHERE camera_id=? AND kind IN ('arrived','people_count','left') "
-                                        "ORDER BY id DESC LIMIT 50", (camera_id,)):
-            if e["kind"] == "left":
+        for e in rows:
+            if e["kind"] == c.kind:
                 break
-            t = json.loads(e["tags"] or "[]")
+            t = set(json.loads(e["tags"] or "[]"))
             if not t:
                 return set()
-            tags |= set(t)
-        return tags
+            tags |= t
+            if c.kind == "object_gone":       # it says where the thing last was, and that move was hidden
+                break
+        return tags or sticky
 
     # Things the room-wide description names that are part of the room, not items that come and go.
     FURNITURE = {"island", "kitchen island", "counter", "countertop", "table", "coffee table", "dining table", "sofa",
