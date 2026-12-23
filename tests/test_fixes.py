@@ -56,7 +56,7 @@ def test_an_agent_cannot_break_the_activity_log_with_a_long_request(home):
     home.db.execute("UPDATE audit SET args = '{\"item\": \"xxx' WHERE id = 1")
     assert "unreadable" in pol.audit()[-1]["args"]
     c = client(home, b, pol)
-    assert [c.get(p).status_code for p in ("/api/agents", "/api/audit", "/api/overview")] == [200, 200, 200]
+    assert [c.get(p).status_code for p in ("/api/agents", "/api/receipts", "/api/home")] == [200, 200, 200]
 
 
 def test_other_websites_cannot_change_anything(home):
@@ -162,8 +162,7 @@ def test_request_counts_are_not_capped(home):
     c = client(home, b, pol)
     a = c.get("/api/agents").json()["agents"][0]
     assert a["calls"] == 1100 and a["denied"] == 110
-    o = c.get("/api/overview").json()
-    assert o["agent_calls_today"] == 1100 and o["withheld_today"] == 220
+    assert c.get("/api/home").json()["agents"][0]["today"] == {"asked": 1100, "refused": 110, "held": 110}
 
 
 def test_changing_a_rule_keeps_its_place_in_the_list(home):

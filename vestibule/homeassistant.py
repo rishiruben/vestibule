@@ -11,7 +11,8 @@ Out: Home Assistant is treated as one more agent. You give it a grant like any o
      Every publish that changes something is written to the activity log under that grant.
 
 The HA address must be on this computer or your home network (a Nabu Casa or other public URL is
-refused), and the long-lived access token comes from VESTIBULE_HA_TOKEN, never the database.
+refused). The long-lived access token comes from VESTIBULE_HA_TOKEN or the private secrets file the
+app writes, never the database.
 """
 from __future__ import annotations
 
@@ -26,8 +27,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import httpx
 
 from .changes import Change
+from . import secrets as secrets_store
 from .memory import Memory, utc_iso
 from .privacy import PrivacyError, is_local_url
+
+SECRET = "VESTIBULE_HA"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ha_link (
@@ -86,11 +90,44 @@ class HomeAssistantLink:
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.memory, self.db, self.policy, self.api = memory, memory.db, policy, api
         self.boundaries, self.watchers, self.clock = boundaries, watchers, clock
-        self.token = token if token is not None else os.environ.get("VESTIBULE_HA_TOKEN", "")
+        self._token = token
         self.http = client or httpx.Client(timeout=15, follow_redirects=False)
         self.db.executescript(SCHEMA)
         self.db.execute("INSERT OR IGNORE INTO ha_link(id) VALUES (1)")
         self.db.commit()
+
+    # --- the access token -----------------------------------------------------------------------
+    @property
+    def token(self) -> str:
+        """VESTIBULE_HA_TOKEN, or the one saved from the app in the private secrets file."""
+        if self._token is not None:
+            return self._token
+        return os.environ.get("VESTIBULE_HA_TOKEN", "") or secrets_store.get(SECRET)[1]
+
+    @token.setter
+    def token(self, value: Optional[str]) -> None:
+        self._token = value
+
+    def save_token(self, token: str) -> None:
+        if len(token) < 20 or re.search(r"\s", token):
+            raise ValueError("that doesn't look like a long-lived access token")
+        secrets_store.put(SECRET, "token", token)
+
+    def available(self) -> List[Dict[str, str]]:
+        """What Home Assistant has that can become an event: doors, locks, motion, temperature..."""
+        url, h = self._ready()
+        r = self.http.get(f"{url}/api/states", headers=h)
+        if r.status_code == 401:
+            raise ValueError("Home Assistant refused the access token")
+        r.raise_for_status()
+        out = []
+        for s in r.json():
+            eid = str(s.get("entity_id", ""))
+            attrs = s.get("attributes") or {}
+            if eid.split(".")[0] in ("binary_sensor", "lock", "cover", "sensor", "switch", "light", "climate") and "vestibule" not in eid:
+                out.append({"entity_id": eid, "name": str(attrs.get("friendly_name") or eid), "state": str(s.get("state", ""))[:40],
+                            "kind": str(attrs.get("device_class") or eid.split(".")[0])})
+        return sorted(out, key=lambda e: e["name"].lower())
 
     # --- settings -------------------------------------------------------------------------------
     def settings(self) -> Dict[str, Any]:
@@ -138,7 +175,7 @@ class HomeAssistantLink:
         if not is_local_url(st["url"]):
             raise PrivacyError("Home Assistant must be on this computer or your home network.")
         if not self.token:
-            raise ValueError("set VESTIBULE_HA_TOKEN to a long-lived access token")
+            raise ValueError("Home Assistant needs a long-lived access token (in the app, or VESTIBULE_HA_TOKEN)")
         return st["url"], {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
 
     # --- in: HA entities -> events --------------------------------------------------------------
@@ -246,7 +283,8 @@ class HomeAssistantLink:
         if changed or new_alerts:
             what = [f"{k}={v['state']}" for k, v in changed.items()] + [f"alert: {a['what']}" for a in new_alerts]
             note = "; ".join(x for x in ["sent " + ", ".join(what)] + sorted(set(n for n in notes if n)) if x)
-            self.policy.log(st["grant_id"], "home_assistant", {}, "allowed", note, len(changed) + len(new_alerts), now=self.clock())
+            self.policy.log(st["grant_id"], "home_assistant", {}, "allowed", note, len(changed) + len(new_alerts), now=self.clock(),
+                            reply={"sent": what})
         self.db.commit()
         return {"states": len(changed), "alerts": len(new_alerts)}
 

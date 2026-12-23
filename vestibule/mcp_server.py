@@ -75,7 +75,7 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         kwargs = {"token_verifier": GrantTokenVerifier(policy),
                   "auth": AuthSettings(issuer_url=url, resource_server_url=f"{url}/mcp",
                                        validate_token_resource=False, required_scopes=["vestibule"])}
-    mcp = FastMCP("vestibule", instructions=INSTRUCTIONS, host=host, port=port, **kwargs)
+    mcp = FastMCP("vestibule", instructions=INSTRUCTIONS, host=host, port=port, log_level="WARNING", **kwargs)
 
     def current() -> Optional[Grant]:
         if stdio_token is not None:
@@ -85,10 +85,14 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
 
     # One-command connection (see connect.py): a single-use, 10-minute code returns an installer script.
     from starlette.requests import Request
-    from starlette.responses import PlainTextResponse
+    from starlette.responses import JSONResponse, PlainTextResponse
     from .connect import ConnectCodes, hermes_script
     codes = ConnectCodes(memory)
     misses: list = []
+
+    @mcp.custom_route("/health", methods=["GET"])
+    async def health(request: Request):
+        return JSONResponse({"app": "vestibule"})       # so the app can tell this server from another program on the port
 
     @mcp.custom_route("/connect/{code}", methods=["GET"])
     async def connect(request: Request):

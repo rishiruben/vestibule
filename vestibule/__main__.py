@@ -85,20 +85,26 @@ def _start(a) -> int:
     mem = _db()
     from .sources import Sources
     Policy(mem), Boundaries(mem), Household(mem), FrameStore(mem), ConnectCodes(mem), Sources(mem)
-    mem.db.close()
     agent_host = "0.0.0.0" if a.lan else "127.0.0.1"
+    from . import ports
+    a.port = ports.pick(mem, "app", 8080, a.port, "127.0.0.1")
+    a.agent_port = ports.pick(mem, "agents", 8765, a.agent_port, agent_host, avoid=(a.port,))
+    if a.phone:
+        a.phone_port = ports.pick(mem, "phones", 8443, a.phone_port, avoid=(a.port, a.agent_port))
+    mem.db.close()
     public = f"http://{_lan_ip() if a.lan else '127.0.0.1'}:{a.agent_port}"
     py = [sys.executable, "-m", "vestibule"]
     # Both processes use the same local model: the app for scenes and answers, the agent server
     # for answers to ask_home and daily_recap (without it they fall back to listing facts).
     child_env = {**os.environ, "VLM_MODEL": os.environ.get("VLM_MODEL") or a.model}
+    child_env.setdefault("VESTIBULE_MCP_URL", f"{public}/mcp")      # what the app tells you to paste into an agent
     phone = ["--phone-port", str(a.phone_port)] if a.phone else []
     procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model] + phone, env=child_env),
              subprocess.Popen(py + ["serve", "--http", "--host", agent_host, "--port", str(a.agent_port),
                                     "--public-url", public], env=child_env)]
     print(f"\nVestibule is running.\n  Your app:      http://localhost:{a.port}   (only on this computer)\n"
           f"  Agent server:  {public}/mcp   ({'other machines on your network' if a.lan else 'this computer only; add --lan for agents elsewhere'})\n"
-          + (f"  Phones:        https://{_lan_ip()}:{a.phone_port}/workout   (pair a phone from the app's Cameras page first)\n" if a.phone else "")
+          + (f"  Your phone:    https://{_lan_ip()}:{a.phone_port}   (let it in under Settings, Phones and laptops)\n" if a.phone else "")
           + f"  Model:         {a.model} via Lemonade\nPress Ctrl+C to stop.\n")
     stop = False
 
@@ -233,11 +239,11 @@ def main(argv=None) -> int:
 
     st = sub.add_parser("start", help="run the app and the agent server together")
     st.add_argument("--model", default=env("VLM_MODEL") or os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
-    st.add_argument("--port", type=int, default=8080)
-    st.add_argument("--agent-port", type=int, default=8765)
+    st.add_argument("--port", type=int, help="for the app (default: 8080, or the next free one)")
+    st.add_argument("--agent-port", type=int, help="for agents (default: 8765, or the next free one)")
     st.add_argument("--lan", action="store_true", help="let agents on other machines on your network connect")
-    st.add_argument("--phone", action="store_true", help="serve phones on your network over HTTPS, for the phone camera and workouts")
-    st.add_argument("--phone-port", type=int, default=8443)
+    st.add_argument("--phone", action="store_true", help="also answer on your home network over HTTPS: the app on your phone, phone cameras, workouts")
+    st.add_argument("--phone-port", type=int, help="for phones (default: 8443, or the next free one)")
     sub.add_parser("sample", help="a sample home with no cameras (extra options go to scripts/sample_home.py)")
     so = sub.add_parser("sources", help="email, Google Drive and local folders for agents (all blocked until you pick a rule)").add_subparsers(dest="action", required=True)
     so.add_parser("list")
@@ -562,7 +568,8 @@ def main(argv=None) -> int:
             print(f"Phones on your network: https://{phone_ip}:{a.phone_port} (the certificate warning is expected once)", file=sys.stderr)
             phone.serve(app, host=a.host, port=a.port, phone_port=a.phone_port, cert=cert, key=key)
         else:
-            uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning")
+            from .phone import GRACE
+            uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning", timeout_graceful_shutdown=GRACE)
     elif a.cmd == "ask":
         ans = asyncio.run(ask(a.question, mem, llm=LLMConfig.from_env()))
         print(ans.text)

@@ -1,0 +1,483 @@
+"""Everything the app's pages and background jobs share, built once per running app.
+
+`House` holds the stores (memory, access, house rules, pictures, documents, plants...), decides who
+counts as the resident, puts the current state into the shape the app shows, and does the small
+regular jobs: telling the resident about requests, watering reminders, Home Assistant, and forgetting
+what's past its keep-by date.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime, time as dtime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+import httpx
+
+from . import plan as floor
+from .agent_api import AgentAPI
+from .ask import local_time, local_when
+from .boundaries import Boundaries
+from .bridge import Bridge
+from .devices import COOKIE, Devices
+from .downloads import Downloads
+from .door import Door, Request as AccessRequest, join_words, KIND_WORDS
+from .household import Household
+from .llm import LLMConfig
+from .memory import parse_iso, utc_iso
+from .names import env
+from .probe import ProbeAPI
+from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView
+from .receipts import Receipts
+from .story import lanes, moments, now_words, people_words, say
+
+LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
+RECEIPT_DAYS = 30
+
+
+def local_host(request) -> bool:
+    """The page must have been opened as localhost. A web page that points some other name at
+    127.0.0.1 (DNS rebinding) arrives with that other name and is refused."""
+    host = request.headers.get("host", "")
+    name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    return name.lower() in LOCAL_HOSTS
+
+
+def is_https(request) -> bool:
+    """HTTPS all the way to this computer: directly, or through a proxy running on it."""
+    if request.url.scheme == "https":
+        return True
+    return (request.client.host if request.client else "") in LOCAL_CLIENTS and request.headers.get("x-forwarded-proto", "") == "https"
+
+
+def _run_on(texts: List[str], most: int = 3) -> str:
+    """"2 people cooking, dog sitting, pasta appeared and 2 more"."""
+    texts = list(dict.fromkeys(texts))
+    out = ", ".join([texts[0]] + [t[:1].lower() + t[1:] for t in texts[1:most]]) if texts else ""
+    return out + (f" and {len(texts) - most} more" if len(texts) > most else "")
+
+
+class House:
+    def __init__(self, bridge: Bridge, *, policy: Policy, boundaries: Boundaries, llm: Optional[LLMConfig] = None,
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        from .homeassistant import HomeAssistantLink
+        from .plants import PlantWatcher
+        from .questions import QuestionStore
+        from .redact_image import ImageSharing
+        from .sources import Sources
+        from .text_redact import local_asker
+        from .watchers import Watchers
+        self.bridge, self.memory, self.pipe = bridge, bridge.memory, bridge.pipeline
+        self.policy, self.boundaries, self.llm, self.clock, self.tz = policy, boundaries, llm, clock, boundaries.tz
+        mem, pipe = self.memory, self.pipe
+        if getattr(pipe, "household", None) is None:
+            pipe.household = Household(mem)
+        self.household = pipe.household
+        self.frames = getattr(pipe, "frames", None)
+        self.pictures = ImageSharing(mem)
+        try:
+            self.text_asker = local_asker(llm)
+        except Exception:  # noqa: BLE001 - not a local model: 'redact' documents stay held back
+            self.text_asker = None
+        self.sources = Sources(mem, boundaries, ask=self.text_asker, clock=clock)
+        self.watchers = getattr(pipe, "watchers", None) or Watchers(mem, boundaries=boundaries)
+        if getattr(pipe, "watchers", None) is None:
+            pipe.watchers = self.watchers        # alerts made in the app work whichever way it was started
+        self.plants = getattr(pipe, "plants", None) or PlantWatcher(mem, boundaries=boundaries, clock=clock)
+        if self.plants.watchers is None:
+            self.plants.watchers = self.watchers
+        if getattr(pipe, "questions", None) is None:
+            pipe.questions = QuestionStore(mem, self.frames)
+        self.questions = pipe.questions
+        self.door = Door(mem, policy, self.pictures, clock)
+        self.api = AgentAPI(mem, policy, llm=llm, clock=clock, tz=self.tz, boundaries=boundaries, frames=self.frames,
+                            pictures=self.pictures, sources=self.sources, plants=self.plants, door=self.door)
+        self.receipts = Receipts(mem, policy, boundaries, self.tz)
+        # The same answers, for the resident to try out: nothing is logged as if the agent had asked.
+        self.tryout = ProbeAPI(mem, policy, llm=llm, clock=clock, tz=self.tz, boundaries=boundaries, frames=self.frames,
+                               pictures=self.pictures, sources=self.sources, plants=self.plants, door=self.door)
+        self.devices = Devices(mem)
+        self.downloads = Downloads()
+        self.ha = HomeAssistantLink(mem, policy, self.api, boundaries=boundaries, watchers=self.watchers, clock=clock)
+        self.model: Dict[str, Any] = {"checked": None, "up": None, "has_model": None, "name": self.model_name()}
+
+    # ---------------------------------------------------------------- who is asking
+
+    def is_local(self, request) -> bool:
+        return (request.client.host if request.client else "") in LOCAL_CLIENTS and local_host(request)
+
+    def is_resident(self, request) -> bool:
+        """This computer, or a device the resident signed in."""
+        return self.is_local(request) or self.device(request) is not None
+
+    def device(self, request) -> Optional[int]:
+        token = request.cookies.get(COOKIE, "")
+        return self.devices.check(token, self.clock()) if token else None
+
+    # ---------------------------------------------------------------- small helpers
+
+    def day0(self, now: Optional[datetime] = None) -> datetime:
+        """Midnight at home."""
+        return datetime.combine((now or self.clock()).astimezone(self.tz).date(), dtime(0), self.tz)
+
+    def when(self, ts: Optional[str], now: datetime) -> Optional[str]:
+        return local_when(ts, self.tz, now) if ts else None
+
+    def clock_time(self, ts: Optional[str]) -> Optional[str]:
+        return local_time(ts, self.tz) if ts else None
+
+    def day_name(self, ts: str, now: datetime) -> str:
+        """"Today", "Yesterday" or "Sunday, December 20"."""
+        d, today = parse_iso(ts).astimezone(self.tz).date(), now.astimezone(self.tz).date()
+        return "Today" if d == today else "Yesterday" if d == today - timedelta(days=1) else \
+            d.strftime("%A, %B %-d") + ("" if d.year == today.year else f", {d.year}")
+
+    def until(self, spec: Any, now: datetime) -> Optional[datetime]:
+        """"today" is midnight, a number is that many hours, and "always" is for good (None)."""
+        if spec in (None, "", "always", "forever"):
+            return None
+        if spec in ("today", "tonight"):
+            return datetime.combine((now.astimezone(self.tz) + timedelta(days=1)).date(), dtime(0), self.tz)
+        try:
+            hours = {"hour": 1.0, "day": 24.0, "week": 168.0}.get(str(spec)) or float(spec)
+        except ValueError:
+            raise ValueError("say for how long: a number of hours, \"today\" or \"always\"")
+        if not 0 < hours <= 24 * 366:
+            raise ValueError("between a few minutes and a year")
+        return now + timedelta(hours=hours)
+
+    def model_name(self) -> str:
+        cfg = getattr(self.pipe, "vlm", None)
+        return (cfg.model if cfg else "") or ""
+
+    def why_words(self, code: str) -> str:
+        """Why an agent doesn't get something, in words for the resident."""
+        if code in ("", NOT_SHARED):
+            return "Not shared" if code else ""
+        if code == TOO_OLD:
+            return "Too long ago"
+        rid = code[5:]
+        rule = next((r for r in self.boundaries.rules() if r.id == rid), None)
+        return f"House rule: {rule.short()}" if rule else "A house rule"
+
+    # ---------------------------------------------------------------- now, room by room
+
+    def rooms(self, now: datetime, view: Optional[PolicyView] = None) -> List[Dict[str, Any]]:
+        """Each room with what's in it now. With an agent's view, every fact also says whether that agent
+        gets it, and if not, why."""
+        status = {c["camera"]: c for c in self.bridge.status()["cameras"]}
+        grants = [g.at(now) for g in self.policy.grants() if g.active(now)]
+        labels = {r.id: r.label() for r in self.boundaries.rules()}
+        shorts = {r.id: r.short() for r in self.boundaries.rules()}
+        left = {r["camera_id"]: r["ts"] for r in self.memory.db.execute(
+            "SELECT camera_id, MAX(ts) AS ts FROM events WHERE kind IN ('left', 'pet_left') GROUP BY camera_id")}
+        out: Dict[str, Dict[str, Any]] = {}
+        for s in self.memory.now(None, now):
+            cid, st = s["camera_id"], status.get(s["camera_id"], {})
+            rid = self.boundaries._camera_blocked(cid, "share", None)
+            never = self.boundaries._camera_blocked(cid, "record", None)
+            r = out.setdefault(s["room"], {"room": s["room"], "cameras": [], "people": 0, "doing": [], "pets": [], "items": [],
+                                           "private": "", "private_short": "", "not_recorded": False, "online": False, "updated": None, "seen_by": [], "facts": [],
+                                           "quiet": None})
+            r["cameras"].append({"id": cid, "name": s["camera"], "online": s["online"], "enabled": st.get("enabled", True),
+                                 "source": st.get("source", "browser"), "updated": s["updated"], "last_seen": self.when(s["updated"], now),
+                                 "error": st.get("last_error", "")})
+            r["private"] = r["private"] or (labels.get(rid, "") if rid else "")
+            r["private_short"] = r["private_short"] or (shorts.get(rid, "") if rid else "")
+            r["not_recorded"] = r["not_recorded"] or bool(never)
+            r["online"] = r["online"] or (s["online"] and st.get("enabled", True))
+            r["updated"] = max(filter(None, (r["updated"], s["updated"])), default=None)
+            r["quiet"] = max(filter(None, (r["quiet"], left.get(cid))), default=None)
+            for g in grants:
+                if not rid and g.allows_camera(cid) and g.id not in [x["id"] for x in r["seen_by"]]:
+                    r["seen_by"].append({"id": g.id, "name": g.name, "paused": bool(g.paused_at)})
+            if not s["online"]:
+                continue                       # what a stopped camera last saw isn't what's there now
+            r["people"] = max(r["people"], s["people"])
+            r["doing"] += [a for a in s["activities"] if a not in r["doing"]]
+            r["pets"] += [{"pet": k, "doing": a} for k, a in s["pets"] if k not in [p["pet"] for p in r["pets"]]]
+            r["items"] += [{"item": o, "where": l} for o, l in s["objects"] if {"item": o, "where": l} not in r["items"]]
+            if view is not None:
+                for part, subject, place, text in (
+                        [("people", "", "", people_words(s["people"]))] + [("activity", a, "", a) for a in s["activities"]]
+                        + [("pet", k, "", f"{k}, {a}" if a else k) for k, a in s["pets"]]
+                        + [("object", o, l, f"{o}, {l}" if l else o) for o, l in s["objects"]]):
+                    why = view.why_not_now(s, part, subject, place)
+                    fact = next((f for f in r["facts"] if (f["part"], f["text"]) == (part, text)), None)
+                    if fact is None:
+                        r["facts"].append({"part": part, "text": text, "sees": not why, "why": self.why_words(why)})
+                    elif not why:
+                        fact.update(sees=True, why="")
+        for r in out.values():
+            r["quiet"] = self.when(r["quiet"], now) if r["online"] and not r["people"] and not r["pets"] else None
+        if view is not None:
+            for r in out.values():
+                ids = [c["id"] for c in r["cameras"]]
+                shared = [c for c in ids if view.grant.allows_camera(c)]
+                visible = [c for c in ids if view.camera(c) is not None]
+                now_rule = next((x for x in (view.filter.camera_rule(c, now) for c in visible) if x), "") if view.filter else ""
+                r["sees"] = bool(visible) and not now_rule
+                r["why"] = "" if r["sees"] else (self.why_words(f"rule:{now_rule}") if now_rule else
+                                                 (f"House rule: {r['private_short']}" if shared and r["private"] else "Not shared"))
+                r["kinds"] = sorted(set().union(*(view.grant.kinds_for(c) for c in visible))) if visible else []
+        return list(out.values())
+
+    def pet_names(self) -> Dict[str, str]:
+        """The household's names for its pets, where there's one of a kind. Never sent to agents."""
+        pets = self.household.profile()["pets"]
+        return {p["kind"]: p["name"] for p in pets if p["name"] and p["count"] == 1 and sum(q["kind"] == p["kind"] for q in pets) == 1}
+
+    def headline(self, rooms: List[Dict[str, Any]], view: Optional[PolicyView] = None, now: Optional[datetime] = None) -> Dict[str, str]:
+        """Right now in a sentence. With an agent's view: what that agent could say, and nothing more."""
+        if view is None:
+            return now_words(rooms, self.pet_names())
+        states = [] if self.policy.door(now or self.clock())["closed"] or view.grant.paused_at else view.now()
+        if view.grant.detail == "aggregate":
+            r = None if view.presence_hidden else self.api.anyone_home(states)
+            return {"head": {True: "Someone is home.", False: "Nobody’s in view."}.get(r, "It can’t tell whether anyone is home."), "rest": ""}
+        seen = [{"room": s["room"], "online": s["online"], "people": s["people"] if s["presence_shared"] else None, "doing": s["activities"],
+                 "pets": [{"pet": k, "doing": a} for k, a in s["pets"]]} for s in states]
+        merged: Dict[str, Dict[str, Any]] = {}
+        for s in seen:
+            m = merged.setdefault(s["room"], s)
+            if m is not s:
+                m.update(online=m["online"] or s["online"], people=max((n for n in (m["people"], s["people"]) if n is not None), default=None),
+                         doing=m["doing"] + [d for d in s["doing"] if d not in m["doing"]],
+                         pets=m["pets"] + [p for p in s["pets"] if p["pet"] not in [q["pet"] for q in m["pets"]]])
+        if not merged:
+            return {"head": "It can’t tell anything right now.", "rest": ""}
+        return now_words(list(merged.values()))
+
+    def changes(self, ids: List[int], now: datetime, view: Optional[PolicyView] = None) -> List[Dict[str, Any]]:
+        """The single changes behind a moment, in order, with their pictures."""
+        from .household import CATEGORIES
+        fixable = {k for kinds in CATEGORIES.values() for k in kinds}
+        rows = self.memory.db.execute(
+            "SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id=e.camera_id "
+            f"WHERE e.id IN ({','.join('?' * len(ids))}) ORDER BY e.ts, e.id", ids).fetchall() if ids else []
+        out = []
+        for e in rows:
+            why = (view.why_not(dict(e)) if view is not None else "") or ""
+            pic = self.frames is not None and self.frames.has(e["observation_id"])
+            out.append({"id": e["id"], "ts": e["ts"], "time": self.clock_time(e["ts"]), "room": e["room"], "camera": e["camera"], "kind": e["kind"],
+                        "subject": e["subject"], "text": say(e["text"][:1].upper() + e["text"][1:]), "picture": e["observation_id"] if pic else None,
+                        "fixable": e["kind"] in fixable, "checkable": pic and e["kind"] in fixable - {"pet_left", "object_gone"},
+                        "sees": not why, "why": self.why_words(why) if why else ""})
+        return out
+
+    # ---------------------------------------------------------------- the day
+
+    def moments(self, start: datetime, end: datetime, now: datetime, view: Optional[PolicyView] = None,
+                limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        out = moments(self.memory, start, end, now=now)[:limit]
+        rows = {e["id"]: e for e in self.memory.db.execute(
+            "SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id=e.camera_id "
+            f"WHERE e.id IN ({','.join('?' * len(set(i for m in out for i in m['events'])))})",
+            list({i for m in out for i in m["events"]}))} if out else {}
+        seen: Dict[int, Dict[str, Any]] = {}
+        if view is not None:
+            for m in moments(view, start, end, now=now):
+                for i in m["events"]:
+                    seen[i] = m
+        for m in out:
+            m["time"], m["until"] = self.clock_time(m["start"]), self.clock_time(m["end"])
+            m["pictures"] = [] if self.frames is None else [
+                rows[i]["observation_id"] for i in m["events"] if i in rows and self.frames.has(rows[i]["observation_id"])]
+            m["pictures"] = list(dict.fromkeys(m["pictures"]))
+            if view is not None:
+                hidden = [i for i in m["events"] if i not in seen]
+                told = list(dict.fromkeys(seen[i]["text"] for i in m["events"] if i in seen))
+                # A visit that began before the window has no change in it to go by: only what's known now says anything.
+                m["sees"] = "none" if not told else "some" if hidden else "all"
+                m["as_text"] = _run_on(told)
+                m["hidden_text"] = m["text"] if m["sees"] == "none" else _run_on([say(rows[i]["text"][:1].upper() + rows[i]["text"][1:]) for i in hidden if i in rows])
+                m["why"] = list(dict.fromkeys(self.why_words(view.why_not(dict(rows[i])) or NOT_SHARED) for i in hidden if i in rows)) \
+                    if m["sees"] != "all" else []
+        return out
+
+    def day(self, date: Optional[str], now: datetime, view: Optional[PolicyView] = None) -> Dict[str, Any]:
+        """One day at home, midnight to midnight: a lane per room, and the moments as a list."""
+        today = now.astimezone(self.tz).date()
+        try:
+            d = datetime.strptime(date, "%Y-%m-%d").date() if date else today
+        except ValueError:
+            raise ValueError("the date must look like 2026-12-20")
+        start, end = datetime.combine(d, dtime(0), self.tz), datetime.combine(d + timedelta(days=1), dtime(0), self.tz)
+        length = (end - start).total_seconds() / 60
+        minute = lambda ts: round(max(0.0, min(length, (parse_iso(ts) - start).total_seconds() / 60)), 1)  # noqa: E731
+        upto = minute(utc_iso(now)) if d == today else (0 if d > today else length)
+
+        def shape(ls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            for lane in ls:
+                for key in ("people", "activities", "pets"):
+                    for s in lane[key]:
+                        s["a"], s["b"], s["live"] = minute(s["start"]), minute(s["end"]) if s["end"] else upto, s["end"] is None
+                        s["from"], s["to"] = self.clock_time(s["start"]), self.clock_time(s["end"])
+                for p in lane["points"]:
+                    p["a"], p["time"] = minute(p["ts"]), self.clock_time(p["ts"])
+            return ls
+
+        hours = [{"a": h * 60, "label": (start + timedelta(hours=h)).astimezone(self.tz).strftime("%-I %p").lower()}
+                 for h in range(0, round(length / 60) + 1, 3)]
+        first = self.memory.db.execute("SELECT MIN(ts) AS t FROM events").fetchone()["t"]
+        first_day = parse_iso(first).astimezone(self.tz).date() if first else today
+        return {"date": d.isoformat(), "label": self.day_name(utc_iso(start), now),
+                "weekday": d.strftime("%A, %B %-d"), "today": d == today, "length": length, "upto": upto, "hours": hours,
+                "prev": (d - timedelta(days=1)).isoformat() if d > first_day else None,
+                "next": (d + timedelta(days=1)).isoformat() if d < today else None, "first": first_day.isoformat(),
+                "lanes": shape(lanes(self.memory, start, end, now=now)),
+                "agent_lanes": shape(lanes(view, start, end, now=now)) if view is not None else None,
+                "moments": self.moments(start, end, now, view)}
+
+    # ---------------------------------------------------------------- agents and the door
+
+    def cams_words(self, cams: List[str]) -> str:
+        rooms = sorted({c.room for c in self.memory.cameras() if c.id in cams})
+        return "every room" if "*" in cams else join_words(rooms) or "no room"
+
+    def agent(self, g: Grant, now: datetime, counts: Dict[str, Any], today: Dict[str, Any]) -> Dict[str, Any]:
+        n, t = counts.get(g.id, {}), today.get(g.id, {})
+        at = g.at(now)
+        rooms = sorted({c.room for c in self.api.view(g, now).cameras()})
+        return {"id": g.id, "name": g.name, "active": g.active(now), "revoked": bool(g.revoked_at), "paused": bool(g.paused_at),
+                "expires": g.expires_at, "expires_label": self.when(g.expires_at, now), "created": g.created_at,
+                "rooms": rooms, "kinds": sorted(g.kinds), "detail": g.detail, "history_hours": g.history_hours, "cameras": g.cameras,
+                "access": {c: sorted(k) for c, k in (g.access or {}).items()},
+                "picture_cameras": self.pictures.cameras_for(g.id), "sources": self.sources.rules_for(g.id),
+                "extras": [{"id": x.id, "what": join_words([KIND_WORDS[k] for k in KINDS if k in set().union(*x.access.values())]
+                                                           + ([KIND_WORDS["pictures"]] if x.pictures else [])) or "more detail",
+                            "where": self.cams_words(list(x.access) or x.pictures), "until": x.until, "until_label": self.when(x.until, now)}
+                           for x in at.extras],
+                "calls": n.get("calls", 0), "denied": n.get("denied", 0), "withheld": n.get("withheld", 0),
+                "last": n.get("last"), "last_call": self.when(n.get("last"), now),
+                "today": {"asked": t.get("calls", 0), "refused": t.get("denied", 0), "held": t.get("withheld", 0)}}
+
+    def agents(self, now: datetime) -> List[Dict[str, Any]]:
+        counts, today = self.policy.counts(), self.policy.counts(self.day0(now))
+        return [self.agent(g, now, counts, today) for g in self.policy.grants()]
+
+    def request(self, q: AccessRequest, now: datetime) -> Dict[str, Any]:
+        g = self.policy.grant(q.grant_id)
+        ids = self.door.cameras_for(q)
+        cams = [c for c in self.memory.cameras() if c.id in ids or "*" in ids]
+        labels = {r.id: r.label() for r in self.boundaries.rules()}
+        blocked = {}
+        for c in cams:
+            rid = self.boundaries._camera_blocked(c.id, "share", None)
+            if rid:
+                blocked[c.room] = labels.get(rid, "a house rule")
+        return {"id": q.id, "agent": q.grant_id, "name": g.name if g else q.grant_id, "ts": q.ts, "when": self.when(q.ts, now),
+                "kinds": q.kinds, "rooms": q.rooms, "hours": q.hours, "detail": q.detail, "history_hours": q.history_hours,
+                "words": q.words(), "reason": q.reason, "status": q.status, "until": self.when(q.until, now),
+                "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in cams],
+                "raises_detail": bool(g and g.detail == "aggregate" and (q.rooms or q.detail in ("summary", "full"))) or "pictures" in q.kinds,
+                "no_camera": bool(q.rooms) and not cams, "hidden_by_rule": [{"room": r, "rule": lab} for r, lab in blocked.items()]}
+
+    # ---------------------------------------------------------------- what needs the resident
+
+    def attention(self, now: datetime, rooms: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Things that stop Vestibule from doing its job, most serious first."""
+        out: List[Dict[str, Any]] = []
+        if self.bridge.stopped_by_error:
+            out.append({"id": "privacy", "text": f"Watching stopped: {self.bridge.stopped_by_error}", "go": "settings/model"})
+        elif not self.bridge.paused and self.model["up"] is False and rooms:
+            out.append({"id": "model", "text": "Your home’s model isn’t answering, so new pictures aren’t being described.", "go": "settings/model"})
+        elif not self.bridge.paused and self.model["up"] and self.model["has_model"] is False and rooms:
+            out.append({"id": "model", "text": f"The model {self.model['name']} isn’t downloaded yet.", "go": "settings/model"})
+        if not self.bridge.paused:
+            for r in rooms:
+                for c in r["cameras"]:
+                    if c["enabled"] and not c["online"] and not r["not_recorded"]:
+                        out.append({"id": f"camera-{c['id']}", "go": "settings/cameras", "text":
+                                    f"{c['name']} hasn’t sent a picture " + (f"since {c['last_seen'].replace('today at ', '')}." if c["last_seen"] else "yet.")})
+        st = self.ha.settings()
+        if self.memory.get_meta("ha_on") and str(st["last_result"]).startswith("failed"):
+            out.append({"id": "ha", "text": "Home Assistant isn’t answering.", "go": "settings/homeassistant"})
+        for p in self.plants.status(now):
+            if p["enabled"] and p["needs_water"]:
+                out.append({"id": f"plant-{p['id']}", "text": f"{p['name']} needs water.", "go": "plants"})
+        return out
+
+    async def check_model(self, client: Optional[httpx.AsyncClient] = None) -> Dict[str, Any]:
+        """Whether the local model server answers and has the model. Never sends anything about the home."""
+        from .privacy import is_local_url
+        cfg = getattr(self.pipe, "vlm", None)
+        base = (cfg.base_url if cfg else "").rstrip("/")
+        got: Dict[str, Any] = {"checked": utc_iso(self.clock()), "up": None, "has_model": None, "name": self.model_name(), "url": base}
+        if base and is_local_url(base):
+            http = client or httpx.AsyncClient(timeout=4.0, follow_redirects=False)
+            try:
+                r = await http.get(f"{base}/models")
+                got["up"] = r.status_code == 200
+                ids = [m.get("id") for m in (r.json().get("data") or [])] if got["up"] else []
+                got["has_model"] = (got["name"] in ids) if ids and got["name"] else None
+            except Exception:  # noqa: BLE001
+                got["up"] = False
+            finally:
+                if client is None:
+                    await http.aclose()
+        self.model = got
+        return got
+
+    # ---------------------------------------------------------------- regular jobs
+
+    def keep(self) -> Dict[str, Any]:
+        return {"history_days": self.memory.get_meta("history_days"), "receipt_days": self.memory.get_meta("receipt_days", RECEIPT_DAYS)}
+
+    def forget_old(self, now: datetime) -> Dict[str, int]:
+        k = self.keep()
+        out = {"receipts": self.policy.forget_replies(now - timedelta(days=float(k["receipt_days"])))}
+        if k["history_days"]:
+            cut = now - timedelta(days=float(k["history_days"]))
+            out["history"] = self.memory.forget(before=cut)
+            self.memory.db.execute("DELETE FROM alerts WHERE ts < ?", (utc_iso(cut),))
+            self.memory.db.commit()
+        if self.frames is not None:
+            self.frames.purge(now)
+        return out
+
+    async def jobs(self) -> None:
+        """Runs for as long as the app does. One failing job never stops the others."""
+        due: Dict[str, float] = {}
+
+        async def every(name: str, seconds: float, job: Callable[[], Any]) -> None:
+            if time.monotonic() < due.get(name, 0.0):
+                return
+            due[name] = time.monotonic() + seconds
+            try:
+                r = job()
+                if asyncio.iscoroutine(r):
+                    await r
+            except Exception:  # noqa: BLE001
+                pass
+        while True:
+            await every("door", 2, lambda: self.door.deliver(app_url=env("PHONE_URL") or ""))
+            await every("model", 60, self.check_model)
+            await every("water", 60, lambda: self.plants.remind(self.clock()))   # also when the camera is off
+            await every("forget", 1800, lambda: self.forget_old(self.clock()))
+            if any(s["enabled"] for s in self.sources.settings().values()):
+                await every("documents", 900, lambda: asyncio.to_thread(self.sources.sync))
+            if self.memory.get_meta("ha_on"):
+                await every("ha", 20, lambda: asyncio.to_thread(self.ha.run_once))
+            await asyncio.sleep(1)
+
+    # ---------------------------------------------------------------- live updates
+
+    def version(self) -> Dict[str, Any]:
+        """A small fingerprint per area. When one changes, the app reloads what shows it."""
+        db = self.memory.db
+        one = lambda q: tuple(db.execute(q).fetchone())  # noqa: E731
+        return {"events": one("SELECT COALESCE(MAX(id), 0), COUNT(*) FROM events"),
+                "now": hash(tuple((r["camera_id"], r["facts"]) for r in db.execute("SELECT camera_id, facts FROM state ORDER BY camera_id"))),
+                "agents": hash(tuple(tuple(r) for r in db.execute(
+                    "SELECT id, name, access, detail, history_hours, expires_at, paused_at, revoked_at FROM grants")))
+                ^ hash(one("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM grant_extras")),
+                "receipts": one("SELECT COALESCE(MAX(id), 0) FROM audit"),
+                "requests": one("SELECT COUNT(*), COALESCE(SUM(status='open'), 0) FROM access_requests"),
+                "alerts": one("SELECT COALESCE(MAX(id), 0) FROM alerts"),
+                "questions": one("SELECT COALESCE(SUM(status='open'), 0), COALESCE(MAX(id), 0) FROM questions"),
+                "switches": hash((self.bridge.paused, self.policy.door(self.clock())["closed"], self.model["up"]))}
+
+
+__all__ = ["House", "local_host", "is_https", "LOCAL_CLIENTS", "EVENT_KIND", "HIDDEN_HOME", "floor"]

@@ -301,8 +301,9 @@ def test_mcp_and_resident_routes(home):
     g, token = pol.add_grant("Hermes", kinds=["presence"], detail="summary", now=NOW)
     pipe = Pipeline(mem, boundaries=b, household=Household(mem))
     c = TestClient(build_app(Bridge(pipe), boundaries=b, policy=pol))
-    assert c.put(f"/api/agents/{g.id}/sources", json={"files": "send"}).json()["sources"]["files"] == "send"
-    assert c.put(f"/api/agents/{g.id}/sources", json={"files": "maybe"}).status_code == 400
+    assert c.put(f"/api/agents/{g.id}", json={"sources": {"files": "send"}}).json()["sources"]["files"] == "send"
+    assert c.put(f"/api/agents/{g.id}", json={"sources": {"files": "maybe"}, "name": "Half saved"}).status_code == 400
+    assert pol.grant(g.id).name == "Hermes"                 # all of it is saved, or none of it
     assert c.put("/api/sources/gmail", json={"config": {"password": "x"}}).status_code == 400
     st = c.get("/api/sources").json()
     assert st["sources"]["files"]["documents"] == 2 and "names" in st["details"]

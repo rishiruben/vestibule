@@ -1,0 +1,84 @@
+import { h, api, post, fill, part, run, toast, waiting, problem, times, plural, list, cap, icon, $ } from "../lib.js";
+import { drawPlan } from "../plan.js";
+import { momentList } from "../moments.js";
+import { requestCard } from "../door.js";
+import { askBox } from "../ask.js";
+import { lens, lensPicker, setDoor, state } from "../main.js";
+import { roomSheet } from "../room.js";
+
+export default function home(ctx) {
+  const el = h("div.home", h("div.wait.first", h("i"), h("i"), h("i.tall"))), at = {};
+  let data, width = 0;
+  const frame = () => {
+    for (const k of ["top", "asks", "plan", "door", "alerts", "today"]) at[k] = part((at[`${k}El`] = h(`div.h-${k}`)));
+    fill(el, at.topEl, at.asksEl, h("div.h-left", at.planEl, at.todayEl), h("div.h-right", at.doorEl, at.alertsEl));
+    new ResizeObserver(() => requestAnimationFrame(() => { if (at.planEl.clientWidth !== width && data) drawPlanPart(); })).observe(at.planEl);
+  };
+  const drawPlanPart = () => {
+    width = at.planEl.clientWidth;
+    if (!width || !data.rooms.length) return;
+    const d = data;
+    at.plan([width, d.rooms.map((r) => ({ ...r, updated: 0, cameras: r.cameras.map((c) => [c.name, c.online, r.online || c.last_seen]) })), d.plan, d.agents.map((a) => [a.id, a.name, a.paused]), d.requests.map((q) => q.agent), d.door.open, d.as, d.wanted],
+      () => [drawPlan({ ...d, wanted: new Set(d.wanted) }, width, { onroom: (r) => roomSheet(r, d, load), ondoor: () => setDoor(!d.door.open).then(load, (e) => e.message && toast(e.message, { bad: true })) }), key(d)]);
+  };
+  async function load() {
+    try {
+      const d = await api(`/api/home${lens.query()}`);
+      if (!at.top) frame();
+      const before = data && new Set(data.moments.map((m) => m.events[0]));
+      data = d;
+      el.classList.toggle("new", !d.rooms.length);
+      if (!d.rooms.length) { const { setup } = await import("../setup.js"); fill(el, setup(d, load)); delete at.top; return; }
+      at.top([d.headline, d.as, d.attention, state.agents], () => top(d, load));
+      at.asks([d.as, d.asks], () => [askBox(d.as ? ["Is anyone home?", "Was there a baby today?", "Who is in the bedroom?"] : tries(d), d.as), d.as ? null : d.asks.map((q) => questionCard(q, load))]);
+      drawPlanPart();
+      at.door([d.requests, d.agents.map((a) => [a.id, a.name, a.paused, a.today, a.extras]), d.door], () => door(d, load));
+      at.alerts([d.alerts], () => (d.alerts.length ? [h("h2", "Alerts today"), h("ul.guests", d.alerts.slice(0, 3).map((a) => h("li", h("span", a.text.split(": ")[0]), h("span.dim", a.time)))), h("a.small", { href: "#/alerts" }, "All alerts")] : null));
+      if (at.today([d.moments, d.as, d.pets], () => today(d, load)) && before) for (const m of d.moments) if (!before.has(m.events[0])) $(`[data-id="m-${m.events[0]}"]`, at.todayEl)?.classList.add("fresh");
+    } catch (e) { if (!data) fill(el, problem(e, load)); }
+  }
+  load();
+  return { el, refresh: load };
+}
+
+const tries = (d) => [d.wanted[0] ? `Where are the ${d.wanted[0]}?` : "Who was home today?", Object.values(d.pets)[0] ? "When did the dog last eat?" : "What happened this morning?", "How long was someone in the kitchen today?"];
+
+function top(d, load) {
+  const closed = d.rooms.filter((r) => !r.sees).map((r) => r.room), a = d.as;
+  const about = !a ? d.headline.rest
+    : !d.door.open ? "The door is closed, so no agent gets anything."
+      : a.detail === "aggregate" ? `${d.headline.rest} ${a.name} only learns whether someone is home. No rooms, no times, no pictures.`
+        : `${d.headline.rest} ${closed.length ? `The ${list(closed)} ${closed.length === 1 ? "is" : "are"} closed to ${a.name}.` : ""}`;
+  return [h("div.head", h("div", h("h1", a ? h("span.glass", d.headline.head) : d.headline.head), about.trim() ? h("p", about.trim()) : null), lensPicker(a?.id || "", load)),
+    d.attention.length ? h("ul.lines", d.attention.slice(0, 4).map((x) => h("li", h("span", x.text), h("a", { href: `#/${x.go}` }, { model: "Look at it", ha: "Look at it", privacy: "See why" }[x.id] || (x.go === "plants" ? "Plants" : "Check it"))))) : null];
+}
+
+const key = (d) => {
+  const seen = d.rooms.filter((r) => (d.as ? r.sees : r.seen_by.length)).length;
+  return h("p.key", d.as ? [h("i.k-pane"), `${d.as.name} can look in`, h("i.k-shut"), "Closed to it"] : [seen ? [h("i.k-pane"), "An agent can look in"] : "No agent can look into any room", h("a.link", { href: "#/settings/plan" }, "Rearrange the rooms")]);
+};
+
+function door(d, load) {
+  const asking = new Set(d.requests.map((q) => q.agent));
+  return [h("h2", { class: d.requests.length || !d.door.open || !d.agents.length ? "" : "calm" }, !d.door.open ? "The door is closed" : d.requests.length ? "At the door" : "Your agents"),
+    !d.door.open && h("p.dim", `No agent gets anything${d.door.until_label ? ` until ${d.door.until_label.replace("today at ", "")}` : ""}.`),
+    d.requests.map((q) => requestCard(q, load)),
+    d.agents.length ? h("ul.guests.calm", d.agents.map((a) => h("li", h("a", { href: `#/agents/${a.id}` }, a.name), h("span.dim", a.paused ? "Paused" : asking.has(a.id) && !a.today.asked ? "Waiting" : a.today.asked ? `Asked ${times(a.today.asked)} today` : "Quiet today"),
+      a.extras.map((x) => h("small.dim", `Also ${x.what} in the ${x.where}, until ${x.until_label.replace("today at ", "")}`))))) : h("p.dim", "Nobody has been let in. An agent sees nothing until you add it here."),
+    h("a.btn.small", { href: "#/agents/new", class: d.agents.length ? "calm" : "" }, d.agents.length ? "Add an agent" : "Let an agent in")];
+}
+
+function today(d, load) {
+  const a = d.as;
+  return [h("div.row.split", h("h2", a ? `What ${a.name} could tell you about today` : "Today"), h("a.small", { href: "#/day" }, "The whole day")),
+    d.moments.length ? momentList(d.moments, { as: a, pets: a ? {} : d.pets, q: lens.query("&"), onchange: load }) : h("p.dim", "Nothing has happened yet today.")];
+}
+
+function questionCard(q, load) {
+  const send = (answer) => async (e) => { e.preventDefault?.(); const r = await run(e.submitter || e.currentTarget, () => post(`/api/questions/${q.id}/answer`, { answer })); if (r) { toast(answer ? "Thanks, it’s written down" : "Nothing recorded"); load(); } };
+  const input = h("input", { "aria-label": "Something else", placeholder: "Something else", maxlength: 60, autocomplete: "off" });
+  return h("section.what", h("img", { src: `/api/questions/${q.id}/image`, alt: "The close-up in question" }), h("div", h("h3", q.kind === "exercise" ? "Which exercise was this?" : q.kind === "taken_out" ? "What was taken out?" : q.kind === "put_away" ? "What was put away?" : "What is this?"),
+    h("p.small.dim", `${cap(q.when)}${q.place ? `, ${q.place}` : ""}. The model wasn’t sure, so nothing is written down until you say.`),
+    h("form.row", { onsubmit: (e) => send(input.value.trim() || null)(e) }, (q.candidates || []).slice(0, 3).map((c) => h("button.btn.small", { type: "button", onclick: send(c.name) }, cap(c.name))), h("div.other", input), h("button.btn.small", { type: "button", onclick: send(null) }, "Nothing"))));
+}
+export { icon, plural };

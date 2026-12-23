@@ -69,8 +69,8 @@ def test_answering_records_the_event_and_teaches_the_camera(tmp_path):
     pipe = Pipeline(m, boundaries=b, frames=fs, questions=qs)
     c = TestClient(build_app(Bridge(pipe), start_bridge=False, policy=Policy(m), boundaries=b))
     qid = qs.ask(wallet_question())
-    o = c.get("/api/overview").json()
-    assert o["questions"] == 1
+    o = c.get("/api/home").json()
+    assert c.get("/api/state").json()["questions"] == 1
     # It's on the timeline too, where it happened, with its close-up, guesses and time, ready to answer there
     (a,) = o["asks"]
     assert a["id"] == qid and a["has_image"] and a["place"] == "island" and a["time"] and a["ts"]
@@ -81,9 +81,8 @@ def test_answering_records_the_event_and_teaches_the_camera(tmp_path):
     assert c.get("/api/questions", headers={"host": "evil.example"}).status_code == 403      # this machine only
     r = c.post(f"/api/questions/{qid}/answer", json={"answer": "Wallet"}).json()
     assert r["recorded"] == "wallet appeared at island"
-    o = c.get("/api/overview").json()
-    assert not o["asks"] and o["events"][0]["text"] == "wallet appeared at island" and o["events"][0]["ts"] == a["ts"]
-    assert [e["text"] for e in m.events()] == ["wallet appeared at island"]
+    assert not c.get("/api/home").json()["asks"]
+    assert [(e["text"], e["ts"]) for e in m.events()] == [("wallet appeared at island", a["ts"])]
     assert m.db.execute("SELECT wrong, right FROM corrections WHERE camera_id='kitchen'").fetchone()[:] == ("computer mouse", "wallet")
     assert c.post(f"/api/questions/{qid}/answer", json={"answer": "wallet"}).status_code == 404   # answered already
     # "Nothing there": closed, nothing recorded

@@ -385,8 +385,6 @@ def test_resident_page_adds_waters_pauses_and_deletes(home):
     assert c.delete(f"/api/plants/{pid}").json() == {"deleted": True}
     assert c.get("/api/plants").json()["plants"] == []
     assert c.post("/api/plants/nope/watered").status_code == 400
-    page = c.get("/").text
-    assert 'data-tab="plants"' in page and "views.plants" in page
 
 
 def test_try_a_picture_without_saving_anything(home):

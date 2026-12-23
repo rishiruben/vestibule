@@ -98,6 +98,20 @@ def test_children_rule_withholds_the_whole_scene_even_when_the_event_text_lost_t
     assert "withheld by house rules: children" in log[0]["reason"]
 
 
+def test_an_agent_that_was_not_told_of_a_visit_is_not_told_it_ended(home):
+    m, b, pipe, pol, api, g, feed = home
+    feed("living", S(1, ["playing with a baby"]), at(10))
+    feed("living", S(0), at(10, 30), 4)
+    assert [e["kind"] for e in m.events(kinds=["arrived", "left"])] == ["arrived", "left"]
+    assert not [e for e in api.recent_events(g, hours=12)["events"] if "left" in e["what"]]        # it would give the visit away
+    # Told that someone came, then a baby came along: the end of the visit is told, or it would never end.
+    feed("living", S(1, ["reading"]), at(12))
+    feed("living", S(2, ["holding a baby"]), at(12, 20))
+    feed("living", S(0), at(12, 40), 4)
+    said = [e["what"] for e in api.recent_events(g, hours=12)["events"]]
+    assert "1 person arrived" in said and "Everyone left" in [s[:1].upper() + s[1:] for s in said] and not any("2 people" in s for s in said)
+
+
 def test_valuables_hidden_but_ordinary_objects_still_found(home):
     m, b, pipe, pol, api, g, feed = home
     feed("living", S(objects=[("jewelry box", "on the shelf"), ("keys", "coffee table")]), at(19))

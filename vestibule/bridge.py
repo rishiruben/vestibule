@@ -483,6 +483,19 @@ class Bridge:
             t._vst_camera = camera_id  # type: ignore[attr-defined]
             self._tasks.append(t)
 
+    def forget_camera(self, camera_id: str) -> None:
+        """A camera was removed: stop polling it and drop what's held about it. Its last picture too."""
+        for t in [t for t in self._tasks if getattr(t, "_vst_camera", None) == camera_id]:
+            t.cancel()
+            self._tasks.remove(t)
+        for d in (self.stats, self._thumb, self._small, self._sent_at, self._burst_until, self._poll_wake, self._scene,
+                  self._slot, self._reolink, self._login_failed):
+            d.pop(camera_id, None)
+        if camera_id in self._order:
+            self._order.remove(camera_id)
+        for name in ("trackers", "sticky", "_image", "_last_ts", "_verified", "_cl_tasks"):
+            getattr(self.pipeline, name, {}).pop(camera_id, None)
+
     async def stop(self) -> None:
         for t in self._tasks:
             t.cancel()

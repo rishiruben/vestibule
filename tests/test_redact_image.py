@@ -202,9 +202,9 @@ def test_resident_routes(home):
     s, _ = pol.add_grant("Summary agent", kinds=["presence"], detail="summary", now=NOW)
     pipe = Pipeline(m, boundaries=Boundaries(m, TZ), household=Household(m), frames=fs)
     c = TestClient(build_app(Bridge(pipe), boundaries=Boundaries(m, TZ), policy=pol))
-    assert c.put(f"/api/agents/{g.id}/pictures", json={"cameras": ["living"]}).json()["picture_cameras"] == ["living"]
-    assert c.put(f"/api/agents/{s.id}/pictures", json={"cameras": ["living"]}).status_code == 400
-    assert c.put(f"/api/agents/{g.id}/pictures", json={"cameras": ["nope"]}).status_code == 400
+    assert c.put(f"/api/agents/{g.id}", json={"pictures": ["living"]}).json()["picture_cameras"] == ["living"]
+    assert c.put(f"/api/agents/{s.id}", json={"pictures": ["living"]}).status_code == 400
+    assert c.put(f"/api/agents/{g.id}", json={"pictures": ["nope"]}).status_code == 400
     agents = {a["id"]: a for a in c.get("/api/agents").json()["agents"]}
     assert agents[g.id]["picture_cameras"] == ["living"] and agents[s.id]["picture_cameras"] == []
     assert c.put("/api/cameras/living/privacy-masks", json={"masks": [[0, 0, 0.2, 0.2], "x"]}).json()["masks"] == [[0, 0, 0.2, 0.2]]

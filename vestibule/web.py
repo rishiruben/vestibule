@@ -54,30 +54,46 @@ class SameOriginOnly:
         await self.app(scope, receive, send)
 
 
+class Fresh(StaticFiles):
+    """The browser checks with us before reusing a file, so an update never mixes old and new pages."""
+
+    def file_response(self, *args, **kwargs):
+        r = super().file_response(*args, **kwargs)
+        r.headers["Cache-Control"] = "no-cache"
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        return r
+
+
 MAX_FRAME = 5_000_000
 MAX_SET = 6_000_000
-LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+# The app shows words that came from agents, documents and cameras. It only ever runs its own scripts.
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; "
+       "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundaries=None, llm=None,
               clock=None) -> Starlette:
     from datetime import datetime, timezone
+    from .app_api import app_routes
     from .boundaries import Boundaries
+    from .house import House
     from .policy import Policy
     from .resident import resident_routes
     memory = bridge.memory
-    policy = policy or Policy(memory)
     boundaries = boundaries or getattr(bridge.pipeline, "boundaries", None) or Boundaries(memory)
     clock = clock or (lambda: datetime.now(timezone.utc))
+    policy = policy or Policy(memory, clock)
 
     def _camera_auth(request: Request) -> Optional[str]:
         cid = request.path_params["camera_id"]
         token = request.headers.get("x-camera-token", "")
         return cid if memory.check_ingest_token(cid, token) else None
 
+    house = House(bridge, policy=policy, boundaries=boundaries, llm=llm, clock=clock)
+
     def _local(request: Request) -> bool:
-        from .resident import local_host
-        return (request.client.host if request.client else "") in LOCAL_CLIENTS and local_host(request)
+        """This computer, or a device the resident signed in."""
+        return house.is_resident(request)
 
     async def frame(request: Request):
         cid = _camera_auth(request)
@@ -90,6 +106,14 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         st = bridge.stat(cid)
         return JSONResponse({**r, "sent": st.sent, "unchanged_total": st.unchanged,
                              "last_summary": st.last_summary, "last_error": st.last_error})
+
+    async def hello(request: Request):
+        """Which camera this phone is, for its own page. Its token opens nothing else."""
+        cid = _camera_auth(request)
+        cam = memory.camera(cid) if cid else None
+        if cam is None:
+            return JSONResponse({"error": "unknown camera or bad camera token"}, status_code=401)
+        return JSONResponse({"name": cam.name, "room": cam.room})
 
     async def same(request: Request):
         cid = _camera_auth(request)
@@ -148,22 +172,27 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
 
     async def status(request: Request):
         if not _local(request):
-            return JSONResponse({"error": "status is only available on this machine"}, status_code=403)
+            return JSONResponse({"error": "sign in on this device first"}, status_code=403)
         return JSONResponse(bridge.status())
 
     async def pause(request: Request):
         if not _local(request):
-            return JSONResponse({"error": "only from this machine"}, status_code=403)
+            return JSONResponse({"error": "sign in on this device first"}, status_code=403)
         bridge.paused = request.url.path.endswith("/pause")
         return JSONResponse({"paused": bridge.paused})
 
+    def _page(name: str, status: int = 200, csp: str = CSP) -> FileResponse:
+        return FileResponse(STATIC / name, status_code=status, headers={
+            "Cache-Control": "no-store", "Content-Security-Policy": csp, "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"})
+
     async def app_page(request: Request):
-        if not _local(request):
-            return Response("The Vestibule app is only available on this machine.", status_code=403)
-        return FileResponse(STATIC / "app.html", headers={"Cache-Control": "no-store"})
+        return _page("app.html") if _local(request) else _page("signin.html", 403)
+
+    async def signin_page(request: Request):
+        return _page("signin.html")
 
     async def cam_page(request: Request):
-        return FileResponse(STATIC / "cam.html", headers={"Cache-Control": "no-store"})
+        return _page("cam.html")
 
     async def health(request: Request):
         return Response("ok")
@@ -173,15 +202,13 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
     from .workouts import WorkoutStore
     pipe = bridge.pipeline
     frames = getattr(pipe, "frames", None) or FrameStore(memory)
-    if getattr(pipe, "questions", None) is None:
-        from .questions import QuestionStore
-        pipe.questions = QuestionStore(memory, frames)
     workouts = WorkoutStore(memory, frames, boundaries=boundaries, questions=pipe.questions)
     pipe.workouts = workouts
     reviews: set = set()
 
     async def workout_page(request: Request):
-        return FileResponse(STATIC / "workout.html", headers={"Cache-Control": "no-store"})
+        # The pose runtime is WebAssembly, served from here like everything else.
+        return _page("workout.html", csp=CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'") + "; media-src 'self' blob:; worker-src 'self' blob:")
 
     async def save_workout(request: Request):
         import asyncio
@@ -209,14 +236,15 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
     def _local_only(fn):
         async def wrapped(request: Request):
             if not _local(request):
-                return JSONResponse({"error": "only on this machine"}, status_code=403)
+                return JSONResponse({"error": "sign in on this device first"}, status_code=403)
             return await fn(request)
         return wrapped
 
     @_local_only
     async def list_workouts(request: Request):
         workouts.purge()
-        return JSONResponse({"sets": workouts.list(limit=int(request.query_params.get("limit", 30)))})
+        sets, now = workouts.list(limit=int(request.query_params.get("limit", 30))), clock()
+        return JSONResponse({"sets": sets, "days": {s["id"]: [house.day_name(s["started"], now), house.clock_time(s["started"])] for s in sets}})
 
     @_local_only
     async def get_workout(request: Request):
@@ -236,16 +264,21 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        import asyncio
+        jobs = None
         if start_bridge:
             bridge.start()
+            jobs = asyncio.create_task(house.jobs())
         yield
         if start_bridge:
+            jobs.cancel()
+            await asyncio.gather(jobs, return_exceptions=True)
             await bridge.stop()
 
-    return Starlette(routes=[
-        Route("/", app_page), Route("/cam", cam_page), Route("/health", health),
-        *resident_routes(bridge, policy=policy, boundaries=boundaries, llm=llm, clock=clock),
-        Route("/api/cameras/{camera_id}/frame", frame, methods=["POST"]),
+    app = Starlette(routes=[
+        Route("/", app_page), Route("/signin", signin_page), Route("/cam", cam_page), Route("/health", health),
+        *app_routes(house), *resident_routes(house),
+        Route("/api/cameras/{camera_id}/hello", hello), Route("/api/cameras/{camera_id}/frame", frame, methods=["POST"]),
         Route("/api/cameras/{camera_id}/same", same, methods=["POST"]),
         Route("/api/cameras/{camera_id}/wake", wake, methods=["POST"]),
         Route("/api/cameras/{camera_id}/audio", audio, methods=["POST"]),
@@ -257,5 +290,7 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         Route("/api/workouts/{set_id:int}", get_workout, methods=["GET"]),
         Route("/api/workouts/{set_id:int}", delete_workout, methods=["DELETE"]),
         Route("/api/workouts/{set_id:int}/frames/{rep:int}", workout_frame),
-        Mount("/static", StaticFiles(directory=STATIC)),
+        Mount("/static", Fresh(directory=STATIC)),
     ], middleware=[Middleware(SameOriginOnly)], lifespan=lifespan)
+    app.state.house = house
+    return app

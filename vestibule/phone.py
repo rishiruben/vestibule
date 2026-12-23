@@ -58,27 +58,40 @@ def ensure_cert(folder: Path, ip: str) -> Tuple[Path, Path]:
     return cert_p, key_p
 
 
-def serve(app, *, host: str, port: int, phone_port: int, cert: Path, key: Path, log_level: str = "warning") -> None:
-    """Run the app on host:port (as before) and, alongside it, on every interface at phone_port over
-    HTTPS. One process, so cameras are polled once and both listeners share the same state."""
+GRACE = 2      # seconds to finish requests when stopping. An open page holds a live connection for as long as it's open
+
+
+def listener(app, main: bool = False, **config):
+    """One uvicorn listener. Next to the main one, a second leaves Ctrl+C to it and is stopped by it."""
     import uvicorn
 
-    class _Second(uvicorn.Server):
+    class Second(uvicorn.Server):
         @contextlib.contextmanager
-        def capture_signals(self):   # the main listener owns Ctrl+C and stops this one
+        def capture_signals(self):
             yield
+    config = {"log_level": "warning", "timeout_graceful_shutdown": GRACE, **config}
+    return (uvicorn.Server if main else Second)(uvicorn.Config(app, **config))
 
-    main = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level=log_level))
-    phone = _Second(uvicorn.Config(app, host="0.0.0.0", port=phone_port, ssl_certfile=str(cert), ssl_keyfile=str(key),
-                                   lifespan="off", log_level=log_level))   # startup and shutdown run once, on main
 
-    async def both():
-        second = asyncio.create_task(phone.serve())
-        try:
-            await main.serve()
-        finally:
-            phone.should_exit = True
+async def together(main, *others) -> None:
+    """Run the main listener until it stops, then stop the others."""
+    tasks = [asyncio.create_task(o.serve()) for o in others]
+    try:
+        await main.serve()
+    finally:
+        for o in others:
+            o.should_exit = True
+        for t in tasks:
             with contextlib.suppress(BaseException):
-                await second
+                await t
 
-    asyncio.run(both())
+
+def https(app, port: int, cert: Path, key: Path, **config):
+    """The app on every interface over HTTPS. Startup and shutdown run once, on the main listener."""
+    return listener(app, host="0.0.0.0", port=port, ssl_certfile=str(cert), ssl_keyfile=str(key), lifespan="off", **config)
+
+
+def serve(app, *, host: str, port: int, phone_port: int, cert: Path, key: Path, log_level: str = "warning") -> None:
+    """Run the app on host:port (as before) and, alongside it, for phones. One process, so cameras are
+    polled once and both listeners share the same state."""
+    asyncio.run(together(listener(app, main=True, host=host, port=port, log_level=log_level), https(app, phone_port, cert, key, log_level=log_level)))

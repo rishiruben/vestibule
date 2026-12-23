@@ -24,7 +24,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -55,16 +54,17 @@ def models_dir() -> Path:
     return Path.home() / ".vestibule" / "models"
 
 
-def download_models(directory: Optional[Path] = None) -> List[Path]:
+def download_models(directory: Optional[Path] = None, fetcher=None) -> List[Path]:
     """Fetch both detector models (about 4 MB) and check their hashes."""
+    from .downloads import fetch
+    fetcher = fetcher or fetch
     d = directory or models_dir()
     d.mkdir(parents=True, exist_ok=True)
     out = []
     for m in MODELS.values():
         p = d / m["file"]
         if not p.exists() or _sha256(p) != m["sha256"]:
-            with urllib.request.urlopen(m["url"], timeout=60) as r:  # noqa: S310 - fixed https URL
-                data = r.read()
+            data = fetcher(m["url"])
             if hashlib.sha256(data).hexdigest() != m["sha256"]:
                 raise RuntimeError(f"{m['file']}: checksum mismatch, not saved")
             p.write_bytes(data)

@@ -144,9 +144,9 @@ class AgentAPI:
 
     @property
     def detector(self):
-        if self._detector is None:
-            from .redact_image import Detector
-            self._detector = Detector()
+        from .redact_image import Detector
+        if self._detector is None or (type(self._detector) is Detector and not self._detector.available):
+            self._detector = Detector()          # looked for again: the resident may just have downloaded it
         return self._detector
 
     def picture(self, grant: Optional[Grant], room: str) -> Dict[str, Any]:
@@ -255,16 +255,21 @@ class AgentAPI:
         return self._run(grant, "what_can_i_see", {},
                          lambda v, g, now: {"access": g.describe(v.cameras())})
 
+    @staticmethod
+    def anyone_home(states) -> Optional[bool]:
+        """Offline cameras say nothing about now: "unknown" (None), never a stale "nobody" or "1 person"."""
+        states = [s for s in states if s["presence_shared"]]
+        live = [s for s in states if s["online"]]
+        return True if any(s["people"] for s in live) else (False if live and len(live) == len(states) else None)
+
     def who_is_home(self, grant: Optional[Grant], room: Optional[str] = None) -> Dict[str, Any]:
         def fn(v: PolicyView, g: Grant, now):
             self._need(g, "presence", "who is home")
             if v.presence_hidden:
                 raise Denied("Not shared with you: whether anyone is home (a house rule).")
             states = [s for s in v.now(self._rooms(v, room, "presence")) if s["presence_shared"]]
-            live = [s for s in states if s["online"]]
-            latest = max((s["updated"] for s in live if s["updated"]), default=None)
-            # Offline cameras say nothing about now: "unknown", never a stale "nobody" or "1 person".
-            anyone = True if any(s["people"] for s in live) else (False if live and len(live) == len(states) else None)
+            latest = max((s["updated"] for s in states if s["online"] and s["updated"]), default=None)
+            anyone = self.anyone_home(states)
             covers = {} if anyone else {"covers": COVERS}
             if g.detail == "aggregate":
                 if room:

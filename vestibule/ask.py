@@ -209,7 +209,7 @@ def gather(question: str, mem: Memory, now: Optional[datetime] = None, tz: Optio
         intent, kinds = "pets", ["pet_appeared", "pet_left", "pet_activity"]
     elif re.search(r"\b(eat|ate|food|meal|lunch|dinner|breakfast|cook)", q):
         intent, kinds = "food", ["food_appeared", "activity_started"]
-    window_evs = mem.events(start, end, camera_ids=cams, limit=400)
+    window_evs = mem.events(start, end, camera_ids=cams, limit=2000, newest_first=True)[::-1]
     evs = [e for e in window_evs if kinds is None or e["kind"] in kinds]
     if intent == "food":
         evs = [e for e in evs if e["kind"] == "food_appeared" or e["subject"] in ("cooking", "eating")]

@@ -30,5 +30,8 @@ redact = ["opencv-python-headless>=4.10", "numpy>=1.26"]
 [tool.setuptools]
 packages = ["vestibule"]
 
+[tool.setuptools.package-data]
+vestibule = ["static/*.html", "static/*.mjs", "static/app/*", "static/app/pages/*", "static/fonts/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

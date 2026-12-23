@@ -92,6 +92,12 @@ class Rule:
             return [w.strip().lower() for w in self.params.get("words", []) if w.strip()]
         return []
 
+    def short(self) -> str:
+        """The rule in two or three words, for "why isn't this shared"."""
+        fixed = {"rooms": "private rooms", "cameras": "private cameras", "quiet_hours": "quiet hours", "allowlist": "only what you’ve allowed",
+                 "empty_home": "whether anyone is home", "words": "words you’ve chosen"}
+        return fixed.get(self.kind) or self.label().lower()
+
     def label(self) -> str:
         p = self.params
         if self.kind == "topic":

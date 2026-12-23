@@ -220,6 +220,15 @@ class FrameStore:
                 p.unlink(missing_ok=True)
         return len(files)
 
+    def delete_camera(self, camera_id: str) -> int:
+        """Every saved frame of one camera (it's being removed)."""
+        files = [r["file"] for r in self.db.execute("SELECT file FROM frames WHERE camera_id=?", (camera_id,))]
+        self.db.execute("DELETE FROM frames WHERE camera_id=?", (camera_id,))
+        self.db.commit()
+        for name in files:
+            (self.dir / name).unlink(missing_ok=True)
+        return len(files)
+
     # ---------------------------------------------------------------- checked frames (labels)
 
     _CHECKED = "observation_id IN (SELECT observation_id FROM frame_labels)"

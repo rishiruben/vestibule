@@ -29,7 +29,7 @@ import re
 import secrets
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .changes import canon_name
 from .memory import Camera, Memory, parse_iso, utc_iso
@@ -203,7 +203,8 @@ class Grant:
 class Policy:
     """Grant store + audit log, kept in the same SQLite file as memory."""
 
-    def __init__(self, memory: Memory):
+    def __init__(self, memory: Memory, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.clock = clock
         self.memory = memory
         self.db = memory.db
         self.db.executescript(SCHEMA)
@@ -256,7 +257,7 @@ class Policy:
         while self.db.execute("SELECT 1 FROM grants WHERE id=?", (gid,)).fetchone():
             gid, n = f"{base}-{n}", n + 1
         token = "vst_" + secrets.token_urlsafe(32)
-        created = utc_iso(now or datetime.now(timezone.utc))
+        created = utc_iso(now or self.clock())
         cams_json, kinds_json = self._summary(table)
         self.db.execute(
             "INSERT INTO grants(id, name, token_hash, cameras, kinds, detail, history_hours, created_at, expires_at, access) "
@@ -308,11 +309,11 @@ class Policy:
             return None
         r = self.db.execute("SELECT * FROM grants WHERE token_hash=?", (_hash(token),)).fetchone()
         g = self._row(r) if r else None
-        return g if g and g.active(now or datetime.now(timezone.utc)) else None
+        return g if g and g.active(now or self.clock()) else None
 
     def revoke(self, gid: str, now: Optional[datetime] = None) -> bool:
         cur = self.db.execute("UPDATE grants SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
-                              (utc_iso(now or datetime.now(timezone.utc)), gid))
+                              (utc_iso(now or self.clock()), gid))
         self.db.execute("DELETE FROM grant_extras WHERE grant_id=?", (gid,))
         self.db.commit()
         return cur.rowcount > 0
@@ -320,7 +321,7 @@ class Policy:
     def pause_grant(self, gid: str, on: bool, now: Optional[datetime] = None) -> Grant:
         """A paused agent keeps its place and its token but is told nothing until it's let back in."""
         cur = self.db.execute("UPDATE grants SET paused_at=? WHERE id=? AND revoked_at IS NULL",
-                              (utc_iso(now or datetime.now(timezone.utc)) if on else None, gid))
+                              (utc_iso(now or self.clock()) if on else None, gid))
         self.db.commit()
         if cur.rowcount == 0:
             raise ValueError(f"no such agent: {gid}")
@@ -356,7 +357,7 @@ class Policy:
         table = self.check_access(access)
         if detail:
             self._detail(detail)
-        now = now or datetime.now(timezone.utc)
+        now = now or self.clock()
         if until <= now:
             raise ValueError("the end has to be in the future")
         self.db.execute("DELETE FROM grant_extras WHERE until < ?", (utc_iso(now - timedelta(days=30)),))
@@ -376,7 +377,7 @@ class Policy:
 
     def close_door(self, until: Optional[datetime] = None, now: Optional[datetime] = None) -> None:
         """No agent is told anything until the door is open again (or until a set time)."""
-        self.memory.set_meta("door", {"since": utc_iso(now or datetime.now(timezone.utc)),
+        self.memory.set_meta("door", {"since": utc_iso(now or self.clock()),
                                       "until": utc_iso(until) if until else None})
 
     def open_door(self) -> None:
@@ -386,7 +387,7 @@ class Policy:
         d = self.memory.get_meta("door")
         if not isinstance(d, dict):
             return {"closed": False, "since": None, "until": None}
-        if d.get("until") and parse_iso(d["until"]) <= (now or datetime.now(timezone.utc)):
+        if d.get("until") and parse_iso(d["until"]) <= (now or self.clock()):
             self.open_door()
             return {"closed": False, "since": None, "until": None}
         return {"closed": True, "since": d.get("since"), "until": d.get("until")}
@@ -401,7 +402,7 @@ class Policy:
             text = json.dumps(clip(reply, 2000, 40) | {"_shortened": True} if isinstance(reply, dict) else clip(reply))
         self.db.execute("INSERT INTO audit(ts, agent_id, tool, args, decision, reason, returned, reply, held) "
                         "VALUES (?,?,?,?,?,?,?,?,?)",
-                        (utc_iso(now or datetime.now(timezone.utc)), agent_id, tool,
+                        (utc_iso(now or self.clock()), agent_id, tool,
                          json.dumps(clip(args)), decision, reason[:500], returned, text, json.dumps(held or [])))
         self.db.commit()
 

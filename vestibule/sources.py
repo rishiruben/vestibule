@@ -14,7 +14,8 @@ for a removed word finds nothing.
 
 Reading is read-only everywhere: IMAP opens the mailbox read-only and fetches with BODY.PEEK (no
 "read" flags change), Drive uses the drive.readonly scope, and folders are only listed and read.
-Passwords and tokens come from environment variables or a file path, never from the database.
+Passwords and tokens come from environment variables, the private secrets file the app writes, or a
+file path, never from the database.
 """
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequ
 
 import httpx
 
+from . import secrets as secrets_store
 from .memory import parse_iso
 from .memory import utc_iso as iso
 from .text_redact import DETAILS, AskFn, redact
@@ -234,9 +236,9 @@ def connector_for(source: str, config: Dict[str, Any], env: Optional[Dict[str, s
     if config.get("folder"):  # any source can be a folder: an exported mailbox, the Drive desktop folder
         return FolderSource(config["folder"])
     if source == "gmail":
-        pw = env.get("VESTIBULE_IMAP_PASSWORD", "")
+        pw = env.get("VESTIBULE_IMAP_PASSWORD", "") or secrets_store.get("VESTIBULE_IMAP")[1]
         if not (config.get("user") and pw):
-            raise ValueError("email needs a user in settings and VESTIBULE_IMAP_PASSWORD (an app password)")
+            raise ValueError("email needs your address and an app password (in the app, or VESTIBULE_IMAP_PASSWORD)")
         return ImapSource(config.get("host") or "imap.gmail.com", config["user"], pw,
                           mailbox=config.get("mailbox") or "INBOX", days=int(config.get("days") or 14))
     if source == "drive":
@@ -301,16 +303,20 @@ class Sources:
         return {s: got.get(s, "block") for s in SOURCES}
 
     def set_rules(self, grant_id: str, rules: Dict[str, str]) -> Dict[str, str]:
-        for s, a in rules.items():
-            if s not in SOURCES:
-                raise ValueError(f"unknown source: {s}")
-            if a not in ACTIONS:
-                raise ValueError(f"{s}: choose send, redact or block")
+        self.check_rules(rules)
         for s, a in rules.items():
             self.db.execute("INSERT INTO source_rules(grant_id, source, action) VALUES (?,?,?) ON CONFLICT(grant_id, source) "
                             "DO UPDATE SET action=excluded.action", (grant_id, s, a))
         self.db.commit()
         return self.rules_for(grant_id)
+
+    @staticmethod
+    def check_rules(rules: Dict[str, str]) -> None:
+        for s, a in rules.items():
+            if s not in SOURCES:
+                raise ValueError(f"unknown source: {s}")
+            if a not in ACTIONS:
+                raise ValueError(f"{s}: choose send, redact or block")
 
     # --- syncing --------------------------------------------------------------------------------
     def sync(self, only: Optional[str] = None, connectors: Optional[Dict[str, Any]] = None) -> Dict[str, str]:

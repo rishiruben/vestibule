@@ -1,6 +1,7 @@
 """Ingest: camera frame -> local VLM scene -> change tracker -> memory."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -108,7 +109,7 @@ class Pipeline:
         if tags:
             for f in facts(scene):
                 sticky.setdefault(f[:2], set()).update(tags)
-        change_tags = [sorted(sticky.get(_key(c), set())) for c in changes]
+        change_tags = [sorted(sticky.get(_key(c), set()) | (self._hidden_visit(camera_id) if c.kind == "left" else set())) for c in changes]
         for c in extra or ():
             kept = self._closeup_change(camera_id, c)
             if kept is not None:
@@ -136,6 +137,21 @@ class Pipeline:
         )
         return FrameOutcome(camera_id, ok=True, changes=changes, observation_id=obs,
                             scene=scene, frame_saved=saved, alerts=alerts)
+
+    def _hidden_visit(self, camera_id: str) -> set:
+        """The rules that hid the visit now ending. An agent that was never told anyone came isn't told
+        they left either: "everyone left" would give the visit away. If it did hear of the visit, it also
+        hears the end of it."""
+        tags: set = set()
+        for e in self.memory.db.execute("SELECT kind, tags FROM events WHERE camera_id=? AND kind IN ('arrived','people_count','left') "
+                                        "ORDER BY id DESC LIMIT 50", (camera_id,)):
+            if e["kind"] == "left":
+                break
+            t = json.loads(e["tags"] or "[]")
+            if not t:
+                return set()
+            tags |= set(t)
+        return tags
 
     # Things the room-wide description names that are part of the room, not items that come and go.
     FURNITURE = {"island", "kitchen island", "counter", "countertop", "table", "coffee table", "dining table", "sofa",

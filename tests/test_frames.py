@@ -149,10 +149,10 @@ def test_resident_api_serves_frames_locally_and_fixes_labels(tmp_path, monkeypat
     run_frames(pipe, monkeypatch, "living", [S(0, pets=["cat"])] * 3)
     app = build_app(Bridge(pipe), start_bridge=False, policy=Policy(m), boundaries=b, clock=lambda: NOW + timedelta(minutes=5))
     c = TestClient(app)
-    o = c.get("/api/overview").json()
-    assert o["household_set"] is False
-    ev = next(e for e in o["events"] if e["subject"] == "cat")
-    assert ev["fixable"] and ev["frame"]
+    cat = next(e for e in m.events() if e["subject"] == "cat")
+    (ch,) = c.get(f"/api/changes?ids={cat['id']}").json()["changes"]
+    ev = {"id": cat["id"], "frame": ch["picture"]}
+    assert ch["fixable"] and ch["picture"] and c.get("/api/household").json()["profile"]["set"] is False
     r = c.get(f"/api/frames/{ev['frame']}")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.headers["cache-control"] == "no-store"
     # A page that rebinds its own domain to 127.0.0.1 arrives with the wrong Host
@@ -161,8 +161,7 @@ def test_resident_api_serves_frames_locally_and_fixes_labels(tmp_path, monkeypat
     assert c.get("/api/frames/999999").status_code == 404
     fixed = c.post(f"/api/events/{ev['id']}/correct", json={"right": "dog"}).json()
     assert fixed["right"] == "dog"
-    o = c.get("/api/overview").json()
-    assert not [e for e in o["events"] if e["subject"] == "cat"]
+    assert not [e for e in m.events() if e["subject"] == "cat"]
     h = c.put("/api/household", json={"pets": [{"kind": "dog", "count": 1, "name": "Max"}],
                                        "cameras": {"living": {"in_view": "sofa"}}}).json()
     assert h["profile"]["set"] and h["corrections"][0]["right"] == "dog"
@@ -170,7 +169,7 @@ def test_resident_api_serves_frames_locally_and_fixes_labels(tmp_path, monkeypat
     assert c.put("/api/frames/settings", json={"retention_days": 7}).json()["frames"]["retention_days"] == 7
     assert c.post("/api/frames/delete-all").json()["deleted"] >= 1
     assert c.get(f"/api/frames/{ev['frame']}").status_code == 404
-    other = next(e for e in c.get("/api/overview").json()["events"])
+    other = m.events()[0]
     assert c.post(f"/api/events/{other['id']}/remove").json()["removed"] == 1
 
 

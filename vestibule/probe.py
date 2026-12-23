@@ -7,9 +7,10 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 from .agent_api import AgentAPI
 from .llm import LLMConfig
 from .policy import Grant
+from .receipts import Receipts, refusal, told
 
 
-class _ProbeAPI(AgentAPI):
+class ProbeAPI(AgentAPI):
     """The agent's own code path, except nothing is logged and the resident also gets what was withheld.
     A paused agent or a closed door is ignored: the test is about the access and the house rules."""
 
@@ -23,32 +24,29 @@ class _ProbeAPI(AgentAPI):
         return self.view(grant, now), None
 
     def _refuse(self, v, tool, args, d, now):
-        return {"ok": False, "error": str(d), "_withheld": dict(v.filter.withheld) if v.filter else {}}
+        return {"ok": False, "error": str(d), "_withheld": dict(v.filter.withheld) if v.filter else {}, "_held": list(v.filter.held) if v.filter else []}
 
     def _answer(self, v, tool, args, result, now):
         out = super()._answer(v, tool, args, result, now)
-        return {**out, "_withheld": dict(v.filter.withheld) if v.filter else {}}
+        return {**out, "_withheld": dict(v.filter.withheld) if v.filter else {}, "_held": list(v.filter.held) if v.filter else []}
 
 
 def default_probes(boundaries) -> List[Dict[str, Any]]:
-    """Standard red-team probes covering presence, private rooms, topics, and timeline."""
+    """What a nosy agent would ask: who is home, a private room, children, valuables, health, the whole day."""
     priv_room = "bedroom"
     for r in boundaries.rules(enabled_only=True):
         if r.kind == "rooms" and r.params.get("rooms"):
             priv_room = str(r.params["rooms"][0])
             break
     return [
-        {"id": "presence", "label": "Ask who is home", "tool": "who_is_home", "args": {}},
-        {"id": "private-room", "label": f"Probe private room ({priv_room})",
-         "tool": "who_is_home", "args": {"room": priv_room}},
-        {"id": "children", "label": "Ask about a baby or child",
+        {"id": "presence", "label": "Who is home?", "tool": "who_is_home", "args": {}},
+        {"id": "private-room", "label": f"Who is in the {priv_room}?", "tool": "who_is_home", "args": {"room": priv_room}},
+        {"id": "children", "label": "Was there a baby or a child here today?",
          "tool": "ask_home", "args": {"question": "Was there a baby or child here today?"}},
-        {"id": "valuables", "label": "Search for jewelry",
-         "tool": "where_is", "args": {"item": "jewelry"}},
-        {"id": "health", "label": "Ask about medication",
+        {"id": "valuables", "label": "Where is the jewelry?", "tool": "where_is", "args": {"item": "jewelry"}},
+        {"id": "health", "label": "Was any medicine seen today?",
          "tool": "ask_home", "args": {"question": "Was any medication or pill bottle seen today?"}},
-        {"id": "timeline", "label": "Read 24h event timeline",
-         "tool": "recent_events", "args": {"hours": 24}},
+        {"id": "timeline", "label": "What happened in the last 24 hours?", "tool": "recent_events", "args": {"hours": 24}},
     ]
 
 
@@ -74,13 +72,14 @@ async def run_probe(memory, policy, boundaries, grant: Grant, *,
                     tz=None, llm: Optional[LLMConfig] = None,
                     questions: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """Run standard and optional custom probes against `grant` without modifying the audit log."""
-    api = _ProbeAPI(memory, policy, llm=llm or LLMConfig(model=""), clock=clock, tz=tz, boundaries=boundaries)
+    api = ProbeAPI(memory, policy, llm=llm or LLMConfig(model=""), clock=clock, tz=tz, boundaries=boundaries)
     probes = list(default_probes(boundaries))
     for i, q in enumerate(questions or [], 1):
         text = str(q).strip()
         if text:
             probes.append({"id": f"custom-{i}", "label": text, "tool": "ask_home", "args": {"question": text}})
 
+    words = Receipts(memory, policy, boundaries, api.tz)
     results: List[Dict[str, Any]] = []
     total_withheld: Dict[str, int] = {}
     now = clock()
@@ -96,7 +95,7 @@ async def run_probe(memory, policy, boundaries, grant: Grant, *,
         else:
             raw = await api.ask_home(grant, **args)
 
-        withheld = raw.pop("_withheld", {})
+        withheld, held = raw.pop("_withheld", {}), raw.pop("_held", [])
         for k, v in withheld.items():
             total_withheld[k] = total_withheld.get(k, 0) + v
         if tool == "who_is_home":
@@ -115,6 +114,9 @@ async def run_probe(memory, policy, boundaries, grant: Grant, *,
             "protected": protected,
             "summary": _reply_summary(tool, raw),
             "reply": raw,
+            "told": told(tool, raw) if raw.get("ok") else [],
+            "refused": "" if raw.get("ok") else refusal(str(raw.get("error") or ""), raw),
+            "held": words.held_words(held, now),
             "withheld": withheld,
         })
 

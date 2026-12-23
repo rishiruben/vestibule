@@ -25,9 +25,9 @@ def stitch_object_trail(view, item: str, *, window_minutes: float = 15.0,
         return []
     evs = [
         e for e in view.events(kinds=["object_appeared", "object_moved", "object_gone"],
-                               limit=limit, newest_first=False)
+                               limit=max(limit, 5000), newest_first=True)
         if _subject_matches(e["subject"], want)
-    ]
+    ][:limit][::-1]    # the newest ones, told in order (the oldest 200 changes ever were never what's asked about)
     if not evs:
         return []
 

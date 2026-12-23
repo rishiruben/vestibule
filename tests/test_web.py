@@ -63,8 +63,30 @@ def test_status_and_pause_are_local_only_and_page_is_served():
     remote = TestClient(build_app(b, start_bridge=False), client=("192.168.1.77", 5000))
     assert remote.get("/api/status").status_code == 403 and remote.post("/api/pause").status_code == 403
     page = c.get("/cam")
-    assert page.status_code == 200 and "Vestibule Camera" in page.text and "synthetic" in page.text
-    assert page.headers["cache-control"] == "no-store"
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    assert remote.get("/cam").status_code == 200 and remote.get("/").status_code == 403
+
+
+def test_every_page_runs_only_our_own_scripts():
+    """What agents, documents and the model write is shown on these pages, so no inline script may run."""
+    import re
+    m, b, c = make()
+    for path in ("/", "/signin", "/cam", "/workout"):
+        r = c.get(path)
+        csp = r.headers["content-security-policy"]
+        assert "script-src 'self'" in csp and "'unsafe-eval'" not in csp and "frame-ancestors 'none'" in csp
+        assert not re.search(r"<script(?![^>]*\bsrc=)|\son\w+=|https?://", r.text), path
+        for src in re.findall(r'(?:src|href)="(/static/[^"]+)"', r.text):
+            assert c.get(src).status_code == 200, src
+
+
+def test_a_phone_camera_learns_its_name_and_nothing_else():
+    m, b, c = make()
+    tok = m.issue_ingest_token("phone")
+    remote = TestClient(build_app(b, start_bridge=False), client=("192.168.1.77", 5000))
+    assert remote.get("/api/cameras/phone/hello", headers={"X-Camera-Token": tok}).json() == {"name": m.camera("phone").name, "room": m.camera("phone").room}
+    assert remote.get("/api/cameras/living/hello", headers={"X-Camera-Token": tok}).status_code == 401
+    assert remote.get("/api/cameras/phone/hello").status_code == 401
 
 
 def test_wake_and_audio_endpoints():
@@ -139,7 +161,7 @@ def test_sample_home_builds_all_features(tmp_path):
     assert len(Watchers(mem).list()) == 2
     assert len(Watchers(mem).alerts()) >= 1
     assert any(x["kind"] == "cross_room_move" for x in stitch_object_trail(mem, "keys"))
-    rt = routine_baseline(mem, now=mod.datetime.now(mod.timezone.utc), tz=ZoneInfo("America/New_York"))
+    rt = routine_baseline(mem, now=mod.evening(), tz=ZoneInfo("America/New_York"))
     assert len(rt["anomalies"]) >= 1
-    assert any(e["kind"] == "sound_detected" for e in mem.events())
+    assert mem.events(kinds=["sound_detected"])
     assert len(WorkoutStore(mem, FrameStore(mem, tmp_path / "sample.db-frames", key=mod.SAMPLE_KEY)).list()) == 1

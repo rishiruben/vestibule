@@ -68,13 +68,12 @@ def test_probe_routes_local_and_agent_specific():
     assert len(data["results"]) == 7 and data["rules_on"] == ["children", "valuables", "private-rooms"]
 
     g, _ = pol.add_grant("KitchenBot", cameras=["living"], kinds=["presence"], detail="summary", now=NOW)
-    r2 = c.post(f"/api/agents/{g.id}/probe", json={})
+    r2 = c.post("/api/boundaries/probe", json={"agent_id": g.id})
     assert r2.status_code == 200
     by_id = {x["id"]: x for x in r2.json()["results"]}
     assert by_id["valuables"]["ok"] is False and by_id["valuables"]["protected"] is True
-    assert c.post("/api/agents/nonexistent/probe", json={}).status_code == 400
+    assert c.post("/api/boundaries/probe", json={"agent_id": "nonexistent"}).status_code == 400
     assert pol.audit() == []
 
     remote = TestClient(c.app, client=("192.168.1.9", 4000))
     assert remote.post("/api/boundaries/probe", json={}).status_code == 403
-    assert remote.post(f"/api/agents/{g.id}/probe", json={}).status_code == 403
