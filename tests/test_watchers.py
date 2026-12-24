@@ -84,7 +84,7 @@ def test_watchers_evaluate_cooldown_watch_items_and_boundaries():
     # Empty-home rule hides presence/arrival alerts from agents too
     b.save(Rule("empty-home", "empty_home", "share", True, {}))
     agent_alerts2 = api.recent_alerts(g, hours=24)
-    assert not any("arrived" in a["what"] for a in agent_alerts2["alerts"])
+    assert not any("person" in a["what"] or "arrived" in a["what"] for a in agent_alerts2["alerts"])
 
 
 def test_webhook_delivery_skips_withheld_alerts_and_delivers_allowed():

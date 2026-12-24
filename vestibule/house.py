@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from datetime import datetime, time as dtime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -17,7 +18,8 @@ import httpx
 
 from . import plan as floor
 from .agent_api import AgentAPI
-from .ask import exact, local_time, local_when
+from .ask import Answer, exact, local_time, local_when
+from .asking import DOINGS, Question, Unshared, read
 from .boundaries import Boundaries
 from .bridge import Bridge
 from .devices import COOKIE, Devices
@@ -32,6 +34,7 @@ from .probe import ProbeAPI
 from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView, kinds_in
 from .receipts import Receipts
 from .story import in_the, lanes, many, moments, now_words, people_words, say, spans
+from .telling import Tell, Unclear, idea, rehearse, understand, wanted
 
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
@@ -102,6 +105,7 @@ class House:
         self.devices = Devices(mem)
         self.downloads = Downloads()
         self._tries: Optional[Tuple[datetime, List[str]]] = None
+        self._ideas: Optional[Tuple[datetime, List[Tuple[str, Dict[str, Any]]]]] = None
         self._guesser: Optional[Tuple[datetime, Any, Guesser, Dict[str, Dict[str, Any]]]] = None
         self.ha = HomeAssistantLink(mem, policy, self.api, boundaries=boundaries, watchers=self.watchers, clock=clock)
         self.model: Dict[str, Any] = {"checked": None, "up": None, "has_model": None, "name": self.model_name()}
@@ -231,6 +235,64 @@ class House:
         """The household's names for its pets, where there's one of a kind. Never sent to agents."""
         pets = self.household.profile()["pets"]
         return {p["kind"]: p["name"] for p in pets if p["name"] and p["count"] == 1 and sum(q["kind"] == p["kind"] for q in pets) == 1}
+
+    def named(self, text: str) -> str:
+        """An alert is kept as "the dog", because agents may hear it. The resident reads the pet's name."""
+        for kind, name in self.pet_names().items():
+            text = re.sub(rf"\b[Tt]he {re.escape(kind)}\b", lambda _: name, text)  # noqa: B023
+        return text
+
+    def alert(self, text: str, now: datetime) -> Dict[str, Any]:
+        """A sentence, read as an alert: what it was taken to mean, and how often it would have gone off here.
+        Raises `Unclear` with what's missing."""
+        return self._alert(understand(text, self.memory, now, self.tz, self.pet_names()), text, now)
+
+    def _alert(self, t: Tell, text: str, now: datetime) -> Dict[str, Any]:
+        names = self.pet_names()
+        return {"sentence": text, "words": t.words(names), "note": t.note, "tried": rehearse(t, self.memory, now, self.tz, names), "params": t.params(),
+                "have": next((w.id for w in self.watchers.list() if w.kind == "told" and Tell.load(w.params).words() == t.words()), "")}
+
+    def wants_alert(self, text: str, now: datetime) -> Optional[Dict[str, Any]]:
+        """For the ask box: "let me know when the doorbell rings" is an alert, not a question."""
+        try:
+            t = wanted(text, self.memory, now, self.tz, self.pet_names())
+        except Unclear as u:
+            return {"sentence": text, "unclear": str(u)}
+        return self._alert(t, text, now) if t is not None else None
+
+    def alert_for(self, question: str, a: Answer, now: datetime) -> List[str]:
+        """An alert that goes with an answer, as something to say: "Tell me if Biscuit hasn’t eaten by 9 am"."""
+        if a.source != "record":
+            return []
+        names = self.pet_names()
+        try:
+            x = read(question, self.memory, now, self.tz, names)
+            text = idea(x, self.memory, now, self.tz, names) if x is not None else ""
+            return [f"Tell me {text}"] if text and not self.alert(text, now)["have"] else []
+        except (Unclear, Unshared):
+            return []
+
+    def alert_ideas(self, now: datetime) -> List[str]:
+        """Alerts that make sense in this home, and wouldn't go off all the time. The ones it has are left out."""
+        if self._ideas and self._ideas[0] <= now < self._ideas[0] + timedelta(minutes=10):
+            ideas = self._ideas[1]
+        else:
+            names, prof, ideas = self.pet_names(), self.household.profile(), []
+            rooms = [c.room for c in self.memory.cameras()]
+            pet = next(iter(names), None) or next((p["kind"] for p in prof["pets"]), None)
+            entry = floor.entry_room(rooms)
+            for text in ([idea(Question("", "when", "pet_doing", pet, next(d for d in DOINGS if d.key == "eat")), self.memory, now, self.tz, names), f"when {names.get(pet) or f'the {pet}'} has been alone for 5 hours"] if pet else []) + \
+                    ["when the smoke alarm goes off", *([f"if a package has been {in_the(entry)} for 2 hours", f"when someone is {in_the(entry)} between midnight and 5 am"] if entry else []),
+                     *(["when a plant needs water"] if self.plants.status(now) else []), "when something unusual happens"]:
+                try:
+                    a = self.alert(text, now) if text else None
+                except Unclear:
+                    continue
+                if a and not a["tried"]["often"]:
+                    ideas.append((text, a["params"]))
+            self._ideas = (now, ideas)
+        have = {Tell.load(w.params).words() for w in self.watchers.list() if w.kind == "told"}
+        return [text for text, p in ideas if Tell.load(p).words() not in have][:5]
 
     def tries(self, now: datetime, view: Optional[PolicyView] = None) -> List[str]:
         """A few questions to start from: ones that have an answer in this home right now. For an agent, the
@@ -512,6 +574,8 @@ class House:
             await every("door", 2, lambda: self.door.deliver(app_url=env("PHONE_URL") or ""))
             await every("model", 60, self.check_model)
             await every("water", 60, lambda: self.plants.remind(self.clock()))   # also when the camera is off
+            if not self.bridge.paused:
+                await every("alerts", 30, lambda: self.watchers.check(self.clock()))      # "hasn't eaten by 9 am"
             await every("forget", 1800, lambda: self.forget_old(self.clock()))
             if any(s["enabled"] for s in self.sources.settings().values()):
                 await every("documents", 900, lambda: asyncio.to_thread(self.sources.sync))

@@ -30,15 +30,19 @@ MOST_NEW = 3
 @dataclass
 class Unusual:
     text: str
+    at: datetime                       # the first moment it could be told
     occasion: Optional["Occasion"] = None
     pet: str = ""
 
 
-def unusual(env: "_Env", days: List[datetime], over: bool = False) -> List[Unusual]:
-    """The day `env.now` is in, against `days`, the midnights of the days before it (newest first). `over`: that day has passed."""
+def unusual(env: "_Env", days: List[datetime], over: bool = False, alert: str = "") -> List[Unusual]:
+    """The day `env.now` is in, against `days`, the midnights of the days before it (newest first). `over`: that day
+    has passed. `alert`: one for each missed meal. "now" is what's to be told now, "tried" is all that would have
+    been: an alert goes off as soon as something is late, also when it comes after all."""
     from .answers import Occasion
     s, out, today0 = env.say, [], env.midnight
     minute = lambda t: (lambda x: x.hour * 60 + x.minute)(t.astimezone(env.tz))  # noqa: E731
+    when = lambda m: today0 + timedelta(minutes=round(m))  # noqa: E731
     now_m = minute(env.now)
     # A camera that's off now. For a day that's over: one that recorded nothing at all that day.
     off = {t["room"] for t in env.view.now(None, env.now) if not t["online"]} if not over else \
@@ -51,15 +55,19 @@ def unusual(env: "_Env", days: List[datetime], over: bool = False) -> List[Unusu
         if {o.room for o in before} & off:
             continue
         fed = [minute(o.start) for o in env.find(today0, env.now, q)]
-        late = [m for m in at if now_m >= m + LATE and not any(abs(f - m) <= 120 for f in fed)]
-        if late:
-            name = env.pet_name(pet)
-            out.append(Unusual(f"{name[:1].upper() + name[1:]} {'wasn’t' if over else 'hasn’t been'} seen eating around {' or '.join(env._clock(m) for m in late)}, as on most days", pet=pet))
+        late = [m for m in at if now_m >= m + LATE and not any(abs(f - m) <= 120 and not (alert == "tried" and f >= m + LATE) for f in fed)]
+        name = env.pet_name(pet)
+        for ms in ([[m] for m in late] if alert else [late] if late else []):
+            out.append(Unusual(f"{name[:1].upper() + name[1:]} {'wasn’t' if over else 'hasn’t been'} seen eating around {' or '.join(env._clock(m) for m in ms)}, as on most days", when(ms[0] + LATE), pet=pet))
 
-    people = env.ask("people")
-    firsts = [minute(v[0].start) for v in (env.find(d + SMALL_HOURS, d + timedelta(days=1), people) for d in days) if v]
-    if len(firsts) >= max(3, len(days) * 0.8) and not off and now_m >= max(median(firsts) + LATE, max(firsts) + 30) and not env.find(today0 + SMALL_HOURS, env.now, people):
-        out.append(Unusual(f"Nobody {'was in view all day' if over else 'has been in view yet today'}, and usually someone is by {env._clock(round(median(firsts)))}"))
+    # A delivery at the door isn't someone who's up.
+    home = lambda a, b: [max(o.start, a) for o in env.home(a, b) if o.end is None or o.end > a]  # noqa: E731
+    firsts = [minute(v[0]) for v in (home(d + SMALL_HOURS, d + timedelta(days=1)) for d in days) if v]
+    if len(firsts) >= max(3, len(days) * 0.8) and not off:
+        by = max(median(firsts) + LATE, max(firsts) + 30)
+        if now_m >= by and not home(today0 + SMALL_HOURS, when(by) if alert == "tried" else env.now):
+            where = "in view indoors" if env.door else "in view"
+            out.append(Unusual(f"Nobody {f'was {where} all day' if over else f'has been {where} yet today'}, and usually someone is by {env._clock(round(median(firsts)))}", when(by)))
 
     if env.now > today0:
         for room in sorted({c.room.lower() for c in env.view.cameras()}):
@@ -67,7 +75,7 @@ def unusual(env: "_Env", days: List[datetime], over: bool = False) -> List[Unusu
             tonight = env.find(today0, end, q)
             if tonight and not any(env.find(d, d + SMALL_HOURS, q) for d in days):
                 o = tonight[0]
-                out.append(Unusual(f"{'1 person was' if o.count == 1 else f'{o.count} people were'} {in_the(o.room)} {s.span(o.start, o.end)}, and nobody else was there at night in {len(days)} days", o))
+                out.append(Unusual(f"{'1 person was' if o.count == 1 else f'{o.count} people were'} {in_the(o.room)} {s.span(o.start, o.end)}, and nobody else was there at night in {len(days)} days", o.start, o))
 
     new = []
     kinds = ["object_appeared", "sound_detected"]
@@ -80,11 +88,11 @@ def unusual(env: "_Env", days: List[datetime], over: bool = False) -> List[Unusu
         known.add((e["kind"], e["subject"]))
         o = Occasion(t, t, e["room"], [e["id"]])
         if e["kind"] == "sound_detected":
-            new.append(Unusual(f"{SOUND_WORDS.get(e['subject'], e['text'])} {in_the(e['room'])} at {s.time(t)}, for the first time in {len(days)} days", o))
+            new.append(Unusual(f"{SOUND_WORDS.get(e['subject'], e['text'])} {in_the(e['room'])} at {s.time(t)}, for the first time in {len(days)} days", t, o))
         elif gone.get((e["subject"], e["room"]), env.now) - t >= STAYED:
             a = "" if many(e["subject"]) else "an " if e["subject"][:1] in "aeiou" else "a "
             text = f"{a}{e['subject']} turned up {spot(e['after'] or e['detail'] or '')}".rstrip()
-            new.append(Unusual(f"{text[:1].upper()}{text[1:]}, {in_the(e['room'])} at {s.time(t)}, for the first time in {len(days)} days", o))
+            new.append(Unusual(f"{text[:1].upper()}{text[1:]}, {in_the(e['room'])} at {s.time(t)}, for the first time in {len(days)} days", t, o))
     return out + new[:MOST_NEW]
 
 

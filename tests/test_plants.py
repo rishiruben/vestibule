@@ -303,10 +303,10 @@ def test_watchers_fire_on_plant_events(home):
     by = {}
     for a in alerts:
         by.setdefault(a["watcher_id"], []).append(a["text"])
-    assert by["fern-only"] == ["Fern only: Fern looks worse than usual (2/5, usually 3/5: brown tips) in living room"]
+    assert by["fern-only"] == ["Fern only: Fern looks worse than usual (2/5, usually 3/5: brown tips)"]
     # one alert per plant check (a watcher's usual rule), so the first finding is the one sent
-    assert sorted(by["plants"]) == ["Plants: Basil looks worse than usual (2/5, usually 3/5: brown tips) in living room",
-                                    "Plants: Fern looks worse than usual (2/5, usually 3/5: brown tips) in living room"]
+    assert sorted(by["plants"]) == ["Plants: Basil looks worse than usual (2/5, usually 3/5: brown tips)",
+                                    "Plants: Fern looks worse than usual (2/5, usually 3/5: brown tips)"]
 
 
 def test_agents_need_the_plants_permission_and_house_rules_apply(home):

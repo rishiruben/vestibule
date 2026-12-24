@@ -25,6 +25,7 @@ from .house import House, local_host
 from .memory import parse_iso, utc_iso
 from .names import env
 from .policy import DETAILS, KINDS, Grant
+from .telling import Tell, Unclear, plainly
 
 
 def _lan_ip() -> str:
@@ -135,11 +136,15 @@ def resident_routes(house: House) -> List[Route]:
             r = await house.tryout.ask_home(g, q)
             return JSONResponse({"answer": r.get("answer", ""), "refused": "" if r["ok"] else refusal(r["error"], r), "sources": r.get("sources", []),
                                  "held": house.receipts.held_words(r.get("_held", []), clock()), "warnings": r.get("warnings", []), **r.get("_shape", {})})
+        now, names = clock(), house.pet_names()
+        alert = house.wants_alert(q, now)
+        if alert is not None:
+            return JSONResponse({"alert": alert})
         # "And yesterday?" leans on the question before it: the page sends the chain along, and gets it back.
         after = [str(x)[:300] for x in body.get("after") or [] if isinstance(x, str)][-6:]
-        a = await ask(q, mem, llm=llm, now=clock(), tz=tz, names=house.pet_names(), after=after)
+        a = await ask(q, mem, llm=llm, now=now, tz=tz, names=names, after=after)
         chain = [*after, q] if after and follows(q) is not None else [q]
-        return JSONResponse({**a.to_dict(), "chain": chain, "next": follow_ups(a, chain, mem, clock(), tz, house.pet_names())})
+        return JSONResponse({**a.to_dict(), "chain": chain, "next": follow_ups(a, chain, mem, now, tz, names) + house.alert_for(chain[0], a, now)})
 
     # ------------------------------------------------------------------ boundaries
 
@@ -477,16 +482,43 @@ def resident_routes(house: House) -> List[Route]:
     from .watchers import WATCHER_KINDS, Watcher
 
     async def get_watchers(request: Request):
+        now, names = clock(), house.pet_names()
+        went: Dict[str, List[str]] = {}
+        for r in mem.db.execute("SELECT watcher_id, ts FROM alerts WHERE ts >= ? ORDER BY ts", (utc_iso(now - timedelta(days=7)),)):
+            went.setdefault(r["watcher_id"], []).append(r["ts"])
         return JSONResponse({
-            "watchers": [w.to_dict() for w in watchers.list()],
+            "watchers": [{**w.to_dict(), "words": Tell.load(w.params).words(names) if w.kind == "told" else "",
+                          "went": len(went.get(w.id, [])), "last": local_when(went[w.id][-1], tz, now) if w.id in went else ""} for w in watchers.list()],
+            "ideas": house.alert_ideas(now),
             "kinds": list(WATCHER_KINDS),
             "rooms": sorted({c.room for c in mem.cameras()}),
             "cameras": [{"id": c.id, "name": c.name, "room": c.room} for c in mem.cameras()],
         })
 
+    async def read_alert(request: Request):
+        """What a sentence would mean as an alert, while it's being typed. Nothing is saved."""
+        text = str((await request.json()).get("text") or "").strip()[:200]
+        try:
+            return JSONResponse(house.alert(text, clock()))
+        except Unclear as u:
+            return JSONResponse({"sentence": text, "unclear": str(u)})
+
     async def put_watcher(request: Request):
         body = await request.json()
         wid = request.path_params["watcher_id"]
+        old = watchers.get(wid)
+        if body.get("kind") == "told" or (old is not None and old.kind == "told"):
+            text = str(body.get("sentence") or "").strip()[:200]
+            if not text and (old is None or old.kind != "told"):
+                raise ValueError("say what you want to hear about")
+            a = house.alert(text, clock()) if text else None
+            on = bool(body.get("enabled", old.enabled if old is not None else True))
+            params = {**a["params"], "sentence": plainly(text)} if a else old.params
+            if a or (on and not old.enabled):             # it isn't about what came before
+                params = {**params, "since": utc_iso(clock())}
+            hook = str(body["webhook_url"] or "") if "webhook_url" in body else old.webhook_url if old else ""
+            w = watchers.save(Watcher(wid, a["words"] if a else old.name, "told", on, params, 300.0, hook))
+            return JSONResponse({**w.to_dict(), "words": w.name})
         w = Watcher(
             wid, str(body.get("name") or wid), str(body.get("kind") or ""),
             bool(body.get("enabled", True)), body.get("params") or {},
@@ -528,7 +560,8 @@ def resident_routes(house: House) -> List[Route]:
         hrs = float(request.query_params.get("hours", 24))
         items = watchers.alerts(since=now - timedelta(hours=max(0.0, hrs)), limit=100)
         return JSONResponse({"alerts": [
-            {**a, "time": local_time(a["ts"], tz), "when": local_when(a["ts"], tz, now)} for a in items
+            {**a, "text": house.named(a["text"]), "time": local_time(a["ts"], tz), "when": local_when(a["ts"], tz, now),
+             "date": parse_iso(a["ts"]).astimezone(tz).strftime("%Y-%m-%d")} for a in items
         ]})
 
     async def get_ladder(request: Request):
@@ -585,7 +618,7 @@ def resident_routes(house: House) -> List[Route]:
         R("/api/cameras/{camera_id}/disable", toggle_camera, ("POST",)),
         R("/api/ladder", get_ladder),
         R("/api/ladder/run", run_ladder, ("POST",)),
-        R("/api/watchers", get_watchers),
+        R("/api/watchers", get_watchers), R("/api/alerts/read", read_alert, ("POST",)),
         R("/api/watchers/{watcher_id}", put_watcher, ("PUT",)),
         R("/api/watchers/{watcher_id}", delete_watcher, ("DELETE",)),
         R("/api/alerts", get_alerts),

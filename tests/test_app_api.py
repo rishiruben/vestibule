@@ -10,7 +10,7 @@ from vestibule.boundaries import Boundaries, Rule
 from vestibule.bridge import Bridge
 from vestibule.changes import Change
 from vestibule.ingest import Pipeline
-from vestibule.memory import Memory
+from vestibule.memory import Memory, utc_iso
 from vestibule.policy import Policy
 from vestibule.scene import normalize
 from vestibule.web import build_app
@@ -324,7 +324,8 @@ def test_what_an_agent_could_work_out_shows_up_where_you_decide(a):
     out_every_day(a)
     tell = lambda access, **k: a.c.post("/api/could-tell", json={"access": access, "detail": "summary", **k}).json()  # noqa: E731
     r = tell({"kitchen": ["objects"]})
-    assert (r["state"], r["stop"], r["answer"]) == ("yes", ["objects"], "Yes, mostly") and r["told"] == r["out"] and r["rows"][-2]["bars"] == [[540, 1020]]
+    assert (r["state"], r["stop"], r["answer"]) == ("yes", ["objects"], "Yes, mostly") and r["told"] == r["out"] and r["rows"][-3]["bars"] == [[540, 1020]]
+    assert r["rows"][-2]["bars"] == [[540, 1020], [1260, 1440]]            # and nobody was seen from then until 3 pm today, so they weren't asleep
     assert tell({"kitchen": ["pets"]})["state"] == "no" and tell({"living": ["objects"]})["state"] == "no"
     assert a.c.post("/api/could-tell", json={"access": {"attic": ["objects"]}}).status_code == 400
     # On the agent's own page, and in the list.
@@ -344,3 +345,50 @@ def test_what_an_agent_could_work_out_shows_up_where_you_decide(a):
     # Forgetting the old days leaves nothing to measure.
     a.m.db.execute("DELETE FROM events WHERE ts < ?", ((NOW - timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ"),))
     assert tell({"kitchen": ["objects"]})["state"] == "early"
+
+
+def test_alerts_are_written_the_way_you_would_say_them(a):
+    """Typed in the Alert box, added, read back, and saved. Unclear words say so, and nothing is saved."""
+    a.ev("living", 9, "sound_detected", "doorbell"); a.ev("living", 33, "sound_detected", "doorbell")
+    a.ev("living", 8.5, "object_appeared", "package", detail="mat", after="mat")
+    read = lambda text: a.c.post("/api/alerts/read", json={"text": text}).json()  # noqa: E731
+    r = read("let me know when the doorbell rings")
+    assert (r["words"], r["tried"]["times"], r["note"]) == ("When the doorbell rings", 2, "")
+    assert read("when it rains") == {"sentence": "when it rains", "unclear": "Vestibule doesn’t know “rains”. An alert can be about people, a pet, a thing, a room, a sound or a plant."}
+    assert read("if a package has been in the living room for 2 hours")["words"] == "When the package has been in the living room for 2 hours"
+    # Adding it is the sentence, not a form: what it was read as is what's kept.
+    w = a.c.put("/api/watchers/alerts-bell", json={"kind": "told", "sentence": "let me know when the doorbell rings"}).json()
+    assert (w["name"], w["words"], w["params"]["sentence"]) == ("When the doorbell rings", "When the doorbell rings", "when the doorbell rings")
+    assert w["params"]["since"] == utc_iso(NOW) and w["params"]["about"] == "sound"
+    assert read("when the doorbell rings")["have"] == "alerts-bell"          # the same thing again, said another way
+    # It went off, and the page says what it was and when.
+    a.ev("living", 1, "sound_detected", "doorbell")
+    a.house.watchers.evaluate("living", [Change("sound_detected", "doorbell")], NOW - timedelta(hours=1))
+    one = a.c.get("/api/watchers").json()
+    [bell] = [x for x in one["watchers"] if x["id"] == "alerts-bell"]
+    assert (bell["words"], bell["went"], bell["last"]) == ("When the doorbell rings", 1, "today at 2:00 pm")
+    assert all(isinstance(x, str) for x in one["ideas"]) and "when the smoke alarm goes off" in one["ideas"]
+    # Changed, and switched off, in your own words.
+    off = a.c.put("/api/watchers/alerts-bell", json={"enabled": False}).json()
+    assert off["enabled"] is False and off["params"]["sentence"] == "when the doorbell rings"
+    # Changing its words doesn't switch it on again. Switching it on does, and it isn't about what came before.
+    changed = a.c.put("/api/watchers/alerts-bell", json={"sentence": "when someone is in the living room at night"}).json()
+    assert (changed["name"], changed["enabled"]) == ("When someone is in the living room, between 10 pm and 6 am", False)
+    a.t = NOW + timedelta(hours=1)
+    on = a.c.put("/api/watchers/alerts-bell", json={"enabled": True}).json()
+    assert on["enabled"] and on["name"] == changed["name"] and on["params"]["since"] == utc_iso(a.t)
+    assert a.c.put("/api/watchers/new-alert", json={"kind": "told", "sentence": "when it rains"}).status_code == 400
+    assert a.c.put("/api/watchers/new-alert", json={"kind": "told"}).status_code == 400
+
+
+def test_a_question_offers_the_alert_that_goes_with_it(a):
+    for hours in (8, 32, 56, 80):                                        # 7 am, four days running
+        a.ev("kitchen", hours, "food_appeared", "dog food"); a.ev("kitchen", hours, "pet_appeared", "dog", detail="eating")
+    a.m.db.execute("UPDATE state SET updated=?", (utc_iso(NOW),))
+    r = a.c.post("/api/ask", json={"question": "When did the dog last eat?"}).json()
+    assert r["answer"].startswith("The dog last ate at 7:00 am"), r["answer"]
+    assert r["next"] == ["Tell me if the dog hasn’t eaten by 8 am"], r["next"]
+    assert a.c.post("/api/ask", json={"question": "When did the doorbell ring?"}).json()["next"] == ["Tell me when the doorbell rings"]
+    asked = a.c.post("/api/ask", json={"question": "let me know when the doorbell rings"}).json()
+    assert asked["alert"]["words"] == "When the doorbell rings" and "answer" not in asked
+    assert a.c.post("/api/ask", json={"question": "alert me when it rains"}).json()["alert"]["unclear"].startswith("Vestibule doesn’t know")

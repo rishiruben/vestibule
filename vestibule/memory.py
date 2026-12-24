@@ -18,12 +18,17 @@ import re
 import secrets
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from .changes import Change, Fact, canon_name
 from .scene import Scene
+
+# A camera whose things come from close-ups says so among its facts. In view there is what a close-up found and
+# hasn't seen go since. It can miss that something was taken, so after this long without a word it's "last seen".
+BY_CLOSEUPS: Fact = ("things", "close-ups")
+THINGS_KEPT = timedelta(days=2)
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -43,6 +48,7 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT, before TEXT, after TEXT, text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ev_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS ev_camera ON events(camera_id, ts);
 CREATE INDEX IF NOT EXISTS ev_subject ON events(subject);
 CREATE TABLE IF NOT EXISTS state (
   camera_id TEXT PRIMARY KEY REFERENCES cameras(id) ON DELETE CASCADE,
@@ -59,7 +65,10 @@ def utc_iso(dt: datetime) -> str:
 
 
 def parse_iso(s: str) -> datetime:
-    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    """What utc_iso wrote, and nothing else. Called for every change on a page, so not with the slow strptime."""
+    if len(s) != 20 or s[19] != "Z":
+        raise ValueError(f"not a time from the record: {s[:40]!r}")
+    return datetime.fromisoformat(s)
 
 
 @dataclass
@@ -252,6 +261,7 @@ class Memory:
         for cid in ids:
             r = self.db.execute("SELECT facts, updated, tags FROM state WHERE camera_id=?", (cid,)).fetchone()
             facts = [tuple(f) for f in json.loads(r["facts"])] if r else []
+            found = self._put_down(cid, r["updated"]) if BY_CLOSEUPS in facts else {}
             cam = cams.get(cid)
             out.append({
                 "camera_id": cid, "camera": cam.name if cam else cid, "room": cam.room if cam else "unknown",
@@ -259,12 +269,21 @@ class Memory:
                 "people": next((int(f[1]) for f in facts if f[0] == "people"), 0),
                 "activities": sorted(f[1] for f in facts if f[0] == "activity"),
                 "pets": sorted({(f[1], f[2]) for f in facts if f[0] == "pet"}),
-                "objects": sorted({(f[1], f[2]) for f in facts if f[0] == "object"}),
+                "objects": sorted({(f[1], f[2]) for f in facts if f[0] == "object"} | {(o, e["after"] or e["detail"] or "") for o, e in found.items()}),
                 "tags": json.loads(r["tags"]) if r else [],
+                "thing_tags": {o: json.loads(e["tags"] or "[]") for o, e in found.items()},   # what a house rule may hide it by
                 "online": self.online(cid, r["updated"] if r else None, now_ts),
                 "presence_shared": True,   # a policy view says False where an agent mustn't know who's there
             })
         return out
+
+    def _put_down(self, camera_id: str, updated: str) -> Dict[str, Any]:
+        """The things close-ups found on this camera and haven't seen go, by name. In a drawer isn't in view."""
+        last: Dict[str, Any] = {}
+        for e in self.db.execute("SELECT subject, kind, detail, after, tags FROM events WHERE camera_id=? AND ts >= ? AND kind IN "
+                                 "('object_appeared','object_moved','object_gone') ORDER BY ts, id", (camera_id, utc_iso(parse_iso(updated) - THINGS_KEPT))):
+            last[e["subject"]] = e
+        return {o: e for o, e in last.items() if e["kind"] != "object_gone" and "(put away)" not in (e["detail"] or "")}
 
     def add_events(self, camera_id: str, ts: datetime, changes: List[Change], summary: str,
                    change_tags: Optional[List[Iterable[str]]] = None) -> Optional[int]:
@@ -321,17 +340,14 @@ class Memory:
         for st in self.now():
             for obj, loc in st["objects"]:
                 if match(obj):
-                    hits.append({"object": obj, "location": loc, "camera": st["camera"], "room": st["room"],
-                                 "since": None, "seen_now": True, "updated": st["updated"]})
+                    # When it arrived there: the latest appear/move event for it on this camera.
+                    ev = self.db.execute(
+                        "SELECT ts, id FROM events WHERE subject=? AND camera_id=? AND kind IN ('object_appeared','object_moved') "
+                        "ORDER BY ts DESC, id DESC LIMIT 1", (obj, st["camera_id"])).fetchone()
+                    hits.append({"object": obj, "location": loc, "camera": st["camera"], "room": st["room"], "seen_now": True,
+                                 "updated": st["updated"], "since": ev["ts"] if ev else None, "event_id": ev["id"] if ev else None})
         if hits:
-            # Attach when it arrived there (latest appear/move event for that object).
-            for h in hits:
-                ev = self.db.execute(
-                    "SELECT ts, id FROM events WHERE subject=? AND kind IN ('object_appeared','object_moved') "
-                    "ORDER BY ts DESC, id DESC LIMIT 1", (h["object"],)).fetchone()
-                h["since"] = ev["ts"] if ev else None
-                h["event_id"] = ev["id"] if ev else None
-            return hits
+            return sorted(hits, key=lambda h: h["since"] or "", reverse=True)      # carried to another room: the latest word counts
         rows = self.db.execute(
             "SELECT e.*, c.name AS camera, c.room AS room FROM events e JOIN cameras c ON c.id=e.camera_id "
             "WHERE e.kind IN ('object_appeared','object_moved','object_gone') ORDER BY e.ts DESC, e.id DESC").fetchall()

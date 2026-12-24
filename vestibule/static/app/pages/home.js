@@ -3,6 +3,7 @@ import { drawPlan } from "../plan.js";
 import { momentList } from "../moments.js";
 import { requestCard } from "../door.js";
 import { askBox } from "../ask.js";
+import { whatWentOff } from "../tell.js";
 import { lens, lensPicker, setDoor, state } from "../main.js";
 import { roomSheet } from "../room.js";
 
@@ -33,7 +34,7 @@ export default function home(ctx) {
       at.asks([d.as, d.asks, d.as ? d.tries : 0], () => [askBox(d.tries, d.as), d.as ? null : d.asks.map((q) => questionCard(q, load))]);
       drawPlanPart();
       at.door([d.requests, d.agents.map((a) => [a.id, a.name, a.paused, a.today, a.extras]), d.door], () => door(d, load));
-      at.alerts([d.alerts], () => (d.alerts.length ? [h("h2", "Alerts today"), h("ul.guests", d.alerts.slice(0, 3).map((a) => h("li", h("span", a.text.split(": ")[0]), h("span.dim", a.time)))), h("a.small", { href: "#/alerts" }, "All alerts")] : null));
+      at.alerts([d.alerts], () => (d.alerts.length ? [h("h2", "Alerts today"), h("ul.guests", d.alerts.slice(0, 3).map((a) => h("li", h("span", whatWentOff(a).what), h("span.dim", a.time)))), h("a.small", { href: "#/alerts" }, "All alerts")] : null));
       if (at.today([d.moments, d.as, d.pets], () => today(d, load)) && before) for (const m of d.moments) if (!before.has(m.events[0])) $(`[data-id="m-${m.events[0]}"]`, at.todayEl)?.classList.add("fresh");
     } catch (e) { if (!data) fill(el, problem(e, load)); }
   }

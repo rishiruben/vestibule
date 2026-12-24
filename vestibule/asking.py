@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, tzinfo
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import when as time_words
+from .story import outdoors
 from .when import MEALS, When
 
 VOCAB_DAYS = 60
@@ -78,14 +79,13 @@ SAME_ROOM = (("living room", "lounge", "family room", "sitting room", "den"), ("
 _NOT_A_NAME = r"(?!(?:the|a|an|this|that|which|what|my|our|your|his|her|their|any|every|each|another|same|other|one|in|on|at|to|from|of|near|by|inside|into|empty) )"
 OTHER_ROOM = (rf"{_NOT_A_NAME}(?:[a-z']+ )?(?:bedroom|bathroom|kitchen|office|cellar|loft|shed|barn|pantry|closet|studio|library|terrace|deck|pool|roof|workshop|conservatory|sunroom|mudroom"
               rf"|foyer|lobby|landing|greenhouse)|{_NOT_A_NAME}[a-z']+ room")
-OUTDOORS = ("porch", "front porch", "garden", "backyard", "yard", "patio", "balcony", "driveway")
 
 # Words that say nothing of their own here. Anything else has to be understood.
 FILLER = set("""a an the my our your their his her its this that these those there here it is are was were be been being am do does did done doing has have had having can could
 in on at to of for from with by into onto near around inside outside through up down out off over and or but if so as then just really actually please thanks thank you hey hi hello ok okay
 tell me know show give find let see check how what when where which who long much many often time times ago since last first latest recent recently most total amount number any some all every each
 ever yet still already again else happen happens happened happening going gone go goes went come comes came get gets got take takes took leave leaves left arrive arrived arrives arriving return
-returned enter entered pick picked removed remove disappear disappeared leaving visit visits visited stay stayed stays spend spends spent sit sat stand stood use used using home house apartment flat place room rooms camera cameras view seen saw looks look
+returned enter entered pick picked removed remove disappear disappears disappeared appear appears appeared leaving visit visits visited stay stayed stays spend spends spent sit sat stand stood use used using home house apartment flat place room rooms camera cameras view seen saw looks look
 like about approximately roughly exactly usually normally typically generally average usual normal typical routine routines habit habits schedule day days hour hours minute minutes week not no yes
 once twice somewhere anywhere something anything everything nothing thing things move moved moves moving put away lose lost forget forgot themselves also too latest start started starts begin began turn turned turns
 show showed shown miss missed new news summary recap one's it's that's there's what's where's when's how's didn't doesn't don't isn't wasn't aren't weren't hasn't haven't hadn't""".split())
@@ -111,6 +111,7 @@ class Question:
     pet: str = ""                          # "how long was the dog alone": the pet that was
     yes: bool = False                      # a yes-or-no question. Not "has nobody fed the dog?": there, either word would mislead
     outside: bool = False                  # "did the dog go out?": the rooms are the ones outdoors
+    spot: str = ""                         # "on the counter": understood, but answers and alerts go by the room
 
     @property
     def who(self) -> bool:
@@ -171,9 +172,11 @@ def follows(question: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def read(question: str, view, now: datetime, tz: tzinfo, names: Optional[Dict[str, str]] = None, after: Sequence[str] = ()) -> Optional[Question]:
+def read(question: str, view, now: datetime, tz: tzinfo, names: Optional[Dict[str, str]] = None, after: Sequence[str] = (),
+         missed: Optional[List[str]] = None) -> Optional[Question]:
     """What a question asks, or None when it isn't fully understood. `names` are the pets' own names
-    ({"dog": "Biscuit"}), `after` are the questions it leans on, for "and yesterday?"."""
+    ({"dog": "Biscuit"}), `after` are the questions it leans on, for "and yesterday?". The words that weren't
+    understood are added to `missed`."""
     q = re.sub(r"\s+", " ", re.sub(r"[\u2018\u2019]", "'", question.lower())).strip()
     if after and follows(question) is not None:
         return _follow_up(follows(question) or "", after, view, now, tz, names)
@@ -188,7 +191,11 @@ def read(question: str, view, now: datetime, tz: tzinfo, names: Optional[Dict[st
     away = take(r"(?:while|when|since|as) (?:(?:i|we|everyone|everybody|they|the (?:house|home|family))(?:'re|'m|'ve)? ?(?:was|were|is|are|have been|has been)? ?(?:all )?"
                 r"(?:out|away|gone|not home|empty|left|at work|not in|not here|not there)|(?:nobody|no one)(?:'s)? ?(?:was|is)? ?(?:home|at home|in|here|there|around))")
     alone = take(r"(?:home |left |all )?(?:alone|by (?:him|her|it)self|unattended|on (?:his|her|its) own)") or take(r"empty|unoccupied|unused") \
-        or take(r"(?:was|were|been|are|is) (?:(?:i|we|everyone|everybody|they) )?(?:all )?(?:out|away|gone)(?! to)")
+        or take(r"(?:was|were|been|are|is) (?:(?:i|we|everyone|everybody|they) )?(?:all )?(?:out|away|gone)(?! to)") \
+        or take(r"(?:nobody|no ?one)(?:'s| was| is| has| been| has been)? (?:at home|home|around|here)")
+    if alone and re.search(r"\b(?:out|away|gone)$", alone) and not re.search(r"\b(?:i|we|everyone|everybody|they|family|people|nobody|no one|someone|somebody|anyone|anybody)\b", q):
+        words.rest += f" {alone} "                        # "the keys are gone", "is the dog out": about them, not about us
+        alone = None
     unusual = take(r"unusual|odd|strange|weird|out of the ordinary|different|abnormal")
     compare = take(r"(?:more|less|longer|shorter|earlier|later|better|worse)(?: often)?(?: \w+)?(?: \w+)? than (?:usual|normal|always|other days|most days)")
     ended = take(r"wak(?:e|es|ing)(?: up)?|woke(?:n)?(?: up)?|g[eo]t up") and "sleep" or take(r"finish(?:ed|es)?|stop(?:ped|s)?|ended|ends?|done with|(?:until|till) (?:when|what time)")
@@ -244,10 +251,9 @@ def read(question: str, view, now: datetime, tz: tzinfo, names: Optional[Dict[st
             if take(p):
                 thing = next((t for t in vocab["thing"] if t == key or key in t.split() or re.fullmatch(p, t)), key)
                 break
-    if thing:                                             # "on the counter": the answer says where it is
-        for place in vocab["place"]:
-            take(re.escape(place))
-    food = "" if thing or sound else next((f for f in vocab["food"] if take(re.escape(f) + "s?")), "")
+    food = "" if thing or sound else next((f for f in vocab["food"] if take(re.escape(f) + "s?")), "") or (take("food") and "food") or ""
+    if thing or food:                                     # "on the counter": the answer says where it is
+        out.spot = next(filter(None, [take(re.escape(place)) for place in (*vocab["place"], "table", "counter")]), "") or ""
     if doing is None and not (thing or food or sound or plants or sensor):
         for a in vocab["pet_doing" if pet else "doing"]:       # a word only this home's model uses: "knitting"
             stem = next((x[:max(4, len(x) - 3)] for x in re.findall(r"[a-z]{4,}", a) if x not in FILLER), "")
@@ -264,6 +270,8 @@ def read(question: str, view, now: datetime, tz: tzinfo, names: Optional[Dict[st
     if left and len(left) <= 3 and " ".join(left) in q and re.match(r"(?:so |hey |ok |okay |please )*where\b", q) and not (sensor or plants or sound or pet or mention or thing or food or doing or relative or named) and set(people) <= {"i", "me", "we", "us"}:
         thing, left, people = " ".join(left), [], []      # "where is my umbrella?": nothing here was ever called that, and that's an answer
     if left:
+        if missed is not None:
+            missed += [w for w in left if w not in missed]
         return None
     whats = [k for k, v in (("sensor", sensor), ("plant", plants), ("sound", sound), ("pet", pet), ("mention", mention), ("thing", thing), ("food", food)) if v]
     if len(whats) > 1:
@@ -272,13 +280,13 @@ def read(question: str, view, now: datetime, tz: tzinfo, names: Optional[Dict[st
     if doing and (what in ("sensor", "plant", "sound", "mention", "thing") or (what == "food" and doing.key not in ("eat", "drink", "cook")) or (what == "pet" and not doing.pets)):
         return None
     if not out.rooms and not away and not alone and (what == "pet" and re.search(r"\b(?:out|outside)\b", q) or not what and re.search(r"\boutside\b", q)):
-        out.rooms, out.outside = sorted(r for r in known if r in OUTDOORS) or None, True
+        out.rooms, out.outside = sorted(r for r in known if outdoors(r)) or None, True
         if out.rooms is None:
             return None                                   # no camera looks outside, so there's no telling
 
     out.doing, out.hours = doing, MEALS[meal.group(1)] if meal else None
     out.about = {"pet": "pet_doing" if doing else "pet"}.get(what, what) or ("activity" if doing else "people" if people or relative or named or alone or away or ended else "anything")
-    out.subject = {"sensor": sensor, "plant": plant, "sound": sound, "pet": pet, "mention": mention, "thing": thing, "food": food}.get(what, "")
+    out.subject = {"sensor": sensor, "plant": plant, "sound": sound, "pet": pet, "mention": mention, "thing": thing, "food": "" if food == "food" else food}.get(what, "")
     if re.search(r"\bmiss(?:ed)?\b", q) and out.about == "people":       # "what did I miss?"
         out.about, people = "anything", []
     out.gone = out.about == "thing" and re.search(r"\b(?:gone|disappear\w*|taken|took|take|picked|removed)\b", q) is not None

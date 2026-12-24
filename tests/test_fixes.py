@@ -116,7 +116,7 @@ def test_item_alerts_work_with_closeups_on(home):
             pipe.closeup_tick("porch", b"", normalize({"people": 0}), ts)
             await pipe.drain_closeups()
     asyncio.run(go())
-    assert [a["text"] for a in ws.alerts()] == ["Parcels: package appeared at front step in porch"]
+    assert [a["text"] for a in ws.alerts()] == ["Parcels: The package turned up on the front step, on the porch"]
 
 
 def test_every_alert_reaches_its_webhook_and_a_failed_one_is_tried_again(home):
@@ -140,7 +140,7 @@ def test_every_alert_reaches_its_webhook_and_a_failed_one_is_tried_again(home):
     br.submit("porch", jpeg(), NOW)
     asyncio.run(br.process_next())
     br.submit("porch", jpeg(), NOW)                 # nothing moved: no model call, but this frame confirms the arrival
-    assert [a["text"] for a in ws.alerts()] == ["Someone: 1 person arrived in porch"]
+    assert [a["text"] for a in ws.alerts()] == ["Someone: 1 person on the porch"]
     assert asyncio.run(br.deliver_alerts()) == 0 and len(sent) == 1
     up["ok"] = True
     assert asyncio.run(br.deliver_alerts()) == 1 and asyncio.run(br.deliver_alerts()) == 0
@@ -150,7 +150,7 @@ def test_every_alert_reaches_its_webhook_and_a_failed_one_is_tried_again(home):
     # sounds raise alerts outside the bridge; they go through the same door
     ws.save(Watcher("sensor", "Door", "sensor_change", True, {}, 0.0, hook))
     ws.evaluate("porch", [Change("sensor_changed", "front door", "on", after="front door opened")], NOW)
-    assert asyncio.run(br.deliver_alerts()) == 1 and "front door opened" in sent[-1]
+    assert asyncio.run(br.deliver_alerts()) == 1 and "front door opened" in sent[-1].lower()
 
 
 def test_request_counts_are_not_capped(home):

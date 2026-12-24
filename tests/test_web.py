@@ -158,7 +158,7 @@ def test_sample_home_builds_all_features(tmp_path):
     spec.loader.exec_module(mod)
 
     mem = mod.build(tmp_path / "sample.db")
-    assert len(Watchers(mem).list()) == 2
+    assert len(Watchers(mem).list()) == 3
     assert len(Watchers(mem).alerts()) >= 1
     assert any(x["kind"] == "cross_room_move" for x in stitch_object_trail(mem, "keys"))
     rt = routine_baseline(mem, now=mod.evening(), tz=ZoneInfo("America/New_York"))

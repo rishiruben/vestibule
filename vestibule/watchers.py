@@ -1,4 +1,5 @@
-"""Local watchers and policy-filtered alerts (zero cloud egress, obeys boundaries & cooldowns)."""
+"""Alerts for the resident: when something happens, and (telling.py) when it hasn't by a certain time, has gone
+on for too long, or is unusual. They stay in the house; a webhook on the home network gets them within the house rules."""
 from __future__ import annotations
 
 import json
@@ -14,8 +15,9 @@ from .changes import Change
 from .memory import Memory, parse_iso, utc_iso
 from .policy import EVENT_KIND
 from .privacy import is_local_url
+from .telling import KIND_OF, Tell, due, places, right_then, strange, told, usual_rooms
 
-WATCHER_KINDS = ("item_appeared", "room_activity", "pet_event", "any_watch_item", "sensor_change", "plant_event")
+WATCHER_KINDS = ("item_appeared", "room_activity", "pet_event", "any_watch_item", "sensor_change", "plant_event", "told")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watchers (
@@ -63,11 +65,14 @@ class Watchers:
         self.memory = memory
         self.db = memory.db
         self.boundaries = boundaries
+        self._looked: Dict[str, datetime] = {}
         self.db.executescript(SCHEMA)
         have = {r["name"] for r in self.db.execute("PRAGMA table_info(alerts)")}
         if "attempts" not in have:   # webhook sends: tries so far, and how it ended (sent, withheld, failed)
             self.db.execute("ALTER TABLE alerts ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
             self.db.execute("ALTER TABLE alerts ADD COLUMN outcome TEXT NOT NULL DEFAULT ''")
+        if "home" not in have:       # it went off because nobody was home, or someone came home
+            self.db.execute("ALTER TABLE alerts ADD COLUMN home INTEGER NOT NULL DEFAULT 0")
         self.db.commit()
 
     @staticmethod
@@ -84,6 +89,11 @@ class Watchers:
             for k in (start, end):
                 if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(k or "")):
                     raise ValueError("time window needs start and end like 22:00")
+        if w.kind == "told":
+            try:
+                Tell.load(w.params).words()
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise ValueError("this alert isn't complete") from None
         if w.webhook_url and not is_local_url(w.webhook_url):
             raise ValueError("webhook URL must be a loopback/LAN address")
 
@@ -128,14 +138,18 @@ class Watchers:
         rooms = [str(x).strip().lower() for x in (w.params.get("rooms") or []) if str(x).strip()]
         if rooms and room.lower() not in rooms:
             return False
-        start, end = w.params.get("start"), w.params.get("end")
-        if start and end:
-            tz = self.boundaries.tz if self.boundaries is not None else timezone.utc
-            if not in_window(ts, str(start), str(end), tz):
-                return False
-        return True
+        start, end, days = w.params.get("start"), w.params.get("end"), w.params.get("days")
+        if start and end and not in_window(ts, str(start), str(end), self.tz):
+            return False
+        return not days or ts.astimezone(self.tz).weekday() in days
+
+    @property
+    def tz(self):
+        return self.boundaries.tz if self.boundaries is not None else timezone.utc
 
     def _matches_change(self, w: Watcher, c: Change, household=None) -> bool:
+        if w.kind == "told":
+            return Tell.load(w.params).matches(c)
         if w.kind == "item_appeared":
             if c.kind not in ("object_appeared", "object_moved"):
                 return False
@@ -199,29 +213,75 @@ class Watchers:
             if self._in_cooldown(w.id, camera_id, ts, w.cooldown_s):
                 continue
             for idx, c in enumerate(changes):
-                if not self._matches_change(w, c, household=household):
+                t = Tell.load(w.params) if w.kind == "told" else None
+                if not self._matches_change(w, c, household=household) or (t is not None and not right_then(t, self.memory, ts, self.tz)):
                     continue
                 ctags = change_tags[idx] if change_tags and idx < len(change_tags) else []
-                merged = sorted(set(tags) | set(ctags))
+                merged, home = sorted(set(tags) | set(ctags)), int(t is not None and (t.away or t.back))
                 if self.boundaries is not None and self.boundaries.record_blocked_by_tags(merged):
                     continue
-                text = f"{w.name}: {c.text()} in {room}"
+                text = told(c, room, {}) if t is not None else f"{w.name}: {told(c, room, {})}"
                 cur = self.db.execute(
-                    "INSERT INTO alerts(watcher_id, ts, camera_id, room, kind, subject, text, tags) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
-                    (w.id, utc_iso(ts), camera_id, room, c.kind, c.subject, text, json.dumps(merged)),
+                    "INSERT INTO alerts(watcher_id, ts, camera_id, room, kind, subject, text, tags, home) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (w.id, utc_iso(ts), camera_id, room, c.kind, c.subject, text, json.dumps(merged), home),
                 )
                 emitted.append({
                     "id": cur.lastrowid, "watcher_id": w.id, "ts": utc_iso(ts),
                     "camera_id": camera_id, "camera": cam_name, "room": room,
                     "kind": c.kind, "subject": c.subject, "text": text,
-                    "tags": merged, "delivered": False,
+                    "tags": merged, "delivered": False, "home": home,
                 })
                 break  # one alert per watcher per evaluation (cooldown starts)
 
         if emitted:
             self.db.commit()
         return emitted
+
+    def check(self, now: datetime) -> int:
+        """The alerts that go by the clock: something hasn't happened by a time, has gone on for too long, or is
+        unusual. Each is told once. Runs every half minute or so; returns how many went off."""
+        n = 0
+        for w in self.list(enabled_only=True):
+            t = Tell.load(w.params) if w.kind == "told" else None
+            if t is None or (t.shape == "happens" and not t.away):
+                continue
+            since = parse_iso(w.params["since"]) if w.params.get("since") else None
+            if t.shape == "unusual":
+                if now - self._looked.get(w.id, now - timedelta(days=1)) < timedelta(minutes=10):
+                    continue
+                self._looked[w.id] = now
+                found = [(u.text + ".", o, u.pet) for u, o in strange(t, self.memory, now, self.tz) if since is None or o.start >= since]
+            else:
+                found = [((o.words or t.went_off()) + "." + self._dark(t, now), o, "") for o in due(t, self.memory, now, self.tz, since)]
+            for text, o, pet in found:
+                rows = self.db.execute(f"SELECT kind, subject, camera_id, tags FROM events WHERE id IN ({','.join('?' * len(o.events))})", o.events).fetchall() if o.events else []
+                if t.shape not in ("unusual", "happens"):
+                    kind, subject, (cam, room) = KIND_OF[t.about], t.subject or "people", places(t, self.memory, o)
+                elif rows:
+                    kind, subject, cam, room = rows[0]["kind"], rows[0]["subject"], rows[0]["camera_id"], o.room
+                else:                              # something that didn't happen: that's about every room
+                    kind, subject, cam, room = "pet_activity" if pet else "left", pet or "people", "*", ""
+                if self.db.execute("SELECT 1 FROM alerts WHERE watcher_id=? AND subject=? AND ABS(STRFTIME('%s', ts) - STRFTIME('%s', ?)) <= ?",
+                                   (w.id, subject, utc_iso(o.start), 0 if t.shape == "unusual" else w.cooldown_s)).fetchone():
+                    continue                       # told already
+                tags = sorted({x for r in rows for x in json.loads(r["tags"] or "[]")})
+                self.db.execute("INSERT INTO alerts(watcher_id, ts, camera_id, room, kind, subject, text, tags, home) VALUES (?,?,?,?,?,?,?,?,?)",
+                                (w.id, utc_iso(o.start), cam, room, kind, subject, text, json.dumps(tags), int(t.away)))
+                n += 1
+        if n:
+            self.db.commit()
+        return n
+
+    def _dark(self, t: Tell, now: datetime) -> str:
+        """A camera that's off can't have seen it: say so, rather than sound sure."""
+        off = sorted({s["room"] for s in self.memory.now(None, now) if not s["online"]})
+        mine = usual_rooms(t, self.memory, now, self.tz) if off else []
+        off = [r for r in off if r.lower() in mine]
+        if not off:
+            return ""
+        which = f"The {off[0]} camera is" if len(off) == 1 else f"{len(off)} cameras are"
+        return f" {which} off or offline, so {'it may have been missed' if t.absent or t.shape == 'not_by' else 'that may have changed'}."
 
     def alerts(self, since: Optional[datetime] = None, limit: int = 50) -> List[Dict[str, Any]]:
         q, args = "SELECT * FROM alerts", []
@@ -284,11 +344,17 @@ class Watchers:
                 await http.aclose()
         return sent
 
-    @staticmethod
-    def _shareable(sf, a: Dict[str, Any]) -> bool:
+    def gives_away(self, a: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """The facts an alert tells. Each has to be allowed before anyone outside hears it, whether that's an agent or
+        a webhook. "Nobody has been in view for 5 hours" is about every room. So is "a dog barked" from an alert for
+        when nobody is home: whoever hears it knows that nobody is. Empty means there's no telling: then nobody does."""
+        every = [c.id for c in self.memory.cameras()]
+        out = [{**a, "camera_id": c} for c in (every if a["camera_id"] == "*" else [a["camera_id"]])]
+        return out + [{**a, "camera_id": c, "kind": "left", "subject": "people"} for c in every] if out and a["home"] else out
+
+    def _shareable(self, sf, a: Dict[str, Any]) -> bool:
         """A webhook is the outside of the house: the same house rules as for agents."""
-        ts = parse_iso(a["ts"])
-        dk = EVENT_KIND.get(a["kind"], "objects")
-        return not (sf.hide_presence and dk == "presence") and sf.camera(a["camera_id"], ts, count=False) \
-            and sf.allows_fact(a["camera_id"], dk, a["subject"], count=False) \
-            and sf.text(a["text"], a["subject"], tags=a.get("tags") or [])
+        ts, facts = parse_iso(a["ts"]), [(f["camera_id"], EVENT_KIND.get(f["kind"], "objects"), f["subject"]) for f in self.gives_away(a)]
+        return bool(facts) and sf.text(a["text"], a["subject"], tags=a.get("tags") or []) \
+            and not (sf.hide_presence and any(k in ("presence", "activities") for _, k, _ in facts)) \
+            and all(sf.camera(c, ts, count=False) and sf.allows_fact(c, k, who, count=False) for c, k, who in facts)

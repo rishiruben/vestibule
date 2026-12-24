@@ -16,7 +16,7 @@ from .asking import Unshared
 from .llm import LLMConfig
 from .memory import Memory, parse_iso
 from .memory import utc_iso as _iso
-from .policy import Grant, Policy, PolicyView
+from .policy import NOT_SHARED, Grant, Policy, PolicyView
 
 ROOM_ALIASES = {"lounge": "living room", "family room": "living room", "den": "living room",
                 "study": "office", "front door": "porch", "doorstep": "porch"}
@@ -327,7 +327,8 @@ class AgentAPI:
             seen = {c.id for c in v.cameras()}
             out = []
             for a in ws.alerts(since=now - timedelta(hours=hrs), limit=200):
-                why = v.why_not(a) if a["camera_id"] in seen else "not shared"
+                facts = ws.gives_away(a)
+                why = next((y for y in (v.why_not(f) if f["camera_id"] in seen else NOT_SHARED for f in facts) if y), "") if facts else NOT_SHARED
                 if why:
                     v._held(why, alert=a["id"])
                     continue

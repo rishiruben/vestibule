@@ -90,7 +90,7 @@ def app_routes(house: House) -> List[Route]:
             "rooms": rooms, "plan": floor.current(mem.get_meta("plan"), [r["room"] for r in rooms]),
             "agents": [a for a in house.agents(now) if a["active"]], "requests": [house.request(q, now) for q in door.waiting()],
             "moments": house.moments(day, now + timedelta(seconds=1), now, view, limit=14), "asks": asks,
-            "alerts": [{**a, "time": house.clock_time(a["ts"])} for a in alerts],
+            "alerts": [{**a, "text": house.named(a["text"]), "time": house.clock_time(a["ts"])} for a in alerts],
             "attention": house.attention(now, rooms),
             "as": None if view is None else {"id": view.grant.id, "name": view.grant.name, "detail": view.grant.detail},
             "setup": {"cameras": len(cams), "watched": any(c["updated"] for c in cams), "agents": len(policy.grants()),

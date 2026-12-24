@@ -12,18 +12,20 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, time as dtime, timedelta, timezone, tzinfo
 from statistics import median
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .asking import DOINGS, MENTIONS, Question, Unshared, quiet, read
 from .changes import canon_name
 from .memory import parse_iso
-from .story import FOLDS, GAP, SOUND_WORDS, Span, event_words, in_the, listed, many, moments, now_words, one, pet_doing, say, spans, spot, total_minutes
+from .story import FOLDS, GAP, SOUND_WORDS, Span, at_home, event_words, in_the, listed, many, moments, now_words, one, people_seen, pet_doing, say, spans, spot, total_minutes
 from .when import When, clock
 
 HOME_GAP = timedelta(minutes=20)       # walking from room to room isn't leaving home
 AWAY = timedelta(minutes=45)           # nobody in view for this long: out, probably
+DAYTIME = (9, 22)                      # ... but people sleep where no camera looks, and some of them late:
+BY_DAY = timedelta(hours=5)            # with a night in it, that takes this long between those hours
 MOVED = timedelta(minutes=15)          # gone from one room, there in the next: carried, not new
 USUAL_DAYS = 14
 DOES = {"sleep": "sleeps", "eat": "eats", "drink": "drinks", "play": "plays", "walk": "walks around", "wait": "waits"}       # a pet's day
@@ -134,20 +136,38 @@ def occasions(x: Question, mem, start: datetime, end: datetime, now: datetime, t
     return sorted(out, key=lambda o: o.start)
 
 
+def not_asleep(gone: datetime, tz: tzinfo, by_day: timedelta = BY_DAY) -> datetime:
+    """From when on nobody in view since `gone` can't be because they're asleep."""
+    d, left = gone.astimezone(tz).date(), by_day
+    while True:
+        a, b = (datetime.combine(d, dtime(h), tz).astimezone(timezone.utc) for h in DAYTIME)
+        a = max(a, gone)
+        if b - a >= left:
+            return a + left
+        left, d = left - max(b - a, timedelta()), d + timedelta(days=1)
+
+
+def everyone_out(gone: datetime, at: datetime, tz: tzinfo, least: timedelta = AWAY, *, back: bool = False, by_day: timedelta = BY_DAY) -> bool:
+    """Whether nobody in view from one moment to another means that nobody was home. `back`: then someone was seen again."""
+    a, b = gone.astimezone(tz), at.astimezone(tz)
+    night = a.date() != b.date() or a.hour < 5 or (b.hour >= DAYTIME[1] and not back)
+    return at - gone >= least and (not night or at >= not_asleep(gone, tz, by_day))
+
+
 def stretches_between(marks: List[Occasion], start: datetime, end: datetime, now: datetime, tz: tzinfo, least: timedelta = AWAY) -> List[Occasion]:
-    """The long stretches between times people were there, or gave a sign of it. The night doesn't count:
-    people sleep where no camera looks."""
+    """The stretches between times people were home, or gave a sign of it, that were long enough to have been out."""
     out = []
     for a, b in zip(marks, marks[1:] + [None]):
-        if a.end is None:
-            continue
         until = b.start if b is not None else end
-        la, lb, long = a.end.astimezone(tz), until.astimezone(tz), until - a.end
-        night = la.date() != lb.date() or la.hour < 5 or (b is None and lb.hour >= 22)
-        if long < least or (night and long < timedelta(hours=20)) or until <= start:
-            continue
-        out.append(Occasion(max(a.end, start), None if b is None and end >= now else until, a.last or a.room))
+        if a.end is not None and until > start and everyone_out(a.end, until, tz, least, back=b is not None):
+            out.append(Occasion(max(a.end, start), None if b is None and end >= now else until, a.last or a.room))
     return out
+
+
+def company(mem, start: datetime, end: datetime, now: datetime) -> Tuple[List[Occasion], List[Occasion]]:
+    """When someone was home, from the last time before `start` on, and when someone was only at the door."""
+    home, door = at_home(mem, people_seen(mem, start, end, now)[0], now)
+    return _merge([_of(s) for s in home], HOME_GAP, per_room=False), [_of(s) for s in door]
 
 
 def _same_thing(subject: str, want: str) -> bool:
@@ -369,6 +389,8 @@ class _Env:
     agent: bool
     asked_from: datetime
     looked: List[Tuple[Question, datetime, datetime]] = field(default_factory=list)
+    door: List[Occasion] = field(default_factory=list)       # when someone was only at the door
+    over: Optional[Dict[Tuple, Any]] = None                   # what was worked out about days that are over, when several are tried in a row
 
     def __post_init__(self):
         self.say = _Say(self.x, self.now, self.tz, self.names)
@@ -377,7 +399,15 @@ class _Env:
     def find(self, start: Optional[datetime] = None, end: Optional[datetime] = None, x: Optional[Question] = None) -> List[Occasion]:
         a, b, x = start or self.start, end or self.end, x or self.x
         self.looked.append((x, a, b))
-        return occasions(x, self.view, a, b, self.now, self.tz)
+        return self._once((x.about, x.subject, x.doing and x.doing.key, tuple(x.rooms or ()), x.gone, x.state), a, b, lambda: occasions(x, self.view, a, b, self.now, self.tz))
+
+    def _once(self, what: Tuple, a: datetime, b: datetime, work: Callable[[], Any]) -> Any:
+        """A day that's over doesn't change, so trying an alert on two weeks looks at each day only once."""
+        if self.over is None or b > self.midnight:
+            return work()
+        if (what, a, b) not in self.over:
+            self.over[what, a, b] = work()
+        return self.over[what, a, b]
 
     def ask(self, about: str, subject: str = "", rooms: Optional[List[str]] = None, doing=None) -> Question:
         return Question(self.x.text, "", about, subject, doing, rooms)
@@ -643,7 +673,7 @@ class _Env:
 
     def usual_times(self, x: Question, days: List[datetime]) -> Tuple[List[int], List[Occasion]]:
         """The times of day it happens on most days, in minutes after midnight, and every time it did."""
-        xs = self.find(days[-1], self.midnight, x)
+        xs = self.find(days[-1], self.midnight, x) if self.over is None else [o for d in reversed(days) for o in self.find(d, d + timedelta(days=1), x) if o.start > d]
         groups: List[List[Tuple[int, Any]]] = []
         for m, d in sorted((s.hour * 60 + s.minute, s.date()) for s in (o.start.astimezone(self.tz) for o in xs)):
             if groups and m - groups[-1][-1][0] <= 60:
@@ -807,7 +837,9 @@ class _Env:
         if h["seen_now"]:
             text = f"The {h['object']} {be} {place}" + (f", since {s.at(t).removeprefix('at ')}" if t else "") + "."
         else:
-            text = f"The {h['object']} {was} last seen {place}" + (f", {s.at(t)}" if t else "") + f". {'They aren’t' if be == 'are' else 'It isn’t'} in view now."
+            text = f"The {h['object']} {was} last seen {place}" + (f", {s.at(t)}" if t else "") + "."
+            if h.get("last_event") == "object_gone":            # otherwise it may well still be there
+                text += f" {'They aren’t' if be == 'are' else 'It isn’t'} in view now."
         return Computed(first + text, times=[Occasion(t, t, h["room"], [h["event_id"]] if h.get("event_id") else [])] if t else [],
                         data={"found": True, "item": h["object"], "room": h["room"], "place": h["location"], "visible_now": h["seen_now"]})
 
@@ -851,10 +883,20 @@ class _Env:
 
     # -- nobody home
 
+    def home(self, a: datetime, b: datetime) -> List[Occasion]:
+        """When someone was home between two moments."""
+        self.looked.append((self.ask("people"), a, b))
+        home, self.door = self._once(("home",), a, b, lambda: company(self.view, a, b, self.now))
+        return home
+
     def _gaps(self) -> List[Occasion]:
-        """Stretches with nobody in view anywhere, long enough to have been out."""
-        midnight = datetime.combine(self.start.astimezone(self.tz).date(), datetime.min.time(), self.tz)
-        return stretches_between(self.find(min(self.start, midnight), self.end, self.ask("people")), self.start, self.end, self.now, self.tz)
+        """Stretches with nobody home, as far as the cameras can tell."""
+        return stretches_between(self.home(self.start, self.end), self.start, self.end, self.now, self.tz)
+
+    def apart(self, gaps: List[Occasion]) -> str:
+        """", apart from someone on the porch at 11:00 am": a delivery doesn't mean that anyone was home, but it's said."""
+        xs = [d for d in self.door if any(g.start <= d.start <= (g.end or self.now) for g in gaps)]
+        return f", apart from someone {listed(sorted({in_the(d.room) for d in xs}))} {self.say.list_times(xs)}" if xs else ""
 
     def _never_long(self) -> Computed:
         return self.nothing() if self.agent else Computed(f"There was no long stretch with nobody in view {self.label}.", data={"minutes": 0})
@@ -875,6 +917,7 @@ class _Env:
             return self._never_long()
         total, top = self.total(gaps), max(gaps, key=lambda g: g.minutes(self.now))
         text = self.nobody(f"Nobody was {s.place or 'in view'} for {_about(total)} {self.label}") + (f", {s.spans(gaps)}." if len(gaps) <= 3 else f". The longest stretch {'was ' + s.spans([top]) if top.end else 'began ' + s.at(top.start) + ' and is still going'}.")
+        text = text[:-1] + (self.apart(gaps) if not x.rooms else "") + "."
         if x.pet:
             seen: Dict[str, List[str]] = {}
             for g in gaps:
@@ -892,9 +935,9 @@ class _Env:
         if not gaps:
             return self._never_long()
         if len(gaps) > 1:
-            return self.result(self.nobody(f"{_cap(_times(len(gaps)))} {self.label}: nobody was in view {s.spans(gaps)}."), gaps)
+            return self.result(self.nobody(f"{_cap(_times(len(gaps)))} {self.label}: nobody was in view {s.spans(gaps)}{self.apart(gaps)}."), gaps)
         g = gaps[-1]
-        return self.result(f"The last person{' you may know of' if self.agent else ''} was in view until {s.at(g.start).removeprefix('at ')}, {in_the(g.room)}. {self.nobody('Then nobody')} for {duration(g.minutes(self.now))}.", [g])
+        return self.result(f"The last person{' you may know of' if self.agent else ''} was in view until {s.at(g.start).removeprefix('at ')}, {in_the(g.room)}. {self.nobody('Then nobody')} for {duration(g.minutes(self.now))}{self.apart([g])}.", [g])
 
     def do_came_home(self) -> Optional[Computed]:
         gaps, s = [g for g in self._gaps() if g.end is not None], self.say
@@ -902,14 +945,14 @@ class _Env:
             return self._never_long()
         g = gaps[-1]
         back = self.find(g.end - timedelta(minutes=1), g.end + timedelta(minutes=5), self.ask("people"))
-        return self.result(f"Someone was in view again {s.at(g.end)}{', ' + in_the(back[0].room.split(', ')[0]) if back else ''}, after {duration(g.minutes(self.now))} with nobody.", [g])
+        return self.result(f"Someone was in view again {s.at(g.end)}{', ' + in_the(back[0].room.split(', ')[0]) if back else ''}, after {duration(g.minutes(self.now))} with nobody{' indoors' if self.apart([g]) else ''}.", [g])
 
     def do_away(self) -> Optional[Computed]:
         """What happened while nobody was home."""
         x, s, gaps = self.x, self.say, self._gaps()
         if not gaps:
             return self._never_long()
-        out = self.nobody(f"Nobody was in view {self.label}, {s.spans(gaps)}." if x.when is None or x.when.days <= 1 else f"Nobody was in view {_times(len(gaps))} {self.label}: {s.spans(gaps)}.")
+        out = self.nobody((f"Nobody was in view {self.label}, {s.spans(gaps)}" if x.when is None or x.when.days <= 1 else f"Nobody was in view {_times(len(gaps))} {self.label}: {s.spans(gaps)}") + f"{self.apart(gaps)}.")
         if x.about not in ("people", "anything"):       # "did the doorbell ring while we were out?"
             xs = [o for g in gaps for o in self.find(g.start, g.end or self.now)]
             if xs and x.about == "pet" and not x.yes:
@@ -988,4 +1031,4 @@ def facts(c: Computed, now: datetime, tz: tzinfo, names: Optional[Dict[str, str]
     return out
 
 
-__all__ = ["answer", "occasions", "facts", "day_told", "stretches_between", "duration", "Computed", "Occasion", "Unshared", "KINDS"]
+__all__ = ["answer", "occasions", "facts", "day_told", "stretches_between", "everyone_out", "not_asleep", "company", "duration", "Computed", "Occasion", "Unshared", "KINDS"]

@@ -511,7 +511,7 @@ class PolicyView:
             if rid:
                 return f"rule:{rid}"
         if part in ("activity", "object"):
-            rid = f.text_rule(subject, place, tags=s.get("tags") or [])
+            rid = f.text_rule(subject, place, tags=[*(s.get("tags") or []), *(s.get("thing_tags") or {}).get(subject, [])])
             if rid:
                 return f"rule:{rid}"
         if part != "people":
@@ -569,6 +569,7 @@ class PolicyView:
             s["activities"] = [a for a in s["activities"] if keep("activity", a)]
             s["pets"] = [(k, a) for k, a in s["pets"] if keep("pet", k)]
             s["objects"] = [(o, l) for o, l in s["objects"] if keep("object", o, l)]
+            del s["thing_tags"]
             out.append(s)
         return out
 
@@ -632,7 +633,7 @@ class PolicyView:
                                  "seen_now": True, "since": ev[0]["ts"] if ev else None,
                                  "event_id": ev[0]["id"] if ev else None})
         if hits:
-            return hits
+            return sorted(hits, key=lambda h: h["since"] or "", reverse=True)
         for e in self.events(kinds=["object_appeared", "object_moved", "object_gone"], limit=2000, newest_first=True):
             if match(e["subject"]):
                 loc = e["before"] if e["kind"] == "object_gone" else (e["after"] or e["detail"])

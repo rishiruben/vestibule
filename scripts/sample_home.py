@@ -33,12 +33,13 @@ from vestibule.frames import FrameStore  # noqa: E402
 from vestibule.household import Household  # noqa: E402
 from vestibule.ingest import Pipeline  # noqa: E402
 from vestibule.llm import LLMConfig  # noqa: E402
-from vestibule.memory import Memory  # noqa: E402
+from vestibule.memory import Memory, utc_iso  # noqa: E402
 from vestibule.plants import PlantWatcher  # noqa: E402
 from vestibule.policy import Policy  # noqa: E402
 from vestibule.redact_image import ImageSharing  # noqa: E402
 from vestibule.scene import normalize  # noqa: E402
 from vestibule.sources import Sources  # noqa: E402
+from vestibule.telling import understand  # noqa: E402
 from vestibule.vlm import VLMConfig  # noqa: E402
 from vestibule.watchers import Watcher, Watchers  # noqa: E402
 from vestibule.web import build_app  # noqa: E402
@@ -182,8 +183,9 @@ def build(db: Path, now: Optional[datetime] = None) -> Memory:
                         "cameras": {"living": {"in_view": "sofa, bookshelf, coffee table, rug, TV"}, "kitchen": {"in_view": "counter, stove, fridge, table"}}})
     frames = FrameStore(mem, Path(str(db) + "-frames"), key=SAMPLE_KEY)
     ws = Watchers(mem, boundaries=b)
-    ws.save(Watcher("porch-deliveries", "A package on the porch", "item_appeared", params={"rooms": ["porch"], "subjects": ["package", "parcel"]}, cooldown_s=300))
-    ws.save(Watcher("overnight-porch", "Someone on the porch at night", "room_activity", params={"rooms": ["porch"], "start": "00:00", "end": "05:00"}, cooldown_s=300))
+    for wid, sentence in (("package", "when a package is on the porch"), ("night", "when someone is on the porch between midnight and 5 am"), ("alone", "when Biscuit has been alone for 5 hours")):
+        alert = understand(sentence, mem, now, TZ, {"dog": "Biscuit"})
+        ws.save(Watcher(wid, alert.words({"dog": "Biscuit"}), "told", params={**alert.params(), "sentence": sentence, "since": utc_iso(now - timedelta(days=7))}))
     pipe = Pipeline(mem, boundaries=b, household=house, frames=frames, watchers=ws)
     pol = Policy(mem)
     sources = Sources(mem, b, clock=tell)
@@ -250,6 +252,8 @@ def build(db: Path, now: Optional[datetime] = None) -> Memory:
             mem.db.execute("UPDATE state SET updated=?", (clock["t"].strftime("%Y-%m-%dT%H:%M:%SZ"),))      # the cameras are on
             f(t)
         todo.append((at(today, hhmm), 2, asks))
+    # The alerts that go by the clock, with the cameras on.
+    todo += [(at(today - timedelta(days=back), f"{hour:02d}:58"), 2, lambda t: (mem.db.execute("UPDATE state SET updated=?", (utc_iso(t),)), ws.check(t))) for back in range(7, -1, -1) for hour in range(7, 21)]
     for ts, _, do in sorted(todo, key=lambda x: (x[0], x[1])):
         if ts <= now:
             clock["t"] = ts + timedelta(seconds=40)

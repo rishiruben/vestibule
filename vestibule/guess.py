@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, tzinfo
 from itertools import combinations
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
-from .answers import HOME_GAP, Occasion, _merge, _of, _strip, stretches_between
+from .answers import Occasion, _merge, _strip, company, stretches_between
 from .memory import parse_iso, utc_iso
 from .policy import EVENT_KIND, KINDS, Grant, PolicyView
 from .story import SOUND_WORDS, say, spans
@@ -136,7 +136,7 @@ class Guesser:
         begun = parse_iso(first[0]["ts"]) if first else now
         self.start = max(midnight - timedelta(days=DAYS - 1), begun)
         self.days = (now.astimezone(tz).date() - self.start.astimezone(tz).date()).days + 1
-        self.home = _merge([_of(s) for s in spans(memory, self.start, now, now=now) if s.kind == "people"], HOME_GAP, per_room=False)
+        self.home = company(memory, self.start, now, now)[0]
         self.out = self._cut(stretches_between(self.home, self.start, now, now, tz))
 
     def _cut(self, xs: Iterable[Occasion]) -> List[Interval]:

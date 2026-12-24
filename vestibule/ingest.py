@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .changes import Change, Tracker, facts
-from .memory import Memory
+from .memory import BY_CLOSEUPS, Memory
 from .privacy import PrivacyError, Provenance
 from .scene import Scene, Thing
 from .vlm import SCENE_PROMPT, TURNS, SceneResult, VLMConfig, describe, describe_tiered, prepare_image
@@ -76,7 +76,7 @@ class Pipeline:
             t = Tracker(confirm_in=self.confirm_in, confirm_out=self.confirm_out)
             saved = self.memory.load_state(camera_id)
             if saved is not None:
-                t.confirmed = saved  # resume after a restart without re-announcing everything
+                t.confirmed = saved - {BY_CLOSEUPS}  # resume after a restart without re-announcing everything
             self.trackers[camera_id] = t
         return self.trackers[camera_id]
 
@@ -122,8 +122,8 @@ class Pipeline:
                 change_tags.append(kept[1])
         shown = t.confirmed
         if self.closeups is not None:
-            # Nor are they what the app and agents are told is in view now: only close-up findings are.
-            shown = {f for f in t.confirmed if f[0] not in ("object", "food")}
+            # Nor are they what the app and agents are told is in view now: only close-up findings are (memory.py).
+            shown = {f for f in t.confirmed if f[0] not in ("object", "food")} | {BY_CLOSEUPS}
         obs = self.memory.record(camera_id, ts, scene, changes, shown, tags, change_tags)
         if image is not None:
             self._image[camera_id] = image

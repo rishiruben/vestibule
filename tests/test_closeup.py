@@ -450,3 +450,70 @@ def test_every_likely_removal_is_remembered_not_just_the_first_one_listed():
 
 def test_fixtures_are_never_guesses():
     assert list_diff(["faucet", "bowl"], ["mug", "potted plant"]) == (False, ["mug"], ["bowl"])
+
+
+class Finds:
+    """Stands in for close-ups: it finds what it's told to."""
+    places = strong_prob = None
+
+    def __init__(self):
+        self.questions, self.next = [], []
+
+    def see(self, *a, **k):
+        pass
+
+    async def observe(self, *a):
+        out, self.next = self.next, []
+        return out
+
+
+def test_what_close_ups_find_is_in_view_until_they_see_it_go():
+    """It used to be in view never, so "where are my keys?" always added that they weren't, and nothing was ever
+    still on the porch."""
+    from datetime import timezone
+
+    from vestibule.answers import answer
+    from vestibule.boundaries import Boundaries
+    from vestibule.changes import Change
+    from vestibule.ingest import Pipeline
+    from vestibule.memory import Memory
+    from vestibule.policy import Policy, PolicyView
+    from vestibule.telling import understand
+    from vestibule.watchers import Watcher, Watchers
+    m, utc = Memory(), timezone.utc
+    m.add_camera("p", "Porch", "porch")
+    b = Boundaries(m, utc)
+    ws, finds = Watchers(m, boundaries=b), Finds()
+    pipe = Pipeline(m, boundaries=b, watchers=ws, closeups=finds)
+    ws.save(Watcher("p", "p", "told", params=understand("if a package has been on the porch for 2 hours", m, T0, utc).params()))
+
+    def look(minutes, *found, pipe=pipe):
+        async def go():
+            finds.next, ts = list(found), T0 + timedelta(minutes=minutes)
+            pipe.process_scene("p", EMPTY, ts)
+            pipe.closeup_tick("p", b"", EMPTY, ts)
+            await pipe.drain_closeups()
+            ws.check(ts)
+        asyncio.run(go())
+        return [s["objects"] for s in m.now()][0]
+    ask = lambda q, minutes: answer(q, m, now=T0 + timedelta(minutes=minutes), tz=utc).text  # noqa: E731
+    assert look(0) == [] and look(1, Change("object_appeared", "package", "front step", after="front step")) == [("package", "front step")]
+    assert "last seen" not in ask("Where is the package?", 2)
+    assert look(60) == [("package", "front step")] and ws.alerts() == []
+    assert look(60, pipe=Pipeline(m, boundaries=b, watchers=ws, closeups=finds)) == [("package", "front step")]      # after a restart
+    look(124)
+    assert [a["text"] for a in ws.alerts()] == ["The package has been on the porch for 2 hours."]
+    # An agent sees it too, unless a house rule keeps it: by its name, or by the moment it was found in.
+    g, _ = Policy(m).add_grant("A", kinds=["objects"], detail="full", now=T0)
+    look(125, Change("object_appeared", "jewelry box", "bench", after="bench"))
+    m.add_events("p", T0 + timedelta(minutes=125), [Change("object_appeared", "toy", "mat", after="mat")], "", [["children"]])
+    seen = lambda: [s["objects"] for s in PolicyView(m, g, T0 + timedelta(minutes=126), b.share_filter()).now()][0]  # noqa: E731
+    assert len(m.now()[0]["objects"]) == 3 and seen() == [("package", "front step")]
+    # Gone, put away in a drawer, or not a word about it for days: not in view.
+    assert ("package", "front step") not in look(130, Change("object_gone", "package", before="front step"))
+    assert ask("Where is the package?", 131).endswith("It isn’t in view now.")
+    assert "scissors" not in str(look(140, Change("object_appeared", "scissors", "drawer (put away)", after="drawer")))
+    look(150, Change("object_appeared", "umbrella", "bench", after="bench"))
+    assert "umbrella" in str(look(151)) and "umbrella" not in str(look(150 + 49 * 60))
+    said = ask("Where is the umbrella?", 151 + 49 * 60)
+    assert "last seen on the bench" in said and "in view now" not in said      # nobody saw it go

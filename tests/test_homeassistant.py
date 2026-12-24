@@ -148,7 +148,7 @@ def test_a_sensor_watcher_alerts(home):
     assert ws.alerts() == []
     ha.set("binary_sensor.leak", "on", device_class="moisture")
     link.pull()
-    assert [a["text"] for a in ws.alerts()] == ["Water leak: basement leak detected water in living room"]
+    assert [a["text"] for a in ws.alerts()] == ["Water leak: Basement leak detected water"]
 
 
 def test_out_publishes_only_what_its_access_allows_and_logs_it(home):
@@ -191,7 +191,7 @@ def test_alerts_go_out_once_and_only_if_allowed(home):
     link.run_once()
     link.run_once()
     events = ha.sent("/api/events/vestibule_alert")
-    assert len(events) == 1 and "arrived" in events[0]["what"] and events[0]["room"] == "entryway"
+    assert len(events) == 1 and events[0]["what"] == "Arrival: 1 person in the entryway" and events[0]["room"] == "entryway"
     assert ha.sent("/api/states/sensor.vestibule_last_alert")[0]["state"] == events[0]["what"]
     # An access without presence gets no presence alerts
     g2, _ = pol.add_grant("Pets only", kinds=["pets"], detail="summary", now=NOW)

@@ -8,8 +8,10 @@ This module turns one into the other. It only reads events, so given a `PolicyVi
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from bisect import bisect_right
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
+from itertools import accumulate
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .memory import parse_iso, utc_iso
@@ -18,6 +20,10 @@ PRESENCE = ("arrived", "left", "people_count")
 PETS = ("pet_appeared", "pet_left", "pet_activity")
 ACTIVITIES = ("activity_started", "activity_stopped")
 GAP = timedelta(minutes=3)        # out of view for less than this is the same visit
+OUTDOORS = re.compile(r"\b(?:porch|(?:back|front)?yard|garden|patio|balcony|driveway|deck|terrace|doorstep|doorbell|stoop|carport|street|sidewalk|lawn|outdoors?|outside|front (?:door|step|gate))\b", re.I)
+GOING = timedelta(minutes=15)     # outdoors this soon after being indoors: on the way out
+COMING = timedelta(minutes=45)    # indoors this soon after being outdoors: they came home
+STAYING = timedelta(minutes=15)   # outdoors for this long: in the garden, not at the door
 
 
 @dataclass
@@ -73,19 +79,63 @@ def spans(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: Opt
     by_cam: Dict[str, List[Dict[str, Any]]] = {c: [] for c in ids}
     for e in mem.events(start, end, camera_ids=ids, kinds=PRESENCE + PETS + ACTIVITIES, limit=100_000):
         by_cam[e["camera_id"]].append(e)
-    live = {s["camera_id"]: s for s in mem.now(ids, now)} if end >= now else {}
+    past = end < now
+    states = {s["camera_id"]: s for s in (mem.quiet() if past and hasattr(mem, "quiet") else mem).now(ids, now)}
     out: List[Span] = []
     for cid in ids:
-        out += _camera_spans(by_cam[cid], cams[cid].room, cid, start, end, now, live.get(cid), _state_before(mem, cid, start))
+        s = states.get(cid)
+        off = parse_iso(s["updated"]) if s and not s["online"] and s["updated"] else None
+        out += _camera_spans(by_cam[cid], cams[cid].room, cid, start, end, now, None if past else s, _state_before(mem, cid, start), off)
     out = _same_visit(_merge_cameras([s for s in out if s.kind == "people"])) + \
         _same_visit(_merge_cameras([s for s in out if s.kind == "pet"])) + [s for s in out if s.kind == "activity"]
+    doing: Dict[str, List[Span]] = {}
+    for s in sorted((s for s in out if s.kind == "activity"), key=lambda s: s.start):
+        doing.setdefault(s.room, []).append(s)
     for v in (s for s in out if s.kind == "people"):
-        for a in sorted((s for s in out if s.kind == "activity" and s.room == v.room), key=lambda s: s.start):
+        for a in doing.get(v.room, []):
             if a.start <= (v.end or now) and (a.end or now) >= v.start:
                 v.events += [i for i in a.events if i not in v.events]
                 if a.subject not in v.doing:
                     v.doing.append(a.subject)
     return sorted(out, key=lambda s: (s.start, s.room, s.kind))
+
+
+def outdoors(room: str) -> bool:
+    return OUTDOORS.search(room) is not None
+
+
+def people_seen(mem, start: datetime, end: datetime, now: datetime) -> Tuple[List[Span], datetime]:
+    """The times people were in view, from the last time before `start` on, however long ago that was: after a
+    holiday it's weeks. And since when there's a record at all."""
+    first, back = mem.events(None, now, limit=1), timedelta(days=1)
+    begin = parse_iso(first[0]["ts"]) if first else now
+    while True:
+        xs = [s for s in spans(mem, start - back, end, now=now) if s.kind == "people"]
+        if start - back <= begin or any(s.start < start for s in xs):
+            return xs, begin
+        back *= 4
+
+
+def at_home(mem, visits: List[Span], now: datetime, right_then: bool = False) -> Tuple[List[Span], List[Span]]:
+    """The times people were in view, in two parts: someone was home, or someone was only at the door. A minute on
+    the porch with nobody indoors around then is a delivery or a neighbour, and the dog is still alone.
+    `right_then`: each from when that was clear, for what can't look ahead."""
+    door = lambda room: outdoors(room) and "balcony" not in room.lower()  # noqa: E731
+    if all(door(c.room) for c in mem.cameras()):
+        return visits, []              # there's only the door to go by, so everyone counts
+    never = datetime.max.replace(tzinfo=timezone.utc)
+    home = sorted((v for v in visits if not door(v.room)), key=lambda v: v.start)
+    starts, until, passing = [v.start for v in home], list(accumulate((v.end or never for v in home), max)), []
+    for v in (v for v in visits if door(v.room)):
+        i, end = bisect_right(starts, v.start), v.end or now
+        clear = [v.start] if i and until[i - 1] >= v.start - GOING else []
+        clear += [v.start + STAYING] if end - v.start >= STAYING else []
+        clear += [starts[i]] if i < len(starts) and starts[i] <= (end if right_then else end + COMING) else []
+        if not clear:
+            passing.append(v)
+        else:
+            home.append(replace(v, start=min(clear)) if right_then else v)
+    return sorted(home, key=lambda v: v.start), passing
 
 
 def pet_doing(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: Optional[Iterable[str]] = None) -> List[Span]:
@@ -110,10 +160,15 @@ def pet_doing(mem, start: datetime, end: datetime, *, now: datetime, camera_ids:
         if cur is not None:
             cur.end = s.end
             out.append(cur)
-    return [s for s in out if s.doing and (s.end is None or s.end > s.start)]
+    # A pet that turned up doing something, and hasn't been seen since: it was doing it then, and it may have
+    # gone on for a moment. Never longer than the record says.
+    for s in out:
+        if s.doing and s.end is not None and s.end <= s.start:
+            s.end = s.start + timedelta(seconds=1)
+    return [s for s in out if s.doing]
 
 
-def _camera_spans(evs, room, cid, start, end, now, live, before) -> List[Span]:
+def _camera_spans(evs, room, cid, start, end, now, live, before, off=None) -> List[Span]:
     out: List[Span] = []
     people, pets = before
     visit = Span("people", room, start, None, count=people, began_before=True, cameras=[cid]) if people else None
@@ -188,8 +243,8 @@ def _camera_spans(evs, room, cid, start, end, now, live, before) -> List[Span]:
         upto[0] = t
     # What's left open: still going on if the camera is watching; otherwise it's known only up to its last word.
     stop: Optional[datetime] = end if end < now else None
-    if stop is None and live is not None and not live["online"] and live["updated"]:
-        stop = max(start, min(now, parse_iso(live["updated"])))
+    if off is not None:                          # it went off then, so it can't have seen anyone go
+        stop = max(start, min(end, now, off))
     # And if the camera doesn't see it any more, its end wasn't recorded (or this agent isn't told of it): then it's
     # known only up to the last word about it, not "still there".
     seen = None if stop is not None or live is None else {"people": {""} if live["people"] else set(), "activity": set(live["activities"]), "pet": {k for k, _ in live["pets"]}}
