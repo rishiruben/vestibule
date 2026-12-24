@@ -51,8 +51,8 @@ async def run(args) -> int:
     if args.camera:
         checks = [c for c in checks if c["camera_id"] in args.camera]
     if not checks:
-        print("No checked frames yet. In the app: Household → Check what it saw, and turn on\n"
-              "\"Keep frames I've checked\" so they're still here after the retention window.")
+        print("No checked frames yet. In the app: Settings, Your household, \"Was it right?\". Under Settings,\n"
+              "Pictures and history, keep the ones you've checked, so they're still here later.")
         return 1
     images, night = {}, {}
     for c in checks:

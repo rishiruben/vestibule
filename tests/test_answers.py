@@ -93,6 +93,7 @@ def home():
     ("What time did we eat dinner on Friday?", "Someone ate on Friday at 7:05 pm, in the kitchen, for 25 minutes, with 2 people there."),
     ("How long were we out today?", "Nobody was in view for about 9 hours today, 8:30 am to 5:30 pm."),
     ("How long was Biscuit alone today?", "Nobody was in view for about 9 hours today, 8:30 am to 5:30 pm. Biscuit was in the living room 9:00 am to noon (sleeping)."),
+    ("How long was Biscuit alone this week?", "Nobody was in view for about 63 hours in the last 7 days. The longest stretch was on Monday 8:30 am to 5:30 pm. Biscuit was in the living room, sleeping."),
     ("When did everyone leave this morning?", "The last person was in view until 8:30 am, on the porch. Then nobody for 3 hours 30 minutes."),
     ("When did we get home yesterday?", "Someone was in view again yesterday at 5:30 pm, on the porch, after 9 hours with nobody."),
     ("Was anyone home at 3 pm?", "At 3 pm, no camera saw anyone."),

@@ -105,7 +105,7 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
         if got is None:
             misses.append(now)
             return PlainTextResponse("echo 'This Vestibule link has expired or was already used. "
-                                     "Make a new one in Vestibule: Agents, Connect Hermes.' >&2; exit 1\n",
+                                     "Make a new one in Vestibule: Agents, Add an agent.' >&2; exit 1\n",
                                      status_code=404)
         return PlainTextResponse(hermes_script(got["mcp_url"], got["token"]), media_type="text/x-shellscript")
 
@@ -168,7 +168,7 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
 
     @read("Alerts")
     def recent_alerts(hours: float = 24) -> dict:
-        """Recent watcher alerts from the last N hours (within your access and house rules)."""
+        """The resident's own alerts that went off in the last N hours, those you may hear about."""
         return api.recent_alerts(current(), hours)
 
     @read("Search documents")

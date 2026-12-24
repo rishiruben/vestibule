@@ -49,7 +49,7 @@ function top(d, load) {
       : a.detail === "aggregate" ? `${d.headline.rest} ${a.name} only learns whether someone is home. No rooms, no times, no pictures.`
         : `${d.headline.rest} ${closed.length ? `The ${list(closed)} ${closed.length === 1 ? "is" : "are"} closed to ${a.name}.` : ""}`;
   return [h("div.head", h("div", h("h1", a ? h("span.glass", d.headline.head) : d.headline.head), about.trim() ? h("p", about.trim()) : null), lensPicker(a?.id || "", load)),
-    d.attention.length ? h("ul.lines", d.attention.slice(0, 4).map((x) => h("li", h("span", x.text), h("a", { href: `#/${x.go}` }, { model: "Look at it", ha: "Look at it", privacy: "See why" }[x.id] || (x.go === "plants" ? "Plants" : "Check it"))))) : null];
+    !a && d.attention.length ? h("ul.lines", d.attention.slice(0, 4).map((x) => h("li", h("span", x.text), h("a", { href: `#/${x.go}` }, { model: "Look at it", ha: "Look at it", privacy: "See why" }[x.id] || (x.go === "plants" ? "Plants" : "Check it"))))) : null];
 }
 
 const key = (d) => {

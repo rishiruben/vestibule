@@ -11,6 +11,7 @@ never happened.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time as dtime, timedelta, timezone, tzinfo
 from statistics import median
@@ -191,7 +192,8 @@ def duration(minutes: float) -> str:
 
 
 def _about(minutes: float) -> str:
-    return f"about {duration(minutes)}" if minutes >= 10 else duration(minutes)
+    """"about 2 hours 40 minutes", and "about 37 hours" for a week: the minutes say nothing then."""
+    return f"about {duration(minutes if minutes < 24 * 60 else round(minutes / 60) * 60)}" if minutes >= 10 else duration(minutes)
 
 
 def _times(n: int) -> str:
@@ -918,14 +920,29 @@ class _Env:
         total, top = self.total(gaps), max(gaps, key=lambda g: g.minutes(self.now))
         text = self.nobody(f"Nobody was {s.place or 'in view'} for {_about(total)} {self.label}") + (f", {s.spans(gaps)}." if len(gaps) <= 3 else f". The longest stretch {'was ' + s.spans([top]) if top.end else 'began ' + s.at(top.start) + ' and is still going'}.")
         text = text[:-1] + (self.apart(gaps) if not x.rooms else "") + "."
-        if x.pet:
-            seen: Dict[str, List[str]] = {}
-            for g in gaps:
-                for o in self._pet_in(g, x.pet):
-                    seen.setdefault(in_the(o.room), []).append(s.span(o.start, o.end) + (f" ({o.words})" if o.words else ""))
-            text += f" {_cap(self.pet_name(x.pet))} was {listed([f'{room} {listed(v)}' for room, v in seen.items()])}." if seen else \
-                "" if self.agent else f" No camera saw {self.pet_name(x.pet)} in that time."
-        return self.result(text, gaps, minutes=round(total))
+        return self.result(text + (self._pet_meanwhile(gaps, x.pet) if x.pet else ""), gaps, minutes=round(total))
+
+    def _pet_meanwhile(self, gaps: List[Occasion], pet: str) -> str:
+        """" Biscuit was in the living room 9:00 am to noon (sleeping).", and in short when there's a lot:
+        " Biscuit was mostly in the living room, sleeping and waiting."."""
+        s, seen = self.say, [(o, min(o.end or self.now, g.end or self.now) - o.start) for g in gaps for o in self._pet_in(g, pet)]
+        if not seen:
+            return "" if self.agent else f" No camera saw {self.pet_name(pet)} in that time."
+        rooms: Dict[str, List[str]] = {}
+        in_room, doing = Counter(), Counter()
+        for o, t in seen:
+            rooms.setdefault(in_the(o.room), []).append(s.span(o.start, o.end) + (f" ({o.words})" if o.words else ""))
+            in_room[in_the(o.room)] += t.total_seconds()
+            for w in re.split(r", | and ", o.words) if o.words else []:
+                doing[w] += t.total_seconds()
+        if len(seen) <= 4 and all(s.one_day(o.start) for o, _ in seen):
+            where = listed([f"{room} {listed(v)}" for room, v in rooms.items()])
+        else:
+            all_, (top, most) = sum(in_room.values()), in_room.most_common(1)[0]
+            where = (top if len(in_room) == 1 else f"mostly {top}" if most >= .7 * all_ else listed([r for r, _ in in_room.most_common(3)]))
+            what = [w for w, t in doing.most_common(2) if t >= .2 * all_]
+            where += f", {listed(what)}" if what else ""
+        return f" {_cap(self.pet_name(pet))} was {where}."
 
     def _pet_in(self, g: Occasion, pet: str) -> List[Occasion]:
         return [Occasion(max(o.start, g.start), o.end, o.room, o.events, words=o.words) for o in self.find(g.start, g.end or self.now, self.ask("pet", pet))]

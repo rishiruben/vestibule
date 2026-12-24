@@ -4,203 +4,153 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vestibule</title>
-<meta name="description" content="A local layer between your personal data and the AI agents you use. Vestibule processes raw input on your own computer and gives each agent only what you choose to share.">
+<meta name="description" content="A local layer between your personal data and the AI agents you use. A model on your own computer writes down what your cameras see, and each agent gets only what you choose.">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232e6b4f'/%3E%3Cpath d='M5 12l7-5.5 7 5.5M7 11v7.5h10V11' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1315" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 26V8a18 18 0 0 1 18 18z' fill='%238fcfe8'/%3E%3Cpath d='M4 26h6M10 26V8M28 26h1' fill='none' stroke='%2314181a' stroke-width='3.4' stroke-linecap='square'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root {
-  --bg: #f5f4f0; --panel: #ffffff; --panel-2: #faf9f6; --fg: #1c1c1a; --muted: #5f5e58; --faint: #706e67;
-  --line: #e5e3dc; --accent: #2e6b4f; --on-accent: #ffffff; --warn: #9a4b16; --warn-soft: #f7ebe0;
-  --code-bg: #1c1c1a; --code-fg: #ecebe6;
-}
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a9a79f; --faint: #8e8c84;
-  --line: #2e2e2b; --accent: #73c497; --on-accent: #0f1a14; --warn: #e3a36e; --warn-soft: #36271b; --code-bg: #0b0b0a; } }
-:root[data-theme="dark"] {
-  --bg: #121211; --panel: #1b1b1a; --panel-2: #20201e; --fg: #ecebe6; --muted: #a9a79f; --faint: #8e8c84;
-  --line: #2e2e2b; --accent: #73c497; --on-accent: #0f1a14; --warn: #e3a36e; --warn-soft: #36271b; --code-bg: #0b0b0a; }
+/* The app's own look: ink on plaster. Blue is what an agent can see, a solid bar is what was held back. */
+@font-face { font-family: Archivo; src: url(assets/fonts/archivo.woff2) format("woff2"); font-weight: 400 760; font-stretch: 75% 112%; font-display: swap; }
+:root { --paper: #f3f4f2; --sheet: #fff; --ink: #14181a; --ink-2: #475054; --line: #d8dcda; --line-2: #b4bbb8; --press: #e8eae7; --glass: #cdeaf6; --glass-2: #8fcfe8; --bar: #14181a; --on-ink: #fff; }
+@media (prefers-color-scheme: dark) { :root { --paper: #0f1315; --sheet: #171c1f; --ink: #e8ebe9; --ink-2: #aeb7b9; --line: #272e31; --line-2: #465054; --press: #1f2629; --glass: #143f53; --glass-2: #2b7494; --bar: #59656a; --on-ink: #0f1315; } }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-a { color: var(--accent); text-underline-offset: 3px; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 8px 16px; border-radius: 8px; }
-.skip:focus { left: 16px; z-index: 10; }
-.wrap { max-width: 1000px; margin: 0 auto; padding: 0 24px; }
-.text { max-width: 680px; }
-header.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 0; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; color: var(--fg); text-decoration: none; min-height: 44px; }
-.brand svg { width: 26px; height: 26px; flex: none; }
-nav.links { display: flex; gap: 4px; }
-nav.links a { color: var(--muted); text-decoration: none; padding: 10px 12px; border-radius: 8px; min-height: 44px; display: inline-flex; align-items: center; }
-nav.links a:hover { color: var(--fg); background: var(--panel-2); }
-h1 { font-size: clamp(30px, 4.4vw, 42px); line-height: 1.15; letter-spacing: -0.015em; margin: 48px 0 20px; text-wrap: balance; }
-h2 { font-size: 24px; line-height: 1.25; margin: 0 0 12px; }
-p { margin: 0 0 16px; }
-.muted { color: var(--muted); }
-.ctas { display: flex; gap: 8px; flex-wrap: wrap; margin: 24px 0 40px; }
-.btn { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 10px; font-weight: 600;
-  text-decoration: none; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
-.btn:hover { background: var(--panel-2); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.shot { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
-section { padding-top: 64px; }
-ol, ul { margin: 0 0 16px; padding-left: 22px; }
-li { margin-bottom: 10px; }
-li::marker { color: var(--faint); }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
-pre { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 20px 22px; overflow-x: auto; font: 15px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 16px 0; }
-pre code { background: none; border: 0; padding: 0; font-size: inherit; }
-pre .c { color: #9d9b93; }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 20px 0 24px; }
-.grid p { margin: 0; color: var(--muted); font-size: 15.5px; }
-.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0 16px; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
-.panel h3 { font-size: 16px; margin: 0 0 8px; }
-.ev { list-style: none; margin: 0; padding: 0; font-size: 15px; }
-.ev li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); margin: 0; }
-.ev li:first-child { border-top: 0; }
-.ev time { color: var(--faint); font-variant-numeric: tabular-nums; }
-.tag { font-style: normal; font-size: 12.5px; padding: 0 7px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); margin-left: 6px; white-space: nowrap; }
-blockquote { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
-footer { margin-top: 72px; padding: 24px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
-footer a { display: inline-flex; min-height: 44px; align-items: center; }
-@media (max-width: 760px) { .compare, .grid { grid-template-columns: 1fr; } h1 { margin-top: 28px; } section { padding-top: 48px; } }
-@media (max-width: 480px) { .wrap { padding: 0 16px; } }
+html { background: var(--paper); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; color: var(--ink); font: 425 17px/1.55 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.06; font-weight: 640; letter-spacing: -.028em; max-width: 18em; text-wrap: balance; }
+h2 { font-size: clamp(23px, 2.8vw, 29px); line-height: 1.18; font-weight: 620; letter-spacing: -.018em; text-wrap: balance; }
+p + p { margin-top: 14px; }
+a { color: inherit; text-decoration-color: var(--line-2); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+.skip { position: absolute; left: 12px; top: -60px; background: var(--ink); color: var(--on-ink); padding: 10px 14px; border-radius: 3px; } .skip:focus { top: 12px; }
+.wrap { max-width: 1128px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 620; font-size: 19px; letter-spacing: -.01em; text-decoration: none; } .brand svg { width: 28px; height: 28px; }
+nav { display: flex; gap: 22px; font-size: 16px; } nav a { padding: 10px 0; }
+.lead { max-width: 39em; margin-top: 22px; font-size: 18.5px; color: var(--ink-2); }
+.ctas { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 44px; }
+.btn { display: inline-flex; align-items: center; min-height: 46px; padding: 10px 18px; border: 1px solid var(--line-2); border-radius: 3px; font-weight: 560; text-decoration: none; } .btn:hover { background: var(--press); }
+.btn.main { background: var(--ink); border-color: var(--ink); color: var(--on-ink); } .btn.main:hover { background: var(--ink-2); border-color: var(--ink-2); }
+img { display: block; width: 100%; height: auto; } .shot { border: 1px solid var(--line-2); border-radius: 3px; }
+section { margin-top: 92px; } .text { max-width: 39em; } .text p, .side p, li { color: var(--ink-2); } h2 + p, h2 + ul, h2 + ol { margin-top: 14px; }
+.text + picture, .text + .plan { display: block; margin-top: 28px; }
+.side { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 28px 48px; align-items: start; }
+.glass { background: var(--glass); color: var(--ink); padding: .08em .3em .1em; border-radius: 1px; }
+.bar { display: inline-block; width: 7.4em; height: 1.15em; background: var(--bar); border-radius: 1px; vertical-align: -.22em; }
+.plan { overflow-x: auto; } .plan img { min-width: 760px; max-width: 920px; }
+ul.lines { list-style: none; border-top: 1px solid var(--line); } ul.lines li { padding: 13px 0; border-bottom: 1px solid var(--line); } ul.lines b { color: var(--ink); font-weight: 620; }
+ol { padding-left: 1.3em; } ol li + li { margin-top: 8px; } ol li::marker { color: var(--ink); font-weight: 620; }
+code { font: .9em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); }
+pre { margin: 22px 0; padding: 18px 20px; background: var(--sheet); border: 1px solid var(--line-2); border-radius: 3px; overflow-x: auto; } pre i { font-style: normal; color: var(--ink-2); }
+footer { margin-top: 96px; padding: 22px 0 56px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 15.5px; }
+@media (max-width: 820px) { .side { grid-template-columns: minmax(0, 1fr); } section { margin-top: 68px; } }
+@media (max-width: 480px) { .wrap { padding: 0 16px; } body { font-size: 16.5px; } .lead { font-size: 17.5px; } }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
-  <header class="top">
-    <a class="brand" href="#" aria-label="Vestibule home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#2e6b4f"/><path d="M5 12l7-5.5 7 5.5M7 11v7.5h10V11" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      Vestibule
-    </a>
-    <nav class="links" aria-label="Page">
-      <a href="#install">Install</a>
-      <a href="https://github.com/rishiruben/vestibule">GitHub ↗</a>
-    </nav>
+  <header>
+    <a class="brand" href="#main"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 26V8a18 18 0 0 1 18 18z" fill="var(--glass-2)"/><path d="M4 26h6M10 26V8M28 26h1" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="square"/></svg>Vestibule</a>
+    <nav aria-label="Page"><a href="#try">Try it</a><a href="https://github.com/rishiruben/vestibule">GitHub</a></nav>
   </header>
 
   <main id="main">
-    <div class="text">
-      <h1>A local layer between your personal data and the AI agents you use</h1>
-      <p>Vestibule runs on your own computer, between what you want to keep private and the agents you use, such as Hermes Agent, Claude or any MCP client. Raw input is turned into text locally; today that input is home cameras and workout videos. The same layer could sit in front of any sensitive input, from home robots to health and finance records.</p>
-      <p>Each agent gets only what you choose to share with it: which rooms, which kinds of facts, how much detail and how far back, always within your house rules. You can see every request and take access back at any time.</p>
-    </div>
-    <div class="ctas">
-      <a class="btn primary" href="#install">Install</a>
-      <a class="btn" href="https://github.com/rishiruben/vestibule">Source on GitHub ↗</a>
-    </div>
+    <h1>A local layer between your personal data and the AI agents you use</h1>
+    <p class="lead">Vestibule runs on your own computer. A local model watches your home cameras and writes down what happens, in words. You can ask it things, and it tells you what you missed. Hermes, Claude and other agents can ask too, and each one gets only what you chose for it.</p>
+    <div class="ctas"><a class="btn main" href="#try">Try it</a><a class="btn" href="https://github.com/rishiruben/vestibule">Source on GitHub</a></div>
     <picture>
       <source srcset="assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
-      <img class="shot" src="assets/app-home.webp" width="1600" height="1100" alt="The Vestibule app: rooms with people and pets, quick confirmations, routine insights and today's changes.">
+      <img class="shot" src="assets/app-home.webp" width="1600" height="1413" alt="Home in the Vestibule app. Who is where, a box to ask questions, what happened since you last looked, a floor plan of the home, and an agent at the door asking to know who is in the living room.">
     </picture>
 
-    <section aria-labelledby="ex-h">
+    <section aria-labelledby="see-h">
       <div class="text">
-        <h2 id="ex-h">What an agent sees</h2>
-        <p class="muted">One day in a sample home. On the left, what Vestibule recorded. On the right, what the Hermes agent was allowed to see.</p>
-      </div>
-      <div class="compare">
-        <div class="panel">
-          <h3>Recorded</h3>
-          <ul class="ev">
-            <li><time>11:31 am</time><span>someone started holding a baby · living room <em class="tag">held back</em></span></li>
-            <li><time>2:01 pm</time><span>dog appeared, waiting · living room</span></li>
-            <li><time>3:31 pm</time><span>someone started sleeping · nursery <em class="tag">held back</em></span></li>
-            <li><time>7:21 pm</time><span>laptop appeared on the sofa · living room <em class="tag">held back</em></span></li>
-            <li><time>8:01 pm</time><span>2 people arrived · kitchen</span></li>
-            <li><time>8:01 pm</time><span>someone started cooking · kitchen</span></li>
-            <li><time>10:11 pm</time><span>keys moved from coffee table to bookshelf · living room</span></li>
-          </ul>
-        </div>
-        <div class="panel">
-          <h3>Seen by Hermes</h3>
-          <ul class="ev">
-            <li><time>2:01 pm</time><span>dog appeared, waiting · living room</span></li>
-            <li><time>8:01 pm</time><span>2 people arrived · kitchen</span></li>
-            <li><time>8:01 pm</time><span>someone started cooking · kitchen</span></li>
-            <li><time>10:11 pm</time><span>keys moved from coffee table to bookshelf · living room</span></li>
-          </ul>
-        </div>
-      </div>
-      <div class="text">
-        <p>The children rule held back the baby, the valuables rule held back the laptop, and the nursery is a private room. Asked "was there a baby in the living room today?", Hermes gets:</p>
-        <blockquote>I can't see anything about that today in what I'm allowed to see.</blockquote>
-        <p>That is the same reply it gets when nothing happened, so it can't tell that a rule applied.</p>
-      </div>
-    </section>
-
-    <section aria-labelledby="f-h">
-      <div class="text">
-        <h2 id="f-h">What you get</h2>
-      </div>
-      <div class="grid">
-        <div class="panel"><h3>Ask your home</h3><p>"Where are my keys?" "When did the package arrive?" Answers and daily recaps built only from what was recorded.</p></div>
-        <div class="panel"><h3>House rules</h3><p>Children, valuables, health, private rooms, quiet hours. Test exactly what any agent would see before it asks.</p></div>
-        <div class="panel"><h3>Per-agent access</h3><p>Each agent gets its own rooms, kinds of facts, detail and history, and every request is logged. Revoke any time.</p></div>
-        <div class="panel"><h3>Item finder</h3><p>Where keys, phones and parcels were last seen, followed from room to room.</p></div>
-        <div class="panel"><h3>Watchers and routines</h3><p>Local alerts for things like a package on the porch, and a heads-up when a day looks unusual.</p></div>
-        <div class="panel"><h3>Rep coach</h3><p>Counts squats, push-ups, curls and lunges with pose tracking on your phone, flags form and coaches you after each set.</p></div>
+        <h2 id="see-h">See what they see</h2>
+        <p>Pick an agent, and your home changes to what that agent could be told. <span class="glass">Blue is what it can see</span>, and a bar <span class="bar" role="img" aria-label="(a solid bar)"></span> is what’s held back. This is Claude, which may know about the pets and where things are, in three of the rooms.</p>
+        <p>It would like to know more, so it asks at the door and says why. You can say yes for 3 hours, for today, always, or no.</p>
       </div>
       <picture>
-        <source srcset="assets/app-boundaries-dark.webp" media="(prefers-color-scheme: dark)">
-        <img class="shot" src="assets/app-boundaries.webp" width="1400" height="1104" alt="Boundaries: house rules on the left; on the right, what an agent would see over the last 24 hours next to what was held back.">
+        <source srcset="assets/app-seen-by-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot" loading="lazy" src="assets/app-seen-by.webp" width="1600" height="1263" alt="The same home as Claude sees it. The living room, kitchen and porch are blue, with the people blacked out. The bedroom, office and nursery are closed.">
       </picture>
     </section>
+
+    <section class="side" aria-labelledby="ask-h">
+      <div>
+        <h2 id="ask-h">Ask your home</h2>
+        <p>How long, how often, when and where are worked out from the record. No model is involved, so the numbers aren’t made up.</p>
+        <p>Anything else goes to your local model, together with the facts it may use.</p>
+      </div>
+      <picture>
+        <source srcset="assets/app-ask-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot" loading="lazy" src="assets/app-ask.webp" width="960" height="668" alt="The question “How long was Biscuit alone this week?”, answered in two sentences, with a strip for each day that shows when nobody was home.">
+      </picture>
+    </section>
+
+    <section class="side" aria-labelledby="alerts-h">
+      <div>
+        <h2 id="alerts-h">Say what you want to hear about</h2>
+        <p>“If the dog hasn’t eaten by 9 am.” “When the doorbell rings while nobody is home.” Vestibule says back what it understood, and tries it on your last two weeks before you add it.</p>
+        <p>A word it doesn’t know is named, never guessed.</p>
+      </div>
+      <picture>
+        <source srcset="assets/app-alerts-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot" loading="lazy" src="assets/app-alerts.webp" width="1010" height="720" alt="An alert being written: if a package has been on the porch for 2 hours. Below it, the days it was tried on, with the one time it would have gone off.">
+      </picture>
+    </section>
+
     <section aria-labelledby="how-h">
       <div class="text"><h2 id="how-h">How it works</h2></div>
-      <img class="shot" src="assets/how-it-works.svg" width="1000" height="330" alt="Camera frames go through a change check and a vision model on a computer in your home and become a timeline of text. House rules and each agent's access decide which text reaches an agent over MCP." style="margin:8px 0 24px;border:0;border-radius:0">
-      <div class="text">
-      <ol>
-        <li>A camera sends a frame: a phone or laptop browser, any snapshot URL on your network, or a Reolink camera. By default that's every 30 seconds.</li>
-        <li>If the picture hasn't changed, nothing else happens. In one 90-second test, 89 frames needed 10 model calls.</li>
-        <li>Otherwise <a href="https://lemonade-server.ai">Lemonade</a> runs LFM3-VL-2B, a 1.4 GB vision model, on the frame. On an M2 Mac that takes about 4 seconds.</li>
-        <li>Vestibule compares the description with the last one and records what changed.</li>
-        <li>When an agent asks, the answer is built only from the changes its access allows, after the house rules.</li>
-      </ol>
-      <p>You can tell it which pets live in the home and what each camera usually sees, and fix a wrong label from the timeline. A fix rewrites past entries and applies to every later frame from that camera.</p>
+      <div class="plan" tabindex="0" role="group" aria-label="Diagram"><img loading="lazy" src="assets/how-it-works.svg" width="920" height="318" alt="A floor plan of the way through the house: a camera, a check whether anything changed, a local model that puts it into words, and the vestibule, where your rules decide what goes out of the front door to an agent."></div>
+      <div class="text" style="margin-top: 28px">
+        <ol>
+          <li>A camera sends a picture, every 30 seconds by default. An old phone on a shelf works, and so does a Reolink or any camera with a still-picture address.</li>
+          <li>If nothing changed, nothing else happens. In one 90-second test, 89 pictures needed 10 looks by the model.</li>
+          <li>Otherwise <a href="https://lemonade-server.ai">Lemonade</a> runs a vision model of 1.4 GB on your computer, which describes it. On an M2 Mac that takes about 4 seconds.</li>
+          <li>Vestibule records only what’s different from before.</li>
+          <li>When an agent asks, it answers from what that agent may see, after your house rules.</li>
+        </ol>
       </div>
     </section>
 
-    <section aria-labelledby="priv-h" class="text">
-      <h2 id="priv-h">What leaves your home</h2>
-      <p>You set the level of detail for each agent: yes or no, a summary, or a full answer written by the local model. Text is the default and will stay the main way agents learn about your home. Opt-in redacted images, with people and anything your house rules cover blurred out, are planned.</p>
-      <ul>
-        <li>Camera frames go only to a model on this computer or your home network. The check runs before any network call (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/privacy.py">privacy.py</a>).</li>
-        <li>House rules apply to every agent, whatever access it has: children, valuables, health, private rooms, quiet hours and whether anyone is home. A recommended set is on from the start.</li>
-        <li>A room an agent can't see gets the same reply as a room with no camera.</li>
-        <li>For each change, one frame is kept so you can check the label. It's encrypted, deleted after 3 days by default, never kept for private rooms, and no agent can read it (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/frames.py">frames.py</a>).</li>
-        <li>Each agent has its own token. Every request, answered or refused, is logged with what was held back, and you can revoke access at any time.</li>
+    <section class="text" aria-labelledby="leaves-h">
+      <h2 id="leaves-h">What leaves your home</h2>
+      <ul class="lines">
+        <li><b>Pictures go only to a model at home.</b> That’s checked before any network call (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/privacy.py">privacy.py</a>).</li>
+        <li><b>House rules come before anything you gave an agent.</b> Children, valuables and private rooms are held back from the start. An agent isn’t told that a rule applied: it gets the same reply as when nothing happened.</li>
+        <li><b>You can read what they were told.</b> Every request is kept with the exact reply and what was held back.</li>
+        <li><b>Agents get words.</b> If you turn pictures on for one, every person and face in them is blurred on your computer first, and when that’s in doubt the picture isn’t sent (<a href="https://github.com/rishiruben/vestibule/blob/main/vestibule/redact_image.py">redact_image.py</a>).</li>
+        <li><b>Some things can be guessed.</b> An agent that isn’t told who’s home may work it out from when dinner is on the table. Vestibule measures how much, and names what gives it away.</li>
       </ul>
     </section>
 
-    <section id="install" aria-labelledby="i-h" class="text">
-      <h2 id="i-h">Install</h2>
-      <p>You need Python 3.11 or newer. For real cameras you also need <a href="https://lemonade-server.ai">Lemonade</a> running on the same computer; the sample home works without it.</p>
-<pre><code>git clone https://github.com/rishiruben/vestibule.git
+    <section id="try" class="text" aria-labelledby="try-h">
+      <h2 id="try-h">Try it</h2>
+      <p>You need Python 3.11 or newer. The sample home needs nothing else: it’s a made-up family, without cameras or a model.</p>
+<pre tabindex="0"><code>git clone https://github.com/rishiruben/vestibule.git
 cd vestibule
-python3 install.py          <span class="c"># Python setup, the vision model, a check</span>
-
-.venv/bin/vestibule sample  <span class="c"># a sample home, no cameras: http://localhost:8090</span>
-.venv/bin/vestibule start   <span class="c"># your home: http://localhost:8080</span></code></pre>
-      <p>Add cameras from the app. To let an agent on another computer connect, start with <code>vestibule start --lan</code> and use Agents → Connect Hermes, or see <a href="https://github.com/rishiruben/vestibule/blob/main/docs/AGENTS.md">docs/AGENTS.md</a> for other MCP clients.</p>
+python3 install.py --skip-model
+.venv/bin/vestibule sample   <i># http://localhost:8090</i></code></pre>
+      <p>For your own home, install <a href="https://lemonade-server.ai">Lemonade</a>, run <code>python3 install.py</code> to download the model, and start it with <code>.venv/bin/vestibule start</code>. Then add a camera, and let an agent in. There’s more on <a href="https://github.com/rishiruben/vestibule/blob/main/docs/CAMERAS.md">cameras</a> and <a href="https://github.com/rishiruben/vestibule/blob/main/docs/AGENTS.md">agents</a>.</p>
     </section>
 
-    <section aria-labelledby="s-h" class="text">
-      <h2 id="s-h">Known limitations</h2>
-      <ul>
-        <li>In the dark, the 2B model sometimes calls a dog a cat. Telling Vestibule which pets you have, and fixing labels, corrects it.</li>
+    <section class="text" aria-labelledby="limits-h">
+      <h2 id="limits-h">Known limitations</h2>
+      <ul class="lines">
+        <li>A small model makes mistakes. In the dark it sometimes calls a dog a cat. Telling it which pets you have, and correcting it once, fixes most of that.</li>
+        <li>The cameras don’t know who’s who. “When my wife comes home” goes off for anyone, and the app says so.</li>
         <li>The installer supports Windows and Linux, but has mostly been tested on macOS.</li>
-        <li>The agent server uses plain HTTP on your home network unless you start it with <code>--tls-auto</code>.</li>
+        <li>Agents on your home network connect over plain HTTP, unless you run the agent server with <code>--tls-auto</code>.</li>
       </ul>
     </section>
   </main>
 
-  <footer>
-    <a href="https://github.com/rishiruben/vestibule">github.com/rishiruben/vestibule</a> · MIT license
-  </footer>
+  <footer><a href="https://github.com/rishiruben/vestibule">github.com/rishiruben/vestibule</a>, MIT license</footer>
 </div>
 </body>
 </html>
