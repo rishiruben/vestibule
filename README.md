@@ -201,7 +201,7 @@ computer, start with `vestibule start --lan`. More in [docs/AGENTS.md](docs/AGEN
   installer supports Windows and Linux, but has mostly been tested on macOS.
 - llama.cpp, which runs the model in Lemonade, keeps up to 8 GB of old requests in memory. That's no use for
   pictures, which are always new, so Vestibule has Lemonade load the model once more without it. If your Lemonade has
-  an administrator's key, do it there: `lemonade config set llamacpp.args="--cache-ram 0"`.
+  an administrator's key, add `--cache-ram 0` to the llama.cpp arguments in Lemonade's own settings.
 - Agents on your home network connect over plain HTTP, unless you run the agent server with `--tls-auto`.
 
 Accuracy on public test pictures and exercise clips is in [eval/RESULTS.md](eval/RESULTS.md).
