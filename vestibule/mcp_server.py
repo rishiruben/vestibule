@@ -14,8 +14,10 @@ pictures on for (see redact_image.py).
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Dict, List, Optional
 
+import anyio
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
@@ -36,6 +38,16 @@ INSTRUCTIONS = (
     "The resident answers in their app, and the call waits for them for up to a minute."
 )
 WAIT_MAX = 120.0     # seconds request_access may hold on for an answer
+
+
+class _Left(logging.Filter):
+    """An agent that ends its session isn't an error, but the SDK logs it as one, with a page of traceback every time."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.exc_info and isinstance(record.exc_info[1], (anyio.ClosedResourceError, anyio.BrokenResourceError)))
+
+
+logging.getLogger("mcp.server.streamable_http").addFilter(_Left())
 
 
 class GrantTokenVerifier:

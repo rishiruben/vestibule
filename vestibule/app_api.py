@@ -283,7 +283,11 @@ def app_routes(house: House) -> List[Route]:
         return JSONResponse(one_agent(gid, house.clock()))
 
     async def forget_agent(request: Request):
-        return JSONResponse({"forgotten": policy.forget_grant(request.path_params["agent_id"])})
+        """Take an agent off the list of former agents. One that still has access isn't touched, and that has to be said."""
+        gid = request.path_params["agent_id"]
+        if not policy.forget_grant(gid):
+            raise ValueError("this agent still has access, so end that first" if policy.grant(gid) else "no such agent")
+        return JSONResponse({"forgotten": True})
 
     async def receipts(request: Request):
         q = request.query_params

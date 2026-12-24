@@ -163,7 +163,8 @@ def test_editing_an_agent_is_all_or_nothing(a):
     down = a.c.put("/api/agents/hermes", json={"detail": "summary"}).json()
     assert down["picture_cameras"] == []                          # less detail takes the pictures away too
     assert a.c.post("/api/agents/hermes/pause").json()["paused"] and not a.c.post("/api/agents/hermes/resume").json()["paused"]
-    assert not a.c.delete("/api/agents/hermes").json()["forgotten"]       # only once it's revoked
+    no = a.c.delete("/api/agents/hermes")                                  # only once it's revoked, and it says so
+    assert no.status_code == 400 and "still has access" in no.json()["error"] and a.c.delete("/api/agents/nobody").json()["error"] == "no such agent"
     a.c.post("/api/agents/hermes/revoke")
     assert a.c.delete("/api/agents/hermes").json()["forgotten"] and a.c.get("/api/agents/hermes").status_code == 400
 

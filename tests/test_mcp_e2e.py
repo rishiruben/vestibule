@@ -198,3 +198,19 @@ def test_tools_say_which_ones_only_read(server):
     got = asyncio.run(go())
     assert {n for n, t in got.items() if not t.annotations.readOnlyHint} == {"request_access"}
     assert all(t.title and t.description for t in got.values())
+
+
+def test_an_agent_that_leaves_is_not_an_error(caplog):
+    """The SDK logs a page of traceback whenever a client ends its session. Real errors still show."""
+    import logging
+
+    import anyio
+
+    import vestibule.mcp_server  # noqa: F401 - adds the filter
+    log = logging.getLogger("mcp.server.streamable_http")
+    for error in (anyio.ClosedResourceError(), ValueError("something real")):
+        try:
+            raise error
+        except Exception:  # noqa: BLE001
+            log.exception("Error in standalone SSE writer")
+    assert [type(r.exc_info[1]).__name__ for r in caplog.records] == ["ValueError"]
