@@ -57,7 +57,7 @@ async function look() {
       const r = await send("frame", await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", .8)));
       if (diff(last, g) >= CHANGED) lastNews = now;
       last = g; lastSent = now;
-      say(r.paused ? "Paused. The cameras are switched off in Vestibule." : r.last_error ? "Your model isn’t answering. Is Lemonade running?" : quiet(), !!r.last_error);
+      say(r.paused ? "Paused. The cameras are switched off in Vestibule." : r.problem ? `The last picture wasn’t described: ${r.problem}.` : quiet(), !!r.problem);
       if (r.last_summary) noticed.textContent = `${cap(r.last_summary)}.`.replace("..", ".");
     }
   } catch (e) { say(e.message, true); }

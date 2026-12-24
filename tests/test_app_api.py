@@ -392,3 +392,57 @@ def test_a_question_offers_the_alert_that_goes_with_it(a):
     asked = a.c.post("/api/ask", json={"question": "let me know when the doorbell rings"}).json()
     assert asked["alert"]["words"] == "When the doorbell rings" and "answer" not in asked
     assert a.c.post("/api/ask", json={"question": "alert me when it rains"}).json()["alert"]["unclear"].startswith("Vestibule doesn’t know")
+
+
+# ------------------------------------------------------------------ a new camera
+
+def picture(shade=120):
+    from io import BytesIO
+    from PIL import Image
+    out = BytesIO(); Image.new("RGB", (320, 240), (shade, shade, shade)).save(out, format="JPEG")
+    return out.getvalue()
+
+
+def test_while_the_model_is_on_the_first_picture_home_says_so(tmp_path):
+    """The phone was sending pictures, and Home said that no camera was, for as long as the model took."""
+    import asyncio
+    a = App(tmp_path)
+    kitchen = lambda: next(r for r in a.c.get("/api/home").json()["rooms"] if r["room"] == "kitchen")  # noqa: E731
+    home = lambda: a.c.get("/api/home").json()  # noqa: E731
+    assert home()["headline"]["head"] == "No camera is sending pictures." and "Nothing from Kitchen cam yet." in [x["text"] for x in home()["attention"]]
+    before = a.house.version()["now"]
+    a.bridge.submit("kitchen", picture())
+    assert a.house.version()["now"] != before                       # so an open page shows it by itself
+    assert home()["headline"] == {"head": "The first picture is in.", "rest": "Your model is looking at it. That can take a minute."}
+    assert kitchen()["looking"] and not any("Kitchen cam" in x["text"] for x in home()["attention"])
+    assert next(c for c in a.c.get("/api/cameras").json()["cameras"] if c["camera"] == "kitchen")["looking"]
+    # No model is chosen in this home, so that look comes to nothing. It says why, in words.
+    asyncio.run(a.bridge.process_next())
+    assert not kitchen()["looking"] and "Nothing from Kitchen cam yet: no model is chosen yet." in [x["text"] for x in home()["attention"]]
+
+    async def sees(cid, data, ts):
+        return a.pipe.process_scene(cid, S(1, ["cooking"]), ts)
+    a.bridge.analyze = sees
+    a.bridge.submit("kitchen", picture(200))
+    asyncio.run(a.bridge.process_next())
+    assert kitchen()["online"] and not any("Kitchen cam" in x["text"] for x in home()["attention"])
+
+
+def test_without_a_model_nothing_is_asked():
+    """It asked the server for a model without a name, at every question and every picture."""
+    import asyncio
+
+    import httpx
+
+    from vestibule import llm, vlm
+    from vestibule.privacy import Provenance
+
+    def never(request):
+        raise AssertionError(f"asked {request.url}")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(never)) as c:
+            assert (await llm.chat([{"role": "user", "content": "hi"}], llm.LLMConfig(), c)).error == "no model chosen"
+            assert (await vlm.describe(picture(), provenance=Provenance.HOME, config=vlm.VLMConfig(), client=c)).error == "no model chosen"
+            assert await vlm.ask_images([picture()], "what is it?", provenance=Provenance.HOME, config=vlm.VLMConfig(), client=c) is None
+    asyncio.run(go())

@@ -105,7 +105,7 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         r = bridge.submit(cid, body)
         st = bridge.stat(cid)
         return JSONResponse({**r, "sent": st.sent, "unchanged_total": st.unchanged,
-                             "last_summary": st.last_summary, "last_error": st.last_error})
+                             "last_summary": st.last_summary, "problem": st.problem})
 
     async def hello(request: Request):
         """Which camera this phone is, for its own page. Its token opens nothing else."""

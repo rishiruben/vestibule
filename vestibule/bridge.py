@@ -26,7 +26,7 @@ import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Deque, Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -73,6 +73,7 @@ class CamStats:
     events: int = 0
     bursts: int = 0          # adaptive polling burst episodes triggered by motion
     last_error: str = ""
+    problem: str = ""        # the same in plain words, for the resident
     last_frame: Optional[str] = None
     last_summary: str = ""
     latencies: Deque[float] = field(default_factory=lambda: deque(maxlen=200))
@@ -82,11 +83,19 @@ class CamStats:
         pct = lambda p: round(lat[min(len(lat) - 1, int(p * len(lat)))], 1) if lat else None  # noqa: E731
         return {"polled": self.polled, "unchanged": self.unchanged, "sent": self.sent, "dropped": self.dropped,
                 "errors": self.errors, "blocked": self.blocked, "events": self.events, "bursts": self.bursts,
-                "last_error": self.last_error, "last_frame": self.last_frame, "last_summary": self.last_summary,
+                "last_error": self.last_error, "problem": self.problem, "last_frame": self.last_frame, "last_summary": self.last_summary,
                 "vlm_p50_s": pct(0.5), "vlm_p95_s": pct(0.95)}
 
 
 Analyzer = Callable[[str, bytes, datetime], Awaitable[FrameOutcome]]
+
+
+def plainly(error: str) -> str:
+    """Why a picture wasn't described, for whoever lives here. /api/status has the exact error."""
+    for start, words in (("no model", "no model is chosen yet"), ("unreadable", "the picture can’t be read"), ("model call failed", "your model didn’t answer")):
+        if error.startswith(start):
+            return words
+    return "your model’s answer made no sense"
 
 
 class PrivacyModeOn(Exception):
@@ -165,6 +174,12 @@ class Bridge:
         p = self.memory.get_meta("paused") if self.paused else None
         return p.get("until") if isinstance(p, dict) else None
 
+    def looking(self, camera_id: str) -> bool:
+        """A picture is in, and the model is still on the first one: on a slow computer that takes a while."""
+        st = self.stats.get(camera_id)
+        return bool(st and st.last_frame and not (st.sent or st.blocked or st.problem or self.paused)
+                    and self.clock() - parse_iso(st.last_frame) < timedelta(minutes=5))
+
     def is_bursting(self, camera_id: str) -> bool:
         return self.adaptive_polling and self._monotonic() < self._burst_until.get(camera_id, 0.0)
 
@@ -206,6 +221,7 @@ class Bridge:
         except Exception as exc:  # noqa: BLE001
             st.errors += 1
             st.last_error = f"unreadable frame: {exc.__class__.__name__}"
+            st.problem = plainly(st.last_error)
             return {"queued": False, "unchanged": False, "paused": False, "error": st.last_error}
         cl = getattr(self.pipeline, "closeups", None)
         if cl is not None:
@@ -259,7 +275,7 @@ class Bridge:
                     out = await self.analyze(cid, jpeg, ts)
                 except PrivacyError as exc:
                     st.errors += 1
-                    st.last_error = str(exc)
+                    st.last_error = st.problem = str(exc)
                     self.stopped_by_error = str(exc)  # a privacy misconfiguration stops everything until fixed
                     raise
                 if out.blocked_by:
@@ -274,10 +290,10 @@ class Bridge:
                     self._thumb[cid] = th
                     self._small[cid] = sm
                     self._sent_at[cid] = self._monotonic()
-                    st.last_error = ""
+                    st.last_error = st.problem = ""
                 else:
                     st.errors += 1
-                    st.last_error = out.error[:200]
+                    st.last_error, st.problem = out.error[:200], plainly(out.error)
                 return out
         return None
 
@@ -436,12 +452,12 @@ class Bridge:
             data = await self.fetch_snapshot(src)
         except PrivacyModeOn:   # the camera's own privacy switch: honour it, not an error
             st.blocked += 1
-            st.last_error = ""
+            st.last_error = st.problem = ""
             self._burst_until.pop(src.camera_id, None)
             return {"queued": False, "paused": True, "privacy_mode": True}
         except ValueError as exc:
             st.errors += 1
-            st.last_error = f"snapshot failed: {exc}"[:200]
+            st.last_error, st.problem = f"snapshot failed: {exc}"[:200], str(exc)[:200]
             self._burst_until.pop(src.camera_id, None)
             return {"error": st.last_error}
         return self.submit(src.camera_id, data)

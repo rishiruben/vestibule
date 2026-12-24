@@ -64,7 +64,7 @@ function door(d, load) {
     d.requests.map((q) => requestCard(q, load)),
     d.agents.length ? h("ul.guests.calm", d.agents.map((a) => h("li", h("a", { href: `#/agents/${a.id}` }, a.name), h("span.dim", a.paused ? "Paused" : asking.has(a.id) && !a.today.asked ? "Waiting" : a.today.asked ? `Asked ${times(a.today.asked)} today` : "Quiet today"),
       a.extras.map((x) => h("small.dim", `Also ${x.what} ${inThe(x.where)}, until ${x.until_label.replace("today at ", "")}`))))) : h("p.dim", "Nobody has been let in. An agent sees nothing until you add it here."),
-    h("a.btn.small", { href: "#/agents/new", class: d.agents.length ? "calm" : "" }, d.agents.length ? "Add an agent" : "Let an agent in")];
+    h("a.btn.small", { href: "#/agents/new", class: d.agents.length ? "calm" : "" }, "Add an agent")];
 }
 
 // The few things that mattered since you last looked. The log is further down, and on the Day page.

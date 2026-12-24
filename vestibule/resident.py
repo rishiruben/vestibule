@@ -420,6 +420,7 @@ def resident_routes(house: House) -> List[Route]:
         for c in st["cameras"]:
             s = state.get(c["camera"], {})
             c["online"] = s.get("online", False)
+            c["looking"] = not c["online"] and bridge.looking(c["camera"])
             src = mem.source(c["camera"])
             c["password_set"] = bool(src and src.secret_env and secrets_store.has(src.secret_env))
             c["last_seen"] = local_when(s["updated"], tz, now) if s.get("updated") else None

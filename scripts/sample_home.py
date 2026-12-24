@@ -295,7 +295,7 @@ async def keep_going(app, now: Callable[[], datetime], still: bool) -> None:
     answered, step = False, 0
     while True:
         t = now()
-        mem.db.execute("UPDATE state SET updated=?", (t.strftime("%Y-%m-%dT%H:%M:%SZ"),))
+        mem.db.execute(f"UPDATE state SET updated=? WHERE camera_id IN ({','.join('?' * len(CAMERAS))})", (t.strftime("%Y-%m-%dT%H:%M:%SZ"), *(c[0] for c in CAMERAS)))
         mem.db.commit()
         q = mem.db.execute("SELECT status FROM access_requests WHERE grant_id='claude' ORDER BY id LIMIT 1").fetchone()
         if not answered and q and q["status"] != "open":
@@ -335,7 +335,7 @@ def main() -> int:
     vlm = VLMConfig.from_env()
     vlm.model = a.model
     pipe = Pipeline(mem, vlm, boundaries=b, household=Household(mem), frames=FrameStore(mem, Path(a.db + "-frames"), key=SAMPLE_KEY), watchers=Watchers(mem, boundaries=b))
-    app = build_app(Bridge(pipe, clock=now), start_bridge=False, boundaries=b, llm=LLMConfig(model=a.model), clock=now)
+    app = build_app(Bridge(pipe, clock=now), boundaries=b, llm=LLMConfig(model=a.model), clock=now)      # a camera you connect to it is watched for real
     # Agents can be let in here too: try Hermes or Claude on a made-up home before giving them yours.
     from vestibule import phone, ports
     from vestibule.mcp_server import build_server
@@ -352,9 +352,7 @@ def main() -> int:
         others.append(phone.https(app, phone_port, *phone.ensure_cert(Path(a.db + "-certs"), home_ip)))
 
     async def run() -> None:
-        jobs = [asyncio.create_task(app.state.house.check_model())]
-        if not a.empty:
-            jobs.append(asyncio.create_task(keep_going(app, now, a.still)))
+        jobs = [] if a.empty else [asyncio.create_task(keep_going(app, now, a.still))]
         print(f"Sample home at http://localhost:{a.port}/  (made up, stored in {a.db})\nAgents connect to http://{ip}:{agent_port}/mcp", flush=True)
         if a.phone:
             print(f"On your phone: {os.environ['VESTIBULE_PHONE_URL']}/signin#{house.devices.new_code('', now())}  (works once, for ten minutes)", flush=True)

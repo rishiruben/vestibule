@@ -11,7 +11,7 @@ export function roomSheet(name, d, reload) {
   const guests = d.agents.filter((a) => r.seen_by.some((s) => s.id === a.id));
   const kinds = (a) => { const c = r.cameras.map((x) => x.id), k = new Set([...(c.some((id) => a.access[id]) ? c.flatMap((id) => a.access[id] || []) : a.access["*"] || [])]); return KINDS.filter((x) => k.has(x)).map((x) => KIND[x].toLowerCase()); };
   const box = dialog(cap(name), [
-    r.not_recorded ? h("p", "A house rule says nothing is recorded here.") : !r.online ? h("p.dim", r.updated ? `The camera was last seen ${r.cameras[0].last_seen}.` : "No picture from this camera yet.")
+    r.not_recorded ? h("p", "A house rule says nothing is recorded here.") : !r.online ? h("p.dim", r.looking ? "Your model is looking at the first picture. That can take a minute." : r.updated ? `The camera was last seen ${r.cameras[0].last_seen}.` : "No picture from this camera yet.")
       : h("ul.plain", as && r.facts ? r.facts.map((f) => h("li", f.sees ? h("span.glass", cap(f.text)) : [h("span.held", { tabindex: 0 }, cap(f.text)), h("small.dim", ` ${f.why}`)])) : now.map((t) => h("li", t.replace(/\btv\b/g, "TV")))),
     h("div", h("h3", "Who can look in"), r.private ? h("p.dim", `No agent. Your house rule “${r.private}” covers this room.`) : guests.length ? h("ul.plain", guests.map((a) => h("li", h("a", { href: `#/agents/${a.id}`, onclick: () => box.close() }, a.name), h("span.dim", a.detail === "aggregate" ? ": only whether someone is home" : `: ${list(kinds(a))}`)))) : h("p.dim", "No agent.")),
     h("div", h("h3", "Today"), past)], { onclose: () => {} });

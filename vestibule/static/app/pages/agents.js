@@ -24,14 +24,14 @@ function all() {
       const [{ agents: xs }, d] = await Promise.all([list_(), api("/api/requests")]), on = xs.filter((a) => a.active), off = xs.filter((a) => !a.active);
       if (!parts) {
         const a = h("div"), b = h("div"), c = h("div");
-        fill(el, h("div.head", h("div", h("h1", "Agents"), h("p", "Each one sees only what you’ve ticked, minus your house rules. Everything it asks is written down below.")), h("a.btn.main", { href: "#/agents/new" }, "Let an agent in")), a, b, h("section.sect", h("h2", "What they asked"), feed.el), c);
+        fill(el, h("div.head", h("div", h("h1", "Agents"), h("p", "Each one sees only what you’ve ticked, minus your house rules. Everything it asks is written down below.")), h("a.btn.main", { href: "#/agents/new" }, "Add an agent")), a, b, h("section.sect", h("h2", "What they asked"), feed.el), c);
         parts = [part(a), part(b), part(c)];
       }
       parts[0]([d.waiting], () => (d.waiting.length ? h("div.asks", d.waiting.map((q) => requestCard(q, () => { load(); refreshState(); }))) : null));
       parts[1]([on.map((a) => ({ ...a, last: 0 }))], () => (on.length ? h("ul.agents", on.map((a) => h("li", h("a.bigname", { href: `#/agents/${a.id}` }, a.name), h("div.grow", h("p", words(a)), a.extras.map((x) => h("p.small", h("span.glass", `Also ${x.what} ${inThe(x.where)} until ${x.until_label.replace("today at ", "")}`), " ", h("button.link.small", { onclick: endExtra(x, load) }, "End now"))), ["yes", "partly"].includes(a.could_tell.state) ? h("p.small", h("a", { href: `#/agents/${a.id}` }, `Could ${a.could_tell.state === "yes" ? "mostly" : "sometimes"} work out when nobody’s home${a.could_tell.from.length ? `, from ${list(a.could_tell.from)}` : ""}`)) : null,
         h("p.small.dim", a.paused ? "Paused. It gets nothing until you resume it." : today(a), a.expires_label ? `. Ends ${a.expires_label}` : "")),
         h("button.btn.small", { onclick: (e) => run(e.currentTarget, () => post(`/api/agents/${a.id}/${a.paused ? "resume" : "pause"}`)).then(load) }, a.paused ? "Resume" : "Pause"))))
-        : h("div.empty", h("h3", "Nobody has been let in"), h("p", "Hermes, Claude or any agent that speaks MCP can ask your home questions. It gets nothing until you add it here, and you choose room by room what it may know."), h("div.row", h("a.btn.main", { href: "#/agents/new" }, "Let an agent in")))));
+        : h("div.empty", h("h3", "No agents yet"), h("p", "Hermes, Claude or any agent that speaks MCP can ask your home questions. It gets nothing until you add it here, and you choose room by room what it may know."), h("div.row", h("a.btn.main", { href: "#/agents/new" }, "Add an agent")))));
       parts[2]([off, d.answered], () => [off.length ? h("details.sect", h("summary", `${plural(off.length, "agent")} no longer let in`), h("ul.agents", off.map((a) => h("li", h("span.bigname", a.name), h("div.grow", h("p.dim", a.revoked ? "You ended its access." : `Its access ended ${a.expires_label}.`)), h("button.btn.small.danger", { onclick: async (e) => { const b = e.currentTarget; if (await ask(`Delete everything about ${a.name}?`, "Its access is already over. This also deletes what it asked and what it was told.", "Delete")) { await run(b, () => del(`/api/agents/${a.id}`)); load(); } } }, "Delete"))))) : null]);
     } catch (e) { if (!parts) fill(el, problem(e, load)); }
   }
@@ -131,7 +131,7 @@ function add(ctx) {
     const fine = () => { const box = custom.lastChild; fill(box, h("div.mini-box"), limits(v, (r) => { if (r) box.querySelector(".access").redraw(); mini(); }), table(v, cams, mini)); mini(); };
     const mini = () => { could.update(); const w = custom.querySelector(".mini-box"); if (w?.clientWidth) fill(w, smallPlan(plan, cams, v, w.clientWidth)); };
     custom.addEventListener("toggle", () => { if (custom.open) fine(); });
-    fill(el, h("a.back", { href: "#/agents" }, "All agents"), h("div.head", h("div", h("h1", "Let an agent in"), h("p", "It can ask your home questions, and gets only what you choose here. Your house rules apply to every agent."))),
+    fill(el, h("a.back", { href: "#/agents" }, "All agents"), h("div.head", h("div", h("h1", "Add an agent"), h("p", "It can ask your home questions, and gets only what you choose here. Your house rules apply to every agent."))),
       h("form.stack", { onsubmit: connect }, cards("Who is it?", WHO, () => who, (k) => { who = k; name.value = WHO.find((x) => x[0] === k)[1].replace("Another agent", ""); if (!name.value) name.focus(); }), field("What do you call it?", name),
         cards("What may it see?", START, () => start, (k) => { start = k; reset(k); could.update(0); if (custom.open) fine(); }), custom, could, h("div.row", h("button.btn.main", "Connect it"))));
     could.update(0);

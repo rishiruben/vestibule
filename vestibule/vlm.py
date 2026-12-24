@@ -131,6 +131,8 @@ async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLM
     cfg = config or VLMConfig.from_env()
     base = cfg.base_url.rstrip("/")
     check_frame_destination(provenance, base)
+    if not cfg.model:
+        return SceneResult(ok=False, error="no model chosen")
     try:
         jpeg = prepare_image(image, cfg.max_side)
     except Exception as exc:  # noqa: BLE001
@@ -182,6 +184,8 @@ async def _chat_images(images: list, prompt: str, cfg: VLMConfig, provenance: Pr
                        logprobs: bool = False, client: Optional[httpx.AsyncClient] = None) -> Optional[dict]:
     base = cfg.base_url.rstrip("/")
     check_frame_destination(provenance, base)
+    if not cfg.model:
+        return None
     parts: list = [{"type": "text", "text": prompt}]
     for img in images:
         with Image.open(io.BytesIO(img)) as im:

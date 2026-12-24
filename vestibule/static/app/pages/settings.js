@@ -25,7 +25,7 @@ async function cameras(body) {
   async function load() {
     const { cameras: cs } = await api("/api/cameras");
     refreshState();
-    rows(cs.map((c) => [c.camera, c.name, c.room, c.enabled, c.online, c.source, c.last_error, c.online ? "" : c.last_seen, c.password_set]), () => (cs.length ? h("ul.rules", cs.map((c) => h("li", { class: c.enabled ? "" : "off" }, h("div.grow", h("h3", c.name), h("p", `${cap(c.room)}. ${!c.enabled ? "Turned off." : c.online ? "Watching." : c.last_seen ? `No picture since ${ago(c.last_seen)}.` : c.source === "browser" ? "Waiting for the phone’s first picture." : "No picture yet."}`), c.last_error && c.enabled ? h("p.small.bad", cap(c.last_error)) : null),
+    rows(cs.map((c) => [c.camera, c.name, c.room, c.enabled, c.online, c.looking, c.source, c.problem, c.online ? "" : c.last_seen, c.password_set]), () => (cs.length ? h("ul.rules", cs.map((c) => h("li", { class: c.enabled ? "" : "off" }, h("div.grow", h("h3", c.name), h("p", `${cap(c.room)}. ${!c.enabled ? "Turned off." : c.online ? "Watching." : c.looking ? "Connected. Your model is looking at the first picture." : c.last_seen ? `No picture since ${ago(c.last_seen)}.` : c.source === "browser" ? "Waiting for the phone’s first picture." : "No picture yet."}`), c.problem && c.enabled ? h("p.small.bad", cap(c.problem)) : null),
       h("div.row", h("button.btn.small", { onclick: () => cameraDialog(c, load) }, "Set up"), toggle(`${c.name} is on`, c.enabled, async (on) => { await post(`/api/cameras/${c.camera}/${on ? "enable" : "disable"}`); load(); })))))
       : empty("No cameras yet", "An old phone on a shelf works, and so does a camera on your network that gives still pictures, like a Reolink.", h("button.btn.main", { onclick: () => addCamera(load) }, "Add a camera"))));
   }
@@ -208,7 +208,7 @@ async function preview() {
   const { documents: docs } = await api("/api/documents"), on = state.agents;
   if (!docs.length) return null;
   const out = h("div"), who = choose(on.map((a) => [a.id, a.name]), on[0]?.id), show = async (x) => { if (!on.length) return; const r = await api(`/api/documents/${x.uid}/preview?agent=${who.value}`), n = on.find((a) => a.id === who.value).name; dialog(x.title || "Untitled", r.document ? [h("p.small.dim", `What ${n} gets`), h("pre.doc", h("span.glass", r.document.text))] : h("p", h("span.held.show", "Nothing"), h("small.dim", ` ${cap(r.held_back)}.`)), { wide: true }); };
-  fill(out, h("section.sect", h("h2", "What would an agent get?"), on.length ? h("div.row", h("span", "Open one as"), h("div", who)) : h("p.dim", "Let an agent in first."), h("ul.things", docs.slice(0, 20).map((x) => h("li", h("button.line", { onclick: () => show(x) }, h("span.what", h("b", x.title || "Untitled")), h("span.dim", x.author || ""), h("span.where", ago(x.when))))))));
+  fill(out, h("section.sect", h("h2", "What would an agent get?"), on.length ? h("div.row", h("span", "Open one as"), h("div", who)) : h("p.dim", "Add an agent first."), h("ul.things", docs.slice(0, 20).map((x) => h("li", h("button.line", { onclick: () => show(x) }, h("span.what", h("b", x.title || "Untitled")), h("span.dim", x.author || ""), h("span.where", ago(x.when))))))));
   return out;
 }
 

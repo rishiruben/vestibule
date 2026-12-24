@@ -52,6 +52,8 @@ async def chat(messages: List[Dict[str, str]], config: Optional[LLMConfig] = Non
     base = cfg.base_url.rstrip("/")
     if not cfg.allow_remote and not is_local_url(base):
         raise PrivacyError("Refused: memory text may only go to a local model.")
+    if not cfg.model:
+        return LLMReply(False, error="no model chosen")
     body = {"model": cfg.model, "messages": messages, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, **cfg.extra_body}
     own = client is None

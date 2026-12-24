@@ -398,6 +398,9 @@ def now_words(rooms: List[Dict[str, Any]], names: Optional[Dict[str, str]] = Non
     household's own names for its pets, for the resident's eyes only."""
     names = names or {}
     on = [r for r in rooms if r.get("online")]
+    if not on and any(r.get("looking") for r in rooms):
+        first = not any(r.get("updated") for r in rooms)
+        return {"head": f"{'The first' if first else 'A new'} picture is in.", "rest": "Your model is looking at it. That can take a minute."}
     if not on:
         return {"head": "No camera is sending pictures.", "rest": ""}
     busy = [r for r in on if r["people"]]

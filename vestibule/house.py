@@ -192,7 +192,7 @@ class House:
                                            "quiet": None})
             r["cameras"].append({"id": cid, "name": s["camera"], "online": s["online"], "enabled": st.get("enabled", True),
                                  "source": st.get("source", "browser"), "updated": s["updated"], "last_seen": self.when(s["updated"], now),
-                                 "error": st.get("last_error", "")})
+                                 "problem": st.get("problem", ""), "looking": not s["online"] and self.bridge.looking(cid)})
             r["private"] = r["private"] or (labels.get(rid, "") if rid else "")
             r["private_short"] = r["private_short"] or (shorts.get(rid, "") if rid else "")
             r["not_recorded"] = r["not_recorded"] or bool(never)
@@ -221,6 +221,7 @@ class House:
                         fact.update(sees=True, why="")
         for r in out.values():
             r["quiet"] = self.when(r["quiet"], now) if r["online"] and not r["people"] and not r["pets"] else None
+            r["looking"] = not r["online"] and any(c["looking"] for c in r["cameras"])
         if view is not None:
             for r in out.values():
                 ids = [c["id"] for c in r["cameras"]]
@@ -529,9 +530,10 @@ class House:
         if not self.bridge.paused:
             for r in rooms:
                 for c in r["cameras"]:
-                    if c["enabled"] and not c["online"] and not r["not_recorded"]:
+                    if c["enabled"] and not c["online"] and not c["looking"] and not r["not_recorded"]:
+                        when = f"since {c['last_seen'].replace('today at ', '')}" if c["last_seen"] else "yet"
                         out.append({"id": f"camera-{c['id']}", "go": "settings/cameras", "text":
-                                    f"{c['name']} hasn’t sent a picture " + (f"since {c['last_seen'].replace('today at ', '')}." if c["last_seen"] else "yet.")})
+                                    f"Nothing from {c['name']} {when}" + (f": {c['problem']}." if c["problem"] else ".")})
         st = self.ha.settings()
         if self.memory.get_meta("ha_on") and str(st["last_result"]).startswith("failed"):
             out.append({"id": "ha", "text": "Home Assistant isn’t answering.", "go": "settings/homeassistant"})
@@ -612,7 +614,8 @@ class House:
         db = self.memory.db
         one = lambda q: tuple(db.execute(q).fetchone())  # noqa: E731
         return {"events": one("SELECT COALESCE(MAX(id), 0), COUNT(*) FROM events"),
-                "now": hash(tuple((r["camera_id"], r["facts"]) for r in db.execute("SELECT camera_id, facts FROM state ORDER BY camera_id"))),
+                "now": hash(tuple((r["camera_id"], r["facts"]) for r in db.execute("SELECT camera_id, facts FROM state ORDER BY camera_id")))
+                ^ hash(tuple((cid, st.problem, self.bridge.looking(cid)) for cid, st in sorted(self.bridge.stats.items()))),
                 "agents": hash(tuple(tuple(r) for r in db.execute(
                     "SELECT id, name, access, detail, history_hours, expires_at, paused_at, revoked_at FROM grants")))
                 ^ hash(one("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM grant_extras")),

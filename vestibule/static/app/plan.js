@@ -124,6 +124,7 @@ function contents(r, d, small) {
   const lens = d.as, bits = [];
   if (lens && !r.sees) return [h("span.say", r.why.replace("House rule: ", "House rule: "))];
   if (r.not_recorded) return [h("span.say.none", "Nothing is recorded here")];
+  if (r.looking) return [h("span.say.none", "Looking at the first picture")];
   if (!r.online) return [h("span.say.none", !r.updated ? "No picture yet" : `Camera off since ${(r.cameras.map((c) => c.last_seen).filter(Boolean).at(-1) || "").replace("today at ", "")}`)];
   const fact = (part, text) => r.facts?.find((f) => f.part === part && (text === undefined || f.text.startsWith(text)));
   const folk = h("span.folk");
