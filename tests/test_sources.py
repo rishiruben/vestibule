@@ -27,7 +27,7 @@ NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 LETTER = """Hi Sam,
 
-Dana Whitfield from 42 Larkspur Lane, Westford called about the fence. Her number is (978) 555-0142
+Dana Whitfield from 42 Larkspur Lane, Millbrook called about the fence. Her number is (312) 555-0142
 and her email is dana.w@example.com. She mentioned her knee surgery is on Friday, so Dana can't
 meet before then. The deposit goes to account number 0012 3456 7890.
 
@@ -40,7 +40,7 @@ def fake_model(prompt: str) -> str:
     if prompt.startswith("List every person's name"):
         return "1. Dana Whitfield\n2. Sam\n3. John Smith"  # John Smith isn't in the text: must be ignored
     if prompt.startswith("List every street address"):
-        return "- 42 Larkspur Lane, Westford"
+        return "- 42 Larkspur Lane, Millbrook"
     if prompt.startswith("List every medical"):
         return "knee surgery\nHere are the medical details I found in the text you gave me"
     return "NONE"

@@ -168,7 +168,7 @@ def redact(text: str, details: Iterable[str], words: Iterable[str] = (), ask: Op
         res.seconds = time.monotonic() - t0
         return res
 
-    # Longest first, so "42 Larkspur Lane, Westford" wins over "Westford".
+    # Longest first, so "42 Larkspur Lane, Millbrook" wins over "Millbrook".
     out = text
     pairs = {(cat, s) for cat, items in spans.items() for s in items if s.strip()}
     for cat, s in sorted(pairs, key=lambda p: (-len(p[1]), p[0], p[1])):
