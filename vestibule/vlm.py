@@ -44,6 +44,19 @@ SCENE_PROMPT = (
 )
 
 
+# Server address -> the models it has, for a server that fetches what it doesn't have (models.py keeps it up to date).
+# Lemonade answers a question to a missing model by downloading it: gigabytes, without anyone having said yes.
+HERE: Dict[str, set] = {}
+
+
+def unready(base_url: str, model: str) -> str:
+    """Why this model can't be asked anything, or ""."""
+    if not model:
+        return "no model chosen"
+    have = HERE.get(base_url.rstrip("/"))
+    return "model not downloaded" if have is not None and model not in have else ""
+
+
 @dataclass
 class VLMConfig:
     base_url: str = DEFAULT_BASE_URL
@@ -140,8 +153,8 @@ async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLM
     cfg = config or VLMConfig.from_env()
     base = cfg.base_url.rstrip("/")
     check_frame_destination(provenance, base)
-    if not cfg.model:
-        return SceneResult(ok=False, error="no model chosen")
+    if why := unready(base, cfg.model):
+        return SceneResult(ok=False, error=why)
     try:
         jpeg = prepare_image(image, cfg.max_side)
     except Exception as exc:  # noqa: BLE001
@@ -193,7 +206,7 @@ async def _chat_images(images: list, prompt: str, cfg: VLMConfig, provenance: Pr
                        logprobs: bool = False, client: Optional[httpx.AsyncClient] = None) -> Optional[dict]:
     base = cfg.base_url.rstrip("/")
     check_frame_destination(provenance, base)
-    if not cfg.model:
+    if unready(base, cfg.model):
         return None
     jpegs = []
     for img in images:

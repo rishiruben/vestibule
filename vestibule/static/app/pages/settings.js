@@ -1,5 +1,6 @@
 import { h, api, post, putJson, del, fill, part, run, ask, dialog, toast, toggle, waiting, problem, empty, choose, field, pick, cap, list, plural, icon, $ } from "../lib.js";
 import { boxes } from "../boxes.js";
+import { modelList } from "../model.js";
 import { state, refreshState } from "../main.js";
 import { planEditor } from "../plan-edit.js";
 
@@ -242,7 +243,9 @@ async function model(body) {
   const top = h("div"), rest = h("div");
   async function load(m) {
     m ??= await post("/api/model/check");
-    fill(top, h("ul.rules", h("li", h("div.grow", h("h3", m.name || "No model chosen"), h("p", { class: m.up === false ? "bad" : "" }, m.up === false ? `Nothing answers at ${m.url}. Start Lemonade, then check again.` : m.has_model === false ? "The server runs, but this model isn’t downloaded." : m.up ? "Running on this computer. It describes pictures and puts answers into words." : "Not checked yet.")), h("div.row", h("button.btn.small", { onclick: (e) => run(e.currentTarget, () => post("/api/model/check")).then((r) => r && load(r)) }, "Check again")))), m.has_model === false ? h("p.callout", "Download it with ", h("code", `lemonade pull ${m.name}`)) : m.up === false ? h("p.callout", "Vestibule only uses a model on your own network. ", h("a", { href: "https://lemonade-server.ai", target: "_blank", rel: "noopener noreferrer" }, "Get Lemonade")) : null);
+    const again = h("button.btn.small", { onclick: (e) => run(e.currentTarget, () => post("/api/model/check")).then((r) => r && load(r)) }, "Check again");
+    fill(top, m.up === false ? h("div.empty", h("h3", "Nothing answers at ", h("code", m.url)), h("p", "Vestibule uses a model on your own computer or network, with ", h("a", { href: "https://lemonade-server.ai", target: "_blank", rel: "noopener noreferrer" }, "Lemonade"), ". Install it, start it, and check again."), again)
+      : [m.has_model === false ? h("p.callout", m.name ? `${m.name} isn’t on this computer, so pictures aren’t being described. Get it, or use one that’s here.` : "No model is chosen yet, so pictures aren’t being described.") : null, modelList({ onready: () => load() })]);
   }
   fill(body, title("Local model", "Everything your cameras see is described by a model at home. No picture is ever sent to a company."), top, rest);
   await load();
@@ -250,7 +253,7 @@ async function model(body) {
   if (l) {
     const n = l.checks?.checked || 0, have = l.models.filter((m) => m.downloaded).map((m) => m.id), out = h("div");
     const table = (r) => h("ul.things", r.results.map((x, i) => h("li", h("div.line", h("span.what", h("b", x.model)), h("span", h("span.meter", h("i", { style: { width: `${x.accuracy * 100}%` } })), ` ${x.correct} of ${x.checked} right`), h("span.where", x.p50_s ? `${x.p50_s} s a picture` : "")))));
-    fill(rest, h("section.sect", h("h2", "Which model sees best here?"), h("p", n ? `Tests your models on the ${plural(n, "picture")} you’ve checked, so the answer is about your rooms and your light.` : "First check a few pictures, so there’s something to test on."), h("div.row", n && have.length ? h("button.btn", { onclick: (e) => run(e.currentTarget, () => post("/api/ladder/run", { models: have })).then((r) => r && fill(out, table(r))) }, `Test ${have.length === 1 ? have[0] : plural(have.length, "model")}`) : null, h("a.btn", { href: "#/settings/household" }, "Check pictures")), out));
+    fill(rest, h("section.sect", h("h2", "Which one sees best here?"), h("p", n ? `Tests your models on the ${plural(n, "picture")} you’ve checked, so the answer is about your rooms and your light.` : "First check a few pictures, so there’s something to test on."), h("div.row", n && have.length ? h("button.btn", { onclick: (e) => run(e.currentTarget, () => post("/api/ladder/run", { models: have })).then((r) => r && fill(out, table(r))) }, `Test ${have.length === 1 ? have[0] : plural(have.length, "model")}`) : null, h("a.btn", { href: "#/settings/household" }, "Check pictures")), out));
   }
   return null;
 }

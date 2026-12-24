@@ -16,6 +16,7 @@ from .asking import Unshared
 from .llm import LLMConfig
 from .memory import Memory, parse_iso
 from .memory import utc_iso as _iso
+from .models import follow
 from .policy import NOT_SHARED, Grant, Policy, PolicyView
 
 ROOM_ALIASES = {"lounge": "living room", "family room": "living room", "den": "living room",
@@ -61,6 +62,7 @@ class AgentAPI:
     def _enter(self, grant: Optional[Grant], tool: str, args: Dict[str, Any], now: datetime):
         """The agent at the door: (its view, None), or (None, the refusal, already logged)."""
         why, say = "", ""
+        follow(self.memory, self.llm)           # the resident may have chosen another model since
         if grant is None or not grant.active(now):
             why, say = "no active grant", "Access denied: this token is not valid (unknown, revoked or expired)."
         elif grant.paused_at:

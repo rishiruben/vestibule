@@ -77,6 +77,7 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
     from .app_api import app_routes
     from .boundaries import Boundaries
     from .house import House
+    from .models import follow
     from .policy import Policy
     from .resident import resident_routes
     memory = bridge.memory
@@ -267,6 +268,8 @@ def build_app(bridge: Bridge, *, start_bridge: bool = True, policy=None, boundar
         import asyncio
         jobs = None
         if start_bridge:
+            follow(memory, house.models.cfg, llm)
+            await house.check_model()           # before the first picture: a model that isn't there must not be asked
             bridge.start()
             jobs = asyncio.create_task(house.jobs())
         yield

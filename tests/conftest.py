@@ -12,3 +12,5 @@ def _isolated_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     for name in ("SECRETS", "DB"):
         monkeypatch.delenv("VESTIBULE_" + name, raising=False)
+    from vestibule.vlm import HERE
+    HERE.clear()                                    # what one test's model server had is nothing to the next

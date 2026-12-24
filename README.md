@@ -132,7 +132,8 @@ python3 install.py                   # also downloads the vision model (1.4 GB) 
 .venv/bin/vestibule doctor           # when something doesn't work
 ```
 
-If a port is taken, Vestibule picks the next free one and tells you.
+You can also get the model later, or choose another one, in the app under **Settings, Local model**. If a port is
+taken, Vestibule picks the next free one and tells you.
 
 | Camera | How |
 |---|---|

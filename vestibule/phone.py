@@ -15,6 +15,8 @@ import contextlib
 import datetime as dt
 import ipaddress
 import os
+import signal
+import threading
 from pathlib import Path
 from typing import Tuple
 
@@ -58,23 +60,37 @@ def ensure_cert(folder: Path, ip: str) -> Tuple[Path, Path]:
     return cert_p, key_p
 
 
-GRACE = 2      # seconds to finish requests when stopping. An open page holds a live connection for as long as it's open
+GRACE = 2      # seconds to finish requests when stopping
 
 
-def listener(app, main: bool = False, **config):
-    """One uvicorn listener. Next to the main one, a second leaves Ctrl+C to it and is stopped by it."""
+def listener(app, **config):
+    """One uvicorn listener. Ctrl+C is `together`'s business, so that several stop as one."""
     import uvicorn
 
-    class Second(uvicorn.Server):
+    class Listener(uvicorn.Server):
         @contextlib.contextmanager
         def capture_signals(self):
             yield
-    config = {"log_level": "warning", "timeout_graceful_shutdown": GRACE, **config}
-    return (uvicorn.Server if main else Second)(uvicorn.Config(app, **config))
+    server = Listener(uvicorn.Config(app, **{"log_level": "warning", "timeout_graceful_shutdown": GRACE, **config}))
+    if hasattr(app, "state"):
+        app.state.listeners = [*getattr(app.state, "listeners", []), server]
+    return server
+
+
+def stopping(app) -> bool:
+    """Whether the app is being stopped. An open page holds a live connection, which has to end by itself: cut off,
+    every Ctrl+C would end in a screenful of errors."""
+    return any(s.should_exit for s in getattr(app.state, "listeners", []))
 
 
 async def together(main, *others) -> None:
-    """Run the main listener until it stops, then stop the others."""
+    """Serve on all of them until Ctrl+C, or until the main one stops. Then stop the rest."""
+    everyone = (main, *others)
+
+    def stop(*_) -> None:
+        for s in everyone:
+            s.force_exit, s.should_exit = s.should_exit, True        # pressed twice: don't wait for anything
+    before = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)} if threading.current_thread() is threading.main_thread() else {}
     tasks = [asyncio.create_task(o.serve()) for o in others]
     try:
         await main.serve()
@@ -84,6 +100,8 @@ async def together(main, *others) -> None:
         for t in tasks:
             with contextlib.suppress(BaseException):
                 await t
+        for sig, was in before.items():
+            signal.signal(sig, was)
 
 
 def https(app, port: int, cert: Path, key: Path, **config):
@@ -94,4 +112,4 @@ def https(app, port: int, cert: Path, key: Path, **config):
 def serve(app, *, host: str, port: int, phone_port: int, cert: Path, key: Path, log_level: str = "warning") -> None:
     """Run the app on host:port (as before) and, alongside it, for phones. One process, so cameras are
     polled once and both listeners share the same state."""
-    asyncio.run(together(listener(app, main=True, host=host, port=port, log_level=log_level), https(app, phone_port, cert, key, log_level=log_level)))
+    asyncio.run(together(listener(app, host=host, port=port, log_level=log_level), https(app, phone_port, cert, key, log_level=log_level)))

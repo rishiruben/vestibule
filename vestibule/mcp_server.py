@@ -59,6 +59,7 @@ def build_server(memory: Memory, policy: Policy, *, llm: Optional[LLMConfig] = N
                  stdio_token: Optional[str] = None, host: str = "127.0.0.1", port: int = 8765,
                  public_url: Optional[str] = None, api: Optional[AgentAPI] = None) -> FastMCP:
     if api is None:
+        llm = llm or LLMConfig.from_env()
         from .frames import FrameStore
         from .redact_image import ImageSharing
         from .sources import Sources

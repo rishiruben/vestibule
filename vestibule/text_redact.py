@@ -22,6 +22,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 import httpx
 
 from .llm import LLMConfig
+from .vlm import unready
 from .privacy import PrivacyError, is_local_url
 
 MARK = "[removed]"
@@ -77,6 +78,8 @@ def local_asker(config: Optional[LLMConfig] = None, timeout: float = 60.0) -> As
         raise PrivacyError("Refused: documents may only be checked by a local model.")
 
     def ask(prompt: str) -> str:
+        if why := unready(base, cfg.model):
+            raise RuntimeError(why)
         body = {"model": cfg.model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 300,
                 "temperature": 0, **cfg.extra_body}
         r = httpx.post(f"{base}/chat/completions", json=body, timeout=timeout, follow_redirects=False,

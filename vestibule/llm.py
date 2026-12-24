@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .privacy import PrivacyError, is_local_url
-from .vlm import DEFAULT_BASE_URL
+from .vlm import DEFAULT_BASE_URL, unready
 
 
 @dataclass
@@ -27,6 +27,7 @@ class LLMConfig:
     max_tokens: int = 300
     temperature: float = 0.2
     allow_remote: bool = False
+    own: bool = False           # a text model of its own (LLM_MODEL), which stays when another one is chosen to look
     extra_body: Dict[str, Any] = field(
         default_factory=lambda: {"chat_template_kwargs": {"enable_thinking": False}})
 
@@ -34,7 +35,7 @@ class LLMConfig:
     def from_env(cls) -> "LLMConfig":
         return cls(base_url=os.environ.get("LLM_BASE_URL", os.environ.get("VLM_BASE_URL", DEFAULT_BASE_URL)),
                    model=os.environ.get("LLM_MODEL", os.environ.get("VLM_MODEL", "")),
-                   api_key=os.environ.get("LLM_API_KEY", "local"))
+                   api_key=os.environ.get("LLM_API_KEY", "local"), own=bool(os.environ.get("LLM_MODEL")))
 
 
 @dataclass
@@ -52,8 +53,8 @@ async def chat(messages: List[Dict[str, str]], config: Optional[LLMConfig] = Non
     base = cfg.base_url.rstrip("/")
     if not cfg.allow_remote and not is_local_url(base):
         raise PrivacyError("Refused: memory text may only go to a local model.")
-    if not cfg.model:
-        return LLMReply(False, error="no model chosen")
+    if why := unready(base, cfg.model):
+        return LLMReply(False, error=why)
     body = {"model": cfg.model, "messages": messages, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, **cfg.extra_body}
     own = client is None

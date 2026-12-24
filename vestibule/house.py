@@ -30,6 +30,7 @@ from .household import Household
 from .llm import LLMConfig
 from .memory import parse_iso, utc_iso
 from .look import Looks
+from .models import Models, ready_on
 from .missed import label, missed
 from .names import env
 from .probe import ProbeAPI
@@ -37,6 +38,7 @@ from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, 
 from .receipts import Receipts
 from .story import in_the, lanes, many, moments, now_words, outdoors, people_words, say, spans
 from .telling import Tell, Unclear, idea, rehearse, understand, wanted
+from .vlm import HERE
 
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
@@ -107,6 +109,7 @@ class House:
         self.looks = Looks(self)
         self.devices = Devices(mem)
         self.downloads = Downloads()
+        self.models = Models(self)
         self._tries: Optional[Tuple[datetime, List[str]]] = None
         self._missed: Any = None                  # the last answer, for as long as nothing changes
         self._ideas: Optional[Tuple[datetime, List[Tuple[str, Dict[str, Any]]]]] = None
@@ -544,7 +547,9 @@ class House:
         elif not self.bridge.paused and self.model["up"] is False and rooms:
             out.append({"id": "model", "text": "Your home’s model isn’t answering, so new pictures aren’t being described.", "go": "settings/model"})
         elif not self.bridge.paused and self.model["up"] and self.model["has_model"] is False and rooms:
-            out.append({"id": "model", "text": f"The model {self.model['name']} isn’t downloaded yet.", "go": "settings/model"})
+            coming = self.memory.get_meta("model_next")
+            out.append({"id": "model", "go": "settings/model", "text": f"{coming} is on its way. Pictures are described as soon as it’s here." if coming
+                        else f"The model {self.model['name']} isn’t downloaded yet, so new pictures aren’t being described."})
         if not self.bridge.paused:
             for r in rooms:
                 for c in r["cameras"]:
@@ -569,10 +574,17 @@ class House:
         if base and is_local_url(base):
             http = client or httpx.AsyncClient(timeout=4.0, follow_redirects=False)
             try:
-                r = await http.get(f"{base}/models")
-                got["up"] = r.status_code == 200
-                ids = [m.get("id") for m in (r.json().get("data") or [])] if got["up"] else []
-                got["has_model"] = (got["name"] in ids) if ids and got["name"] else None
+                there, fetches = await ready_on(http, base, got["name"], {"Authorization": f"Bearer {cfg.api_key}"})
+                ids = sorted(str(m["id"]) for m in there)
+                got["up"] = True
+                if got["name"] and not (there and all(m.get("owned_by") == "llamacpp" for m in there)):   # llama.cpp itself answers to any name
+                    got["has_model"] = got["name"] in ids
+                HERE.pop(base, None)
+                if fetches:
+                    HERE[base] = set(ids)
+                note = {"url": base, "ids": ids} if fetches else None
+                if self.memory.get_meta("models_here") != note:
+                    self.memory.set_meta("models_here", note)            # for the agent server, which is another process
             except Exception:  # noqa: BLE001
                 got["up"] = False
             finally:
@@ -615,6 +627,7 @@ class House:
         while True:
             await every("door", 2, lambda: self.door.deliver(app_url=env("PHONE_URL") or ""))
             await every("model", 60, self.check_model)
+            await every("model that's coming", 3, self.models.arrived)
             await every("water", 60, lambda: self.plants.remind(self.clock()))   # also when the camera is off
             if not self.bridge.paused:
                 await every("alerts", 30, lambda: self.watchers.check(self.clock()))      # "hasn't eaten by 9 am"

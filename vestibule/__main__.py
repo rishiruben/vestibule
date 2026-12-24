@@ -49,6 +49,14 @@ def _db() -> Memory:
     return Memory(path)
 
 
+def _model(mem: Optional[Memory] = None, given: Optional[str] = None) -> str:
+    """The model that looks: the one asked for now, else the one chosen in the app, else VLM_MODEL, else ours.
+    One asked for by name is remembered. The last choice counts, wherever it was made."""
+    if given and mem is not None:
+        mem.set_meta("model", given)
+    return given or (mem.get_meta("model") if mem is not None else "") or env("VLM_MODEL") or os.environ.get("VLM_MODEL") or DEFAULT_MODEL
+
+
 def _lemonade(base_url: str, model: str, timeout: float = 4.0) -> Dict[str, Any]:
     """What Lemonade says about itself and the model: {"up", "downloaded", "error"}."""
     import httpx
@@ -70,19 +78,19 @@ def _start(a) -> int:
     import time
     from .resident import _lan_ip
     from .vlm import VLMConfig
-    base = VLMConfig.from_env().base_url
-    lem = _lemonade(base, a.model)
+    base, mem = VLMConfig.from_env().base_url, _db()
+    model = _model(mem, a.model)
+    lem = _lemonade(base, model)
     if not lem["up"]:
         print(f"! Lemonade isn't answering at {base}. Start it (https://lemonade-server.ai), or the app runs\n"
-              "  but can't describe frames yet.", file=sys.stderr)
+              "  but can't describe pictures yet.", file=sys.stderr)
     elif not lem["downloaded"]:
-        print(f"! The model {a.model} isn't downloaded. Run: lemonade pull {a.model}", file=sys.stderr)
+        print(f"! The model {model} isn't downloaded yet. The app offers to get it, or run: lemonade pull {model}", file=sys.stderr)
     # Create the database and every table once, before two processes race to set it up.
     from .boundaries import Boundaries
     from .connect import ConnectCodes
     from .frames import FrameStore
     from .household import Household
-    mem = _db()
     from .sources import Sources
     Policy(mem), Boundaries(mem), Household(mem), FrameStore(mem), ConnectCodes(mem), Sources(mem)
     agent_host = "0.0.0.0" if a.lan else "127.0.0.1"
@@ -96,16 +104,17 @@ def _start(a) -> int:
     py = [sys.executable, "-m", "vestibule"]
     # Both processes use the same local model: the app for scenes and answers, the agent server
     # for answers to ask_home and daily_recap (without it they fall back to listing facts).
-    child_env = {**os.environ, "VLM_MODEL": os.environ.get("VLM_MODEL") or a.model}
+    # Choosing another one in the app reaches both while they run (models.follow).
+    child_env = {**os.environ, "VLM_MODEL": model}
     child_env.setdefault("VESTIBULE_MCP_URL", f"{public}/mcp")      # what the app tells you to paste into an agent
     phone = ["--phone-port", str(a.phone_port)] if a.phone else []
-    procs = [subprocess.Popen(py + ["run", "--port", str(a.port), "--vlm-model", a.model] + phone, env=child_env),
+    procs = [subprocess.Popen(py + ["run", "--port", str(a.port)] + phone, env=child_env),
              subprocess.Popen(py + ["serve", "--http", "--host", agent_host, "--port", str(a.agent_port),
                                     "--public-url", public], env=child_env)]
     print(f"\nVestibule is running.\n  Your app:      http://localhost:{a.port}   (only on this computer)\n"
           f"  Agent server:  {public}/mcp   ({'other machines on your network' if a.lan else 'this computer only; add --lan for agents elsewhere'})\n"
           + (f"  Your phone:    https://{_lan_ip()}:{a.phone_port}   (let it in under Settings, Phones and laptops)\n" if a.phone else "")
-          + f"  Model:         {a.model} via Lemonade\nPress Ctrl+C to stop.\n")
+          + f"  Model:         {model} via Lemonade\nPress Ctrl+C to stop.\n")
     stop = False
 
     def _stop(*_):
@@ -159,7 +168,8 @@ def _doctor(a) -> int:
     print("Vestibule doctor")
     line(sys.version_info >= (3, 11), f"Python {sys.version.split()[0]}", "Vestibule needs Python 3.11 or newer.")
     cfg = VLMConfig.from_env()
-    cfg.model = a.model
+    db = env("DB") or default_db()
+    a.model = cfg.model = a.model or _model(Memory(db) if Path(db).exists() else None)
     lem = _lemonade(cfg.base_url, a.model)
     line(lem["up"], f"Lemonade at {cfg.base_url}", "Install and start Lemonade: https://lemonade-server.ai")
     if lem["up"]:
@@ -175,7 +185,6 @@ def _doctor(a) -> int:
         res = asyncio.run(describe(buf.getvalue(), provenance=Provenance.PUBLIC, config=cfg))
         line(res.ok, f"test frame described in {time.monotonic() - t:.1f}s",
              res.error or "the model answered, but not in the expected format")
-    db = env("DB") or default_db()
     line(True, f"database: {db}")
     print("\nAll good. Run: vestibule start" if ok else "\nFix the first NO above, then run vestibule doctor again.")
     return 0 if ok else 1
@@ -235,10 +244,10 @@ def main(argv=None) -> int:
                          "noticing things put in or taken out of drawers and cabinets (default: VLM_CLOSEUP_MODEL env)")
     rn.add_argument("--no-closeups", action="store_true",
                     help="don't take close-ups of small changes (fewer model calls; small items go unnoticed)")
-    rn.add_argument("--vlm-model", default=None, help=f"Lemonade model name (default: VLM_MODEL env, else {DEFAULT_MODEL})")
+    rn.add_argument("--vlm-model", default=None, help=f"the model that looks (default: the one you chose in the app, else VLM_MODEL, else {DEFAULT_MODEL})")
 
     st = sub.add_parser("start", help="run the app and the agent server together")
-    st.add_argument("--model", default=env("VLM_MODEL") or os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
+    st.add_argument("--model", help=f"the model that looks (default: the one you chose in the app, else {DEFAULT_MODEL})")
     st.add_argument("--port", type=int, help="for the app (default: 8080, or the next free one)")
     st.add_argument("--agent-port", type=int, help="for agents (default: 8765, or the next free one)")
     st.add_argument("--lan", action="store_true", help="let agents on other machines on your network connect")
@@ -280,10 +289,10 @@ def main(argv=None) -> int:
     pl.add_parser("watered", help="you watered it: starts the schedule's count again").add_argument("id")
     pt = pl.add_parser("try", help="one look at a picture with the home's model; nothing is saved")
     pt.add_argument("image"); pt.add_argument("--box", default="")
-    pt.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
+    pt.add_argument("--model")
     sub.add_parser("models", help="download the two small detectors used to blur people in shared pictures (about 4 MB)")
     dr = sub.add_parser("doctor", help="check Lemonade, the model and a test frame")
-    dr.add_argument("--model", default=os.environ.get("VLM_MODEL") or DEFAULT_MODEL)
+    dr.add_argument("--model")
 
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] in (["sample"], ["demo"]):   # "demo" is the old name
@@ -411,7 +420,7 @@ def main(argv=None) -> int:
                 from .plants import look
                 from .vlm import VLMConfig
                 vcfg = VLMConfig.from_env()
-                vcfg.model = a.model
+                vcfg.model = a.model or _model(mem)
                 out = asyncio.run(look(local_asker(vcfg), Path(a.image).read_bytes(), a.box))
                 print(json.dumps(out, indent=2))
         except ValueError as e:
@@ -490,6 +499,7 @@ def main(argv=None) -> int:
             print(f"{e['ts']} {e['agent_id']:14} {e['decision']:7} {e['tool']}({json.dumps(e['args'])})"
                   + (f"  - {e['reason']}" if e["reason"] else f"  -> {e['returned']} items"))
     elif a.cmd == "serve":
+        from . import phone
         from .mcp_server import build_server
         if a.stdio:
             token = env("AGENT_TOKEN", "")
@@ -505,18 +515,16 @@ def main(argv=None) -> int:
                 info = ensure_lan_cert(home_dir() / "certs", hosts=hosts)
                 tls_cert, tls_key = str(info["cert"]), str(info["key"])
             if tls_cert and tls_key:
-                import uvicorn
                 pub = a.public_url or f"https://{a.host}:{a.port}"
                 mcp = build_server(mem, pol, host=a.host, port=a.port, public_url=pub)
-                uvicorn.run(mcp.streamable_http_app(), host=a.host, port=a.port,
-                            ssl_certfile=tls_cert, ssl_keyfile=tls_key, log_level="warning")
+                asyncio.run(phone.together(phone.listener(mcp.streamable_http_app(), host=a.host, port=a.port, ssl_certfile=tls_cert, ssl_keyfile=tls_key)))
             else:
                 if a.host not in ("127.0.0.1", "localhost", "::1"):
                     print(f"Note: serving on {a.host} without TLS. Use only on a trusted LAN or behind a TLS proxy.",
                           file=sys.stderr)
-                build_server(mem, pol, host=a.host, port=a.port, public_url=a.public_url).run("streamable-http")
+                mcp = build_server(mem, pol, host=a.host, port=a.port, public_url=a.public_url)
+                asyncio.run(phone.together(phone.listener(mcp.streamable_http_app(), host=a.host, port=a.port)))
     elif a.cmd == "run":
-        import uvicorn
         from .bridge import Bridge
         from .ingest import Pipeline
         from .web import build_app
@@ -530,12 +538,11 @@ def main(argv=None) -> int:
                   "(see docs/CAMERAS.md), and frames would cross the LAN unencrypted.", file=sys.stderr)
         from .vlm import VLMConfig
         vcfg = VLMConfig.from_env()
-        a.vlm_model = a.vlm_model or vcfg.model or DEFAULT_MODEL
-        vcfg.model = a.vlm_model
+        a.vlm_model = vcfg.model = _model(mem, a.vlm_model)
         from .boundaries import Boundaries
         bounds = Boundaries(mem)
         llm = LLMConfig.from_env()
-        if a.vlm_model and not llm.model:
+        if not llm.own:
             llm.model = a.vlm_model  # one model for scenes and answers: no swapping on a laptop
         from .frames import FrameStore
         from .household import Household
@@ -562,14 +569,13 @@ def main(argv=None) -> int:
             else:
                 os.environ["VESTIBULE_PHONE_URL"] = f"https://{phone_ip}:{a.phone_port}"   # pairing links point here
         app = build_app(Bridge(pipe), boundaries=bounds, policy=pol, llm=llm)
+        from . import phone
         if phone_ip:
-            from . import phone
             cert, key = phone.ensure_cert(home_dir() / "certs", phone_ip)
             print(f"Phones on your network: https://{phone_ip}:{a.phone_port} (the certificate warning is expected once)", file=sys.stderr)
             phone.serve(app, host=a.host, port=a.port, phone_port=a.phone_port, cert=cert, key=key)
         else:
-            from .phone import GRACE
-            uvicorn.run(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key, log_level="warning", timeout_graceful_shutdown=GRACE)
+            asyncio.run(phone.together(phone.listener(app, host=a.host, port=a.port, ssl_certfile=a.tls_cert, ssl_keyfile=a.tls_key)))
     elif a.cmd == "ask":
         ans = asyncio.run(ask(a.question, mem, llm=LLMConfig.from_env()))
         print(ans.text)

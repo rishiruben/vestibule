@@ -25,6 +25,7 @@ from .devices import COOKIE
 from .house import House, is_https
 from .memory import parse_iso, utc_iso
 from .names import env
+from .phone import stopping
 from .policy import KINDS
 
 NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -125,7 +126,7 @@ def app_routes(house: House) -> List[Route]:
         async def stream():
             last, quiet = None, 0
             yield "retry: 2000\n\n"
-            while not await request.is_disconnected():
+            while not stopping(request.app) and not await request.is_disconnected():
                 v = house.version()
                 if v != last:
                     changed = [k for k in v if last is None or v[k] != last[k]]
@@ -359,6 +360,16 @@ def app_routes(house: House) -> List[Route]:
     async def check_model(request: Request):
         return JSONResponse(await house.check_model())
 
+    async def models(request: Request):
+        return JSONResponse(await house.models.list())
+
+    async def model_do(request: Request):
+        """Choose a model, have it downloaded, or stop that."""
+        do = {"choose": house.models.choose, "get": house.models.get, "stop": house.models.stop}.get(request.path_params["what"])
+        if do is None:
+            return JSONResponse({"error": "no such thing to do"}, status_code=404)
+        return JSONResponse(await do(str((await body_of(request)).get("name") or "").strip()))
+
     # ------------------------------------------------------------------ cameras
 
     def camera(request: Request):
@@ -555,7 +566,7 @@ def app_routes(house: House) -> List[Route]:
         R("/api/agents/{agent_id}", get_agent), R("/api/agents/{agent_id}", put_agent, "PUT"), R("/api/agents/{agent_id}", forget_agent, "DELETE"),
         R("/api/agents/{agent_id}/pause", pause_agent, "POST"), R("/api/agents/{agent_id}/resume", pause_agent, "POST"),
         R("/api/settings", settings), R("/api/settings", put_settings, "PUT"), R("/api/settings/notify-test", notify_test, "POST"),
-        R("/api/history/forget", forget_history, "POST"), R("/api/model/check", check_model, "POST"),
+        R("/api/history/forget", forget_history, "POST"), R("/api/model/check", check_model, "POST"), R("/api/models", models), R("/api/models/{what}", model_do, "POST"),
         R("/api/cameras/{camera_id}", edit_camera, "PATCH"), R("/api/cameras/{camera_id}", remove_camera, "DELETE"),
         R("/api/look", take_look, "POST"), R("/api/look/{id}", get_look), R("/api/look/{id}/picture", look_picture),
         R("/api/cameras/{camera_id}/password", camera_password, "PUT"), R("/api/cameras/{camera_id}/picture", camera_picture),

@@ -352,7 +352,7 @@ def main() -> int:
     vlm = VLMConfig.from_env()
     vlm.model = a.model
     pipe = Pipeline(mem, vlm, boundaries=b, household=Household(mem), frames=FrameStore(mem, Path(a.db + "-frames"), key=SAMPLE_KEY), watchers=Watchers(mem, boundaries=b))
-    app = build_app(Bridge(pipe, clock=now), boundaries=b, llm=LLMConfig(model=a.model), clock=now)      # a camera you connect to it is watched for real
+    app = build_app(Bridge(pipe, clock=now), boundaries=b, llm=LLMConfig(base_url=vlm.base_url, model=a.model), clock=now)      # a camera you connect to it is watched for real
     if not a.empty:
         see_it_drawn(app.state.house.bridge)
     # Agents can be let in here too: try Hermes or Claude on a made-up home before giving them yours.
@@ -364,7 +364,7 @@ def main() -> int:
     agent_port = ports.pick(mem, "agents", 8765, a.agent_port, host, avoid=(a.port,))
     os.environ["VESTIBULE_MCP_URL"] = f"http://{ip}:{agent_port}/mcp"
     mcp = build_server(mem, house.policy, api=house.api, host=host, port=agent_port, public_url=f"http://{ip}:{agent_port}")
-    main_, others = phone.listener(app, main=True, host="127.0.0.1", port=a.port), [phone.listener(mcp.streamable_http_app(), host=host, port=agent_port)]
+    main_, others = phone.listener(app, host="127.0.0.1", port=a.port), [phone.listener(mcp.streamable_http_app(), host=host, port=agent_port)]
     if a.phone:
         phone_port = ports.pick(mem, "phones", 8443, avoid=(a.port, agent_port))
         os.environ["VESTIBULE_PHONE_URL"] = f"https://{home_ip}:{phone_port}"

@@ -92,7 +92,7 @@ Analyzer = Callable[[str, bytes, datetime], Awaitable[FrameOutcome]]
 
 def plainly(error: str) -> str:
     """Why a picture wasn't described, for whoever lives here. /api/status has the exact error."""
-    for start, words in (("no model", "no model is chosen yet"), ("unreadable", "the picture can’t be read"), ("model call failed", "your model didn’t answer")):
+    for start, words in (("no model", "no model is chosen yet"), ("model not downloaded", "your model isn’t downloaded yet"), ("unreadable", "the picture can’t be read"), ("model call failed", "your model didn’t answer")):
         if error.startswith(start):
             return words
     return "your model’s answer made no sense"
