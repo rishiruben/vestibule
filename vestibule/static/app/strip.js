@@ -12,9 +12,9 @@ export function strip(rows, { glass } = {}) {
     axis());
 }
 
-// Two things on each day, one above the other: when nobody was in view, and when an agent could have told.
+// Two things on each day, one above the other: when nobody was home, and when an agent could have told.
 export function twin(rows) {
   const bars = (xs, what) => xs.map(([a, b]) => h(`i.${what}`, { style: { left: pct(a), width: `max(2px, ${pct(b - a)})` } }));
   return h("figure.twin", h("div.drawn", rows.map((r) => h("div.drow", h("b", r.day), h("div.dtrack", bars(r.bars, "really"), bars(r.told, "guessed"), r.upto < 1440 ? h("em", { style: { left: pct(r.upto) } }) : null))), axis()),
-    h("figcaption", h("span", h("i.really"), "Nobody was in view"), h("span", h("i.guessed"), "It could have told")));
+    h("figcaption", h("span", h("i.really"), "Nobody was home"), h("span", h("i.guessed"), "It could have told")));
 }

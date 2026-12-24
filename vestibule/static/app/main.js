@@ -1,6 +1,7 @@
 // The frame around every page: navigation, the two switches, live updates.
 import { h, fill, api, post, dialog, toast, run, toggle, plural, icon, $, problem } from "./lib.js";
 import { brand } from "./brand.js";
+import { hear, looked } from "./looked.js";
 
 const FIRST = [["", "Home"], ["day", "Day"], ["agents", "Agents"], ["rules", "House rules"]];
 const SECOND = [["things", "Things"], ["alerts", "Alerts"], ["plants", "Plants"], ["workouts", "Workouts"]];
@@ -62,7 +63,7 @@ function drawFrame() {
 }
 export { switches };
 export async function refreshState() {
-  try { Object.assign(state, await api("/api/state")); drawFrame(); } catch { /* the banner says so */ }
+  try { Object.assign(state, await api("/api/state")); hear(state.ts); drawFrame(); } catch { /* the banner says so */ }
 }
 
 // ---------------------------------------------------------------- whose eyes
@@ -125,6 +126,9 @@ function listen() {
     if (es.readyState === 2) { es.close(); setTimeout(listen, 3000); }
   };
 }
+
+looked.onreturn = () => page?.refresh?.(new Set(["events"]));
+addEventListener("visibilitychange", () => { if (!document.hidden) refreshState(); });
 
 side = h("aside.side"); topbar = h("header.topbar"); tabs = h("nav.tabs", { "aria-label": "Pages" }); main = h("main", { id: "main", tabindex: -1 });
 $("#app").append(side, topbar, main, tabs);

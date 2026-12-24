@@ -78,7 +78,6 @@ def app_routes(house: House) -> List[Route]:
         cams = [c for r in rooms for c in r["cameras"]]
         day = house.day0(now)
         asks = [{**q, "time": house.clock_time(q["ts"]), "when": house.when(q["ts"], now)} for q in house.questions.open()]
-        alerts = house.watchers.alerts(since=day, limit=20)
         paused_until = house.bridge.paused_until
         return JSONResponse({
             "ts": utc_iso(now), "now": house.clock_time(utc_iso(now)), "date": now.astimezone(house.tz).strftime("%Y-%m-%d"),
@@ -90,7 +89,7 @@ def app_routes(house: House) -> List[Route]:
             "rooms": rooms, "plan": floor.current(mem.get_meta("plan"), [r["room"] for r in rooms]),
             "agents": [a for a in house.agents(now) if a["active"]], "requests": [house.request(q, now) for q in door.waiting()],
             "moments": house.moments(day, now + timedelta(seconds=1), now, view, limit=14), "asks": asks,
-            "alerts": [{**a, "text": house.named(a["text"]), "time": house.clock_time(a["ts"])} for a in alerts],
+            "missed": house.missed(request.query_params.get("since"), now) if view is None else None,
             "attention": house.attention(now, rooms),
             "as": None if view is None else {"id": view.grant.id, "name": view.grant.name, "detail": view.grant.detail},
             "setup": {"cameras": len(cams), "watched": any(c["updated"] for c in cams), "agents": len(policy.grants()),
@@ -102,7 +101,7 @@ def app_routes(house: House) -> List[Route]:
         now = house.clock()
         d = policy.door(now)
         return JSONResponse({
-            "watching": {"on": not house.bridge.paused, "until": house.when(house.bridge.paused_until, now), "error": house.bridge.stopped_by_error},
+            "ts": utc_iso(now), "watching": {"on": not house.bridge.paused, "until": house.when(house.bridge.paused_until, now), "error": house.bridge.stopped_by_error},
             "door": {"open": not d["closed"], "until": house.when(d["until"], now)},
             "agents": [{"id": g.id, "name": g.name, "paused": bool(g.paused_at)} for g in policy.grants() if g.active(now)],
             "cameras": len(mem.cameras()), "requests": len(door.waiting()), "questions": house.questions.count_open(),

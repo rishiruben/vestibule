@@ -2,7 +2,7 @@
 
 You can keep it from an agent whether anyone is home, and still tell it when dinner is on the table and when
 the keys move. Put together, that may say the same thing. This measures it on the home's own record: over the
-last two weeks, when nobody was in view, how much of that could the agent have worked out from what it's told?
+last two weeks, when nobody was home, how much of that could the agent have worked out from what it's told?
 
 It's simple enough to check by hand:
 - A kind of thing is a sign of people if someone was in view nearly every time it happened ("the dog eats").
@@ -10,7 +10,7 @@ It's simple enough to check by hand:
 - A long quiet spell between signs may mean that everyone is out. The agent gets two ways to decide, and the
   better one counts: any spell longer than so many minutes, or what similar spells on the other days turned
   out to be (the same kind of last sign, around the same time, about as long).
-- That is laid next to when nobody really was in view, in minutes: worked out, missed, and wrong.
+- That is laid next to when nobody really was home (as far as the cameras can tell), in minutes: worked out, missed, and wrong.
 
 The second way takes someone who knows a few days on which you were out. Many agents do: they read your
 calendar. A check like this should be too careful rather than too kind. It still only looks at when things
@@ -61,7 +61,7 @@ class Sign:
 class Guess:
     state: str                    # knows | yes | partly | no | early | nothing
     days: int = 0
-    out: int = 0                  # minutes nobody was in view
+    out: int = 0                  # minutes nobody was home
     told: int = 0                 # of those, how many it could have worked out
     wrong: int = 0                # minutes it would have been wrong about
     signs: List[Dict[str, Any]] = field(default_factory=list)       # what gives it away, per kind, the most telling first
@@ -81,7 +81,7 @@ class Guess:
             return "It isn’t told anything that could give it away."
         if self.state == "early":
             return "This is measured on your own home, and it takes a few days on which nobody was home for a while."
-        nobody = f"Nobody was in view for {_hours(self.out)} in the last {self.days} days."
+        nobody = f"Nobody was home for {_hours(self.out)} in the last {self.days} days."
         if self.state == "knows":
             return f"You share who’s there with it. {nobody} It could have known about {self._of_those(self.told)}."
         if self.state == "no":

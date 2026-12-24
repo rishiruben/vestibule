@@ -3,16 +3,16 @@ import { drawPlan } from "../plan.js";
 import { momentList } from "../moments.js";
 import { requestCard } from "../door.js";
 import { askBox } from "../ask.js";
-import { whatWentOff } from "../tell.js";
+import { looked } from "../looked.js";
 import { lens, lensPicker, setDoor, state } from "../main.js";
 import { roomSheet } from "../room.js";
 
 export default function home(ctx) {
   const el = h("div.home", h("div.wait.first", h("i"), h("i"), h("i.tall"))), at = {};
-  let data, width = 0;
+  let data, width = 0, midnight = false;
   const frame = () => {
-    for (const k of ["top", "asks", "plan", "door", "alerts", "today"]) at[k] = part((at[`${k}El`] = h(`div.h-${k}`)));
-    fill(el, at.topEl, at.asksEl, h("div.h-left", at.planEl, at.todayEl), h("div.h-right", at.doorEl, at.alertsEl));
+    for (const k of ["top", "asks", "missed", "plan", "door", "today"]) at[k] = part((at[`${k}El`] = h(`div.h-${k}`)));
+    fill(el, at.topEl, at.asksEl, h("div.h-left", at.missedEl, at.planEl, at.todayEl), h("div.h-right", at.doorEl));
     new ResizeObserver(() => requestAnimationFrame(() => { if (at.planEl.clientWidth !== width && data) drawPlanPart(); })).observe(at.planEl);
   };
   const drawPlanPart = () => {
@@ -24,7 +24,7 @@ export default function home(ctx) {
   };
   async function load() {
     try {
-      const d = await api(`/api/home${lens.query()}`);
+      const d = await api(`/api/home${lens.query() || (looked.since && !midnight ? `?since=${looked.since}` : "")}`);
       if (!at.top) frame();
       const before = data && new Set(data.moments.map((m) => m.events[0]));
       data = d;
@@ -34,7 +34,7 @@ export default function home(ctx) {
       at.asks([d.as, d.asks, d.as ? d.tries : 0], () => [askBox(d.tries, d.as), d.as ? null : d.asks.map((q) => questionCard(q, load))]);
       drawPlanPart();
       at.door([d.requests, d.agents.map((a) => [a.id, a.name, a.paused, a.today, a.extras]), d.door], () => door(d, load));
-      at.alerts([d.alerts], () => (d.alerts.length ? [h("h2", "Alerts today"), h("ul.guests", d.alerts.slice(0, 3).map((a) => h("li", h("span", whatWentOff(a).what), h("span.dim", a.time)))), h("a.small", { href: "#/alerts" }, "All alerts")] : null));
+      at.missed([d.missed, midnight], () => missed(d, load, () => { midnight = !midnight; load(); }, midnight));
       if (at.today([d.moments, d.as, d.pets], () => today(d, load)) && before) for (const m of d.moments) if (!before.has(m.events[0])) $(`[data-id="m-${m.events[0]}"]`, at.todayEl)?.classList.add("fresh");
     } catch (e) { if (!data) fill(el, problem(e, load)); }
   }
@@ -67,10 +67,20 @@ function door(d, load) {
     h("a.btn.small", { href: "#/agents/new", class: d.agents.length ? "calm" : "" }, d.agents.length ? "Add an agent" : "Let an agent in")];
 }
 
+// The few things that mattered since you last looked. The log is further down, and on the Day page.
+function missed(d, load, turn, midnight) {
+  const m = d.missed;
+  if (!m || (!m.lines.length && !m.since)) return null;
+  const other = looked.since && h("button.link.small", { onclick: turn, "data-key": "since" }, midnight ? "Since you last looked" : "Since midnight");
+  if (!m.lines.length) return h("div.row.split.nothing", h("p.dim", `Nothing to catch up on since you looked ${m.label}.`), other);
+  return [h("div.row.split", h("h2", m.since ? `Since you looked ${m.label}` : "Today so far"), other),
+    momentList(m.lines.map((x) => ({ ...x, type: "event" })), { id: "w", rooms: false, onchange: load })];
+}
+
 function today(d, load) {
-  const a = d.as;
-  return [h("div.row.split", h("h2", a ? `What ${a.name} could tell you about today` : "Today"), h("a.small", { href: "#/day" }, "The whole day")),
-    d.moments.length ? momentList(d.moments, { as: a, pets: a ? {} : d.pets, q: lens.query("&"), onchange: load }) : h("p.dim", "Nothing has happened yet today.")];
+  const a = d.as, few = a ? d.moments : d.moments.slice(0, 6);
+  return [h("div.row.split", h("h2", a ? `What ${a.name} could tell you about today` : "Lately"), h("a.small", { href: "#/day" }, "The whole day")),
+    few.length ? momentList(few, { as: a, pets: a ? {} : d.pets, q: lens.query("&"), onchange: load }) : h("p.dim", "Nothing has happened yet today.")];
 }
 
 function questionCard(q, load) {

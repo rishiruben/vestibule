@@ -72,6 +72,7 @@ export async function run(btn, fn, done) {
 export const icon = {
   x: () => svg("svg", { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: "M3 3l10 10M13 3L3 13", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "square" })),
   check: () => svg("svg", { width: 15, height: 15, viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: "M2.5 8.5l3.6 3.6L13.5 4", fill: "none", stroke: "currentColor", "stroke-width": 2 })),
+  bell: () => svg("svg", { width: 13, height: 15, viewBox: "0 0 13 15", "aria-hidden": "true" }, svg("path", { d: "M1 11.5h11M2.5 11.5V6a4 4 0 018 0v5.5M5 14h3", fill: "none", stroke: "currentColor", "stroke-width": 1.5 })),
   picture: () => svg("svg", { width: 17, height: 14, viewBox: "0 0 17 14", "aria-hidden": "true" }, svg("path", { d: "M1 1h15v12H1zM1 10l4.2-4 3.6 3.4 2.4-2.2L16 11", fill: "none", stroke: "currentColor", "stroke-width": 1.4 })),
   more: (open) => svg("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", class: "chev" }, svg("path", { d: open ? "M2 8l4-4 4 4" : "M2 4l4 4 4-4", fill: "none", stroke: "currentColor", "stroke-width": 1.6 })),
 };

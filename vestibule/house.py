@@ -29,6 +29,7 @@ from .guess import Guesser
 from .household import Household
 from .llm import LLMConfig
 from .memory import parse_iso, utc_iso
+from .missed import label, missed
 from .names import env
 from .probe import ProbeAPI
 from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView, kinds_in
@@ -105,6 +106,7 @@ class House:
         self.devices = Devices(mem)
         self.downloads = Downloads()
         self._tries: Optional[Tuple[datetime, List[str]]] = None
+        self._missed: Any = None                  # the last answer, for as long as nothing changes
         self._ideas: Optional[Tuple[datetime, List[Tuple[str, Dict[str, Any]]]]] = None
         self._guesser: Optional[Tuple[datetime, Any, Guesser, Dict[str, Dict[str, Any]]]] = None
         self.ha = HomeAssistantLink(mem, policy, self.api, boundaries=boundaries, watchers=self.watchers, clock=clock)
@@ -388,6 +390,26 @@ class House:
                 m["why"] = list(dict.fromkeys(self.why_words(view.why_not(dict(rows[i])) or NOT_SHARED) for i in hidden if i in rows)) \
                     if m["sees"] != "all" else []
         return out
+
+    def missed(self, since: Optional[str], now: datetime) -> Dict[str, Any]:
+        """What mattered since the resident last looked (missed.py), or since midnight on a device that's new here."""
+        try:
+            start = min(parse_iso(since), now) if since else self.day0(now)
+        except ValueError:
+            raise ValueError("since must look like 2026-12-20T18:00:00Z")
+        v = self.version()
+        key = (start, v["events"], v["alerts"], v["now"], now.replace(second=0, microsecond=0))
+        if self._missed is None or self._missed[0] != key:
+            alerts = [{**a, "text": self.named(a["text"])} for a in self.watchers.alerts(since=start, limit=200)]
+            rows = []
+            for x in missed(self.memory, alerts, start, now, self.tz, self.pet_names()):
+                shots = [] if self.frames is None or not x.events else [r["observation_id"] for r in self.memory.db.execute(
+                    f"SELECT DISTINCT observation_id FROM events WHERE id IN ({','.join('?' * len(x.events[:300]))})", x.events[:300]) if self.frames.has(r["observation_id"])]
+                back = (now.astimezone(self.tz).date() - x.start.astimezone(self.tz).date()).days
+                day = "" if back <= 0 else "Yesterday " if back == 1 else x.start.astimezone(self.tz).strftime("%a " if back < 7 else "%b %-d ")
+                rows.append({"time": day + self.clock_time(utc_iso(x.start)) if x.timed else "", "text": x.text, "room": x.room, "alert": x.alert, "events": x.events, "pictures": shots})
+            self._missed = (key, {"since": utc_iso(start) if since else None, "label": label(start, now, self.tz) if since else None, "lines": rows})
+        return self._missed[1]
 
     def day(self, date: Optional[str], now: datetime, view: Optional[PolicyView] = None) -> Dict[str, Any]:
         """One day at home, midnight to midnight: a lane per room, and the moments as a list."""

@@ -35,7 +35,7 @@ def test_moving_keys_give_away_when_everyone_is_out(home):
     g = tells(home, ["objects"])
     assert (g.state, g.days, g.out) == ("yes", 8, 8 * 9 * 60)
     assert g.told == g.out and g.wrong == 8 * 20                        # from 8:15 to 5:35: ten minutes too long on both sides
-    assert g.text == "Nobody was in view for 72 hours in the last 8 days. From what it’s told, it could have worked out 72 of those, and been wrong for 3 hours."
+    assert g.text == "Nobody was home for 72 hours in the last 8 days. From what it’s told, it could have worked out 72 of those, and been wrong for 3 hours."
     assert g.rows[-1] == {"date": "2026-12-20", "day": "Today", "bars": [[510, 1050]], "points": [], "upto": 1200, "told": [[495, 1055]]}
     assert g.stop == ["objects"] and g.signs[0]["words"] == "Things moved 32 times, and someone was in view every time." and g.signs[0]["without"]["text"] == "it couldn’t tell"
 

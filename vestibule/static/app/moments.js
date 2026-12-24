@@ -17,9 +17,9 @@ export function said(m, as) {
   return [h("span.glass", m.as_text), " ", h("span.held", { tabindex: 0, "aria-label": `Hidden from ${as.name}: ${m.hidden_text}` }, m.hidden_text)];
 }
 
-export function momentList(moments, { as, pets = {}, q = "", rooms = true, onchange } = {}) {
+export function momentList(moments, { as, pets = {}, q = "", rooms = true, id = "m", onchange } = {}) {
   return h("ol.moments", { class: rooms ? "" : "oneroom" }, moments.map((m) => {
-    const key = `m-${m.events[0] ?? m.start}`, more = h("div.changes", { hidden: true });
+    const key = `${id}-${m.events[0] ?? m.start ?? m.text}`, more = h("div.changes", { hidden: true });
     const open = async (e) => {
       const b = e.currentTarget, on = more.hidden;
       more.hidden = !on;
@@ -31,7 +31,7 @@ export function momentList(moments, { as, pets = {}, q = "", rooms = true, oncha
     };
     return h("li", { "data-id": key, class: as ? `s-${m.sees}` : "" },
       h("button.line", { "data-key": key, "aria-expanded": "false", onclick: open, disabled: !m.events.length },
-        h("time", span(m)), h("span.what", said(name(m, pets), as), as && m.why?.length ? h("small", m.why.join(", ")) : null), rooms && h("span.where", cap(m.room)), m.pictures?.length ? h("span.pic", { title: "Has a picture" }, icon.picture()) : h("span.pic")), more);
+        h("time", span(m)), h("span.what", m.alert && h("span.bell", { title: "One of your alerts" }, icon.bell(), h("span.vh", "Alert: ")), said(name(m, pets), as), as && m.why?.length ? h("small", m.why.join(", ")) : null), rooms && h("span.where", cap(m.room)), m.pictures?.length ? h("span.pic", { title: "Has a picture" }, icon.picture()) : h("span.pic")), more);
   }));
 }
 // With your own names for the pets, and who was along: "2 people cooking, with Biscuit".
