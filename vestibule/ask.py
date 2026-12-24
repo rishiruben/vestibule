@@ -284,13 +284,13 @@ def only_what_was_seen(text: str) -> Tuple[str, bool]:
     return out, out != text
 
 
-def not_in_scope(label: str, agent: bool) -> str:
+def not_in_scope(label: str, agent: bool, happened: bool = True) -> str:
     """The reply when the facts don't mention what was asked. Identical whether something was held
     back by a rule or never happened, so it says nothing about what an agent can't see."""
     when = f" {label}" if label and label != "any" else ""
     if agent:
         return f"There’s nothing about that{when} in what you’re allowed to see."
-    return f"Nothing in the record is about that{when}. Cameras don’t see everything, so it may still have happened."
+    return f"Nothing in the record is about that{when}. Cameras don’t see everything{', so it may still have happened' if happened else ''}."
 
 
 _TIME = re.compile(r"\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b", re.I)
@@ -377,7 +377,7 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None, no
         return found
     from .look import understand as to_see
     if to_see(question) is not None:         # "is the stove on?" isn't in the record, and a small model would make something of it
-        return Answer(not_in_scope("", hasattr(mem, "grant")), "fallback", "look")
+        return Answer(not_in_scope("", hasattr(mem, "grant"), happened=False), "fallback", "look")
     intent, label, facts, det = gather(question, mem, now, tz)
     if not facts:
         return Answer(det, "fallback", intent, label)

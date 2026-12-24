@@ -146,6 +146,12 @@ def test_grounding_issues_catches_time_moved_to_another_event():
     assert grounding_issues("Lunch was at 2:15 pm [E14].", facts) == ["2:15 pm isn’t a time in the record."]
 
 
+def test_what_the_record_cant_know(mem):
+    """It may still have happened? Not the wifi password."""
+    say = lambda q, m=mem: asyncio.run(ask(q, m, now=NOW, tz=TZ)).text  # noqa: E731
+    assert say("What is the wifi password?") == say("Is dinner ready?") == "Nothing in the record is about that. Cameras don’t see everything."
+
+
 def test_not_in_the_facts_is_never_turned_into_a_no(mem, monkeypatch):
     """'Was there a giraffe?' with no giraffe in the facts: the answer must not claim there wasn't one."""
     monkeypatch.setattr(ask_mod, "chat", _fake("NONE"))
