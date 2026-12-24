@@ -22,7 +22,7 @@ from vestibule.memory import Memory
 from vestibule.models import BEST, WORDS, follow
 from vestibule.policy import Policy
 from vestibule.privacy import Provenance
-from vestibule.vlm import HERE, VLMConfig, describe, unready, yes_prob
+from vestibule.vlm import HERE, TURNS, VLMConfig, describe, unready, yes_prob
 from vestibule.web import build_app
 
 NOW = datetime(2026, 12, 20, 20, tzinfo=timezone.utc)
@@ -32,7 +32,11 @@ SMALL, BIG, BASE = "Qwen3.5-0.8B-GGUF", "Qwen3-VL-4B-Instruct-GGUF", "http://127
 class FakeLemonade:
     def __init__(self, here=(SMALL,)):
         self.here, self.jobs, self.asked, self.unasked_downloads, self.up = set(here), {}, [], [], True
+        self.loaded, self.loads, self.admin = {}, [], False              # name -> how it was started
         self.sizes = {BEST: 1.4, SMALL: 0.8, BIG: 3.3, "Gemma-4-E2B-it-GGUF": 3.1, "Llama-text-only-GGUF": 2.0}
+
+    def start(self, name, args, ctx_size=4096, **kw):
+        self.loaded[name] = {"launch_command": ["llama-server", "-m", "x.gguf", "--ctx-size", str(ctx_size), *args.split()], "recipe_options": {"ctx_size": ctx_size, "llamacpp_args": args}} | kw
 
     def job(self, name, **kw):
         total = int(self.sizes.get(name, 0) * 1e9)
@@ -67,6 +71,14 @@ class FakeLemonade:
                 return ok({"status": "ok", **({} if self.jobs.pop(name, None) else {"missing": True})})
             self.jobs[name] |= {"status": "cancelled", "running": False}
             return ok(self.jobs[name])
+        if path == "/v1/health":
+            return ok({"status": "ok", "all_models_loaded": [{"model_name": n, "recipe": "llamacpp", "is_busy": False, "pid": 10, **m} for n, m in self.loaded.items()]})
+        if path == "/v1/load":
+            if self.admin:
+                return httpx.Response(403, json={"error": {"code": "admin_required"}})
+            self.loads.append(body)
+            self.start(body["model_name"], body["llamacpp_args"], ctx_size=body["ctx_size"])
+            return ok({"status": "success"})
         if path == "/v1/chat/completions":
             self.asked.append(body["model"])
             if body["model"] not in self.here:
@@ -210,5 +222,68 @@ def test_servers_that_arent_lemonade(home):
 
 
 def test_only_you_can_change_it(home):
-    away = TestClient(home.c.app, base_url="http://10.1.2.3", client=("10.1.2.9", 4000))
+    away = TestClient(home.c.app, base_url="http://192.168.1.3", client=("192.168.1.9", 4000))
     assert away.get("/api/models").status_code == 403 and away.post("/api/models/get", json={"name": BIG}).status_code == 403 and home.server.jobs == {}
+
+
+def test_the_model_is_loaded_without_a_store_of_old_requests(home):
+    """llama.cpp keeps up to 8 GB of them, and ours never come again. A small server was full after a dozen pictures."""
+    models, lem = home.c.app.state.house.models, home.server
+    lean = lambda: asyncio.run(models.lean())  # noqa: E731
+    home.do("choose", SMALL)
+    assert not lean() and lem.loads == []                                                # not loaded: the first picture does that
+    lem.start(SMALL, "--image-max-tokens 256 --parallel 1", ctx_size=8192, is_busy=True)
+    assert not lean() and lem.loads == []                                                # another program is talking to it
+    lem.loaded[SMALL]["is_busy"] = False
+    TURNS.asking = 1
+    assert not lean() and lem.loads == []                                                # or we are
+    TURNS.asking = 0
+    assert lean() and TURNS.afresh is None                                               # with everything it had, and one thing more
+    assert lem.loads == [{"model_name": SMALL, "ctx_size": 8192, "llamacpp_args": "--image-max-tokens 256 --parallel 1 --cache-ram 0"}]
+    models._again = 0
+    assert not lean() and len(lem.loads) == 1                                            # that's that
+    lem.start(SMALL, "--parallel 1")                                                     # unloaded meanwhile, and back the way Lemonade does it
+    assert lean() and len(lem.loads) == 2
+    lem.start(SMALL, "--parallel 1")
+    assert not lean() and len(lem.loads) == 2                                            # but never over and over
+
+
+def test_a_store_someone_chose_is_left_alone(home):
+    home.do("choose", SMALL)
+    for args in ("--cache-ram 2048", "-cram 512 --parallel 1", "--cache-ram=0"):
+        home.server.start(SMALL, args)
+        assert not asyncio.run(home.c.app.state.house.models.lean()) and home.server.loads == []
+    home.server.loaded = {SMALL: {}}                                                      # an older Lemonade doesn't say how it was started
+    assert not asyncio.run(home.c.app.state.house.models.lean()) and home.server.loads == []
+
+
+def test_when_only_an_administrator_may_do_that(home):
+    """The page then says what to do. Pictures go on being described."""
+    home.do("choose", SMALL)
+    home.server.start(SMALL, "")
+    home.server.admin = True
+    assert not home.c.get("/api/models").json()["hoards"]
+    assert not asyncio.run(home.c.app.state.house.models.lean()) and home.c.get("/api/models").json()["hoards"] and TURNS.afresh is None
+
+
+def test_nothing_is_asked_while_its_being_loaded(home):
+    """A question that comes in at that moment waits, instead of being cut off."""
+    async def go():
+        order, client = [], httpx.AsyncClient(transport=httpx.MockTransport(home.server))
+        TURNS.afresh = asyncio.Event()
+
+        async def question():
+            r = await describe(picture(), provenance=Provenance.HOME, config=VLMConfig(base_url=BASE, model=SMALL), client=client)
+            order.append(("answered", r.ok))
+        t = asyncio.create_task(question())
+        await asyncio.sleep(.05)
+        order.append(("asked by then", len(home.server.asked)))
+        done, TURNS.afresh = TURNS.afresh, None
+        done.set()
+        await t
+        return order
+    assert asyncio.run(go()) == [("asked by then", 0), ("answered", True)] and TURNS.asking == 0
+
+
+def test_it_happens_between_two_pictures(home):
+    assert home.c.app.state.house.bridge.between == home.c.app.state.house.models.lean

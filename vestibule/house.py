@@ -110,6 +110,7 @@ class House:
         self.devices = Devices(mem)
         self.downloads = Downloads()
         self.models = Models(self)
+        bridge.between = self.models.lean
         self._tries: Optional[Tuple[datetime, List[str]]] = None
         self._missed: Any = None                  # the last answer, for as long as nothing changes
         self._ideas: Optional[Tuple[datetime, List[Tuple[str, Dict[str, Any]]]]] = None
@@ -628,6 +629,7 @@ class House:
             await every("door", 2, lambda: self.door.deliver(app_url=env("PHONE_URL") or ""))
             await every("model", 60, self.check_model)
             await every("model that's coming", 3, self.models.arrived)
+            await every("lean model", 60, self.models.lean)                      # questions fill it up too
             await every("water", 60, lambda: self.plants.remind(self.clock()))   # also when the camera is off
             if not self.bridge.paused:
                 await every("alerts", 30, lambda: self.watchers.check(self.clock()))      # "hasn't eaten by 9 am"

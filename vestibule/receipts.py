@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from .ask import local_when
 from .memory import Memory, parse_iso, utc_iso
 from .policy import Policy, _loads
-from .story import in_the, say, spot
+from .story import in_the, many, say, spot
 
 
 def _span(hours: Any) -> str:
@@ -46,7 +46,7 @@ def asked(tool: str, args: Dict[str, Any]) -> str:
     return {
         "connected": "Connected for the first time since Vestibule started",
         "what_can_i_see": "What am I allowed to see?",
-        "where_is": f"Where is: {a.get('item') or 'an item'}?",
+        "where_is": _where(str(a.get("item") or "").strip()),
         "pets_status": "What are the pets doing?",
         "plants_status": "How are the plants?",
         "workout_summary": f"What workouts were done {'on ' + day if day else 'today'}?",
@@ -59,6 +59,13 @@ def asked(tool: str, args: Dict[str, Any]) -> str:
         "access_request": "Did you answer my request?",
         "home_assistant": "Sent to Home Assistant",
     }.get(tool, tool.replace("_", " ").capitalize())
+
+
+def _where(item: str) -> str:
+    """"Where are the keys?" An agent may have asked for "my keys" or "Sam's phone", which needs no "the"."""
+    thing = re.sub(r"^(?:the|an?|my)\s+", "", item, flags=re.I) or "something"
+    whose = re.match(r"(?:your|our|his|her|their)\b|\S+[’']s?\s", thing, re.I) or thing == "something"
+    return f"Where {'are' if many(thing.lower()) else 'is'} {'' if whose else 'the '}{thing}?"
 
 
 def _cap(s: str) -> str:

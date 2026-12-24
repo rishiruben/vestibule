@@ -28,6 +28,7 @@ export function modelList({ brief = false, onready = () => {} } = {}) {
     if (coming) waiting = d.next;
     const main = d.models.filter((m) => m.here || m.state || (brief ? m.id === d.best : m.words)), rest = brief ? [] : d.models.filter((m) => !main.includes(m));
     fill(el, d.models.length ? h("ul.rules", [...main, ...(all ? rest : [])].map((m) => row(d, m))) : null,
+      d.hoards && !brief ? h("div.callout", h("p", "Lemonade keeps old requests in memory, up to 8 GB of them. Vestibule never asks the same thing twice, so for your pictures that’s wasted. Here only Lemonade’s administrator can turn it off, with:"), h("p", h("code", 'lemonade config set llamacpp.args="--cache-ram 0"'))) : null,
       rest.length && !all ? h("button.btn.small", { onclick: () => { all = true; draw(d); } }, `Show ${rest.length} more that can see`) : null);
     if (coming) again(1500);
   }

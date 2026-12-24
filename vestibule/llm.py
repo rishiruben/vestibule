@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .privacy import PrivacyError, is_local_url
-from .vlm import DEFAULT_BASE_URL, unready
+from .vlm import DEFAULT_BASE_URL, ask_model, unready
 
 
 @dataclass
@@ -61,10 +61,7 @@ async def chat(messages: List[Dict[str, str]], config: Optional[LLMConfig] = Non
     http = client or httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False)
     t0 = time.monotonic()
     try:
-        r = await http.post(f"{base}/chat/completions", json=body,
-                            headers={"Authorization": f"Bearer {cfg.api_key}"})
-        r.raise_for_status()
-        data = r.json()
+        data = await ask_model(http, base, body, cfg.api_key)
         text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         if not text.strip():
             return LLMReply(False, error="empty answer", seconds=round(time.monotonic() - t0, 2))

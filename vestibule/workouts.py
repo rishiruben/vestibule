@@ -31,7 +31,7 @@ from .frames import FrameStore
 from .llm import LLMConfig, chat
 from .memory import Memory, parse_iso, utc_iso
 from .privacy import Provenance, check_frame_destination
-from .vlm import VLMConfig
+from .vlm import VLMConfig, ask_model, unready
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS workout_sets (
@@ -304,15 +304,15 @@ class WorkoutStore:
     async def _ask_vision(self, jpeg: bytes, cfg: VLMConfig, prompt: str = SEEN_PROMPT) -> tuple[Optional[str], Optional[str]]:
         base = cfg.base_url.rstrip("/")
         check_frame_destination(Provenance.HOME, base)  # a workout frame is a home frame
+        if unready(base, cfg.model):
+            return None, None
         body = {"model": cfg.model, "temperature": 0, "max_tokens": 20, **cfg.extra_body,
                 "messages": [{"role": "user", "content": [
                     {"type": "text", "text": prompt},
                     {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]}]}
         try:
             async with httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False) as http:
-                r = await http.post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {cfg.api_key}"})
-                r.raise_for_status()
-                data = r.json()
+                data = await ask_model(http, base, body, cfg.api_key)
         except Exception:  # noqa: BLE001
             return None, None
         text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""

@@ -6,14 +6,21 @@ can choose but not download. Nothing about the home is sent for any of this.
 
 A model that isn't there is never asked anything (`vlm.unready`): Lemonade would answer by downloading it, more than a
 gigabyte, without anyone having said yes.
+
+A model that keeps old requests is loaded once more without that (`lean`). llama.cpp stores up to 8 GB of them in memory,
+in case the same one comes again. From Vestibule it never does: every picture is new. With Qwen3.5-0.8B that was 120 MB
+a picture, and a server with 2 GB for models was soon reading the model from disk for every word it wrote.
 """
 from __future__ import annotations
 
+import asyncio
+import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from .vlm import HERE
+from .vlm import HERE, TURNS
 
 BEST = "LFM3-VL-2B-GGUF"                 # what a new home is offered
 WORDS = {                                # only for the ones we measured (eval/RESULTS.md)
@@ -49,6 +56,8 @@ def follow(mem, *cfgs) -> None:
 class Models:
     def __init__(self, house, client: Optional[httpx.AsyncClient] = None):
         self.house, self.client = house, client
+        self.hoards = False         # the model keeps old requests, and Lemonade doesn't let us change that
+        self._again = 0.0           # not before then: whatever happens, a model isn't loaded over and over
 
     # ---------------------------------------------------------------- the server
 
@@ -78,7 +87,7 @@ class Models:
 
     async def list(self) -> Dict[str, Any]:
         """Every model that can see: the ones that are here first, then the one we'd get, then by size."""
-        out: Dict[str, Any] = {"up": False, "url": self.cfg.base_url if self.cfg else "", "chosen": self.house.model_name(), "best": BEST, "can_download": False, "models": [], "next": self.house.memory.get_meta("model_next")}
+        out: Dict[str, Any] = {"up": False, "url": self.cfg.base_url if self.cfg else "", "chosen": self.house.model_name(), "best": BEST, "can_download": False, "models": [], "next": self.house.memory.get_meta("model_next"), "hoards": self.hoards}
         if self.cfg is None:
             return out
         try:
@@ -158,6 +167,40 @@ class Models:
         """Whether the model that was being fetched has just come, and looks from now on. For the app's regular jobs,
         so that it happens without a page open."""
         return bool(self.house.memory.get_meta("model_next")) and self.cfg is not None and (await self.list()).get("next") is None
+
+
+    # ---------------------------------------------------------------- without a store of old requests
+
+    async def lean(self) -> bool:
+        """Has the model loaded again with the options it has, and without llama.cpp's store of old requests. That holds
+        for this one load: nothing is saved in Lemonade. Called between two pictures, and never while the model is
+        working, for us or for someone else. It takes a few seconds, once."""
+        busy = lambda: TURNS.asking or TURNS.afresh is not None  # noqa: E731
+        if self.cfg is None or busy() or time.monotonic() < self._again:
+            return False
+        try:
+            loaded = (await self._call("GET", "/v1/health")).get("all_models_loaded") or []
+        except Exception:  # noqa: BLE001 - not Lemonade, or not answering
+            return False
+        m = next((m for m in loaded if m.get("model_name") == self.cfg.model and m.get("recipe") == "llamacpp" and m.get("launch_command")), None)
+        if m is None or m.get("is_busy") or busy():
+            return False
+        if any(str(x).split("=")[0] in ("--cache-ram", "-cram") for x in m["launch_command"]):      # done, or someone chose how much
+            self.hoards = False
+            return False
+        had = m.get("recipe_options") or {}
+        self._again, TURNS.afresh = time.monotonic() + 600, asyncio.Event()
+        try:
+            await self._call("POST", "/v1/load", {**had, "model_name": self.cfg.model, "llamacpp_args": f"{had.get('llamacpp_args') or ''} --cache-ram 0".strip()}, timeout=180.0)
+            self.hoards = False
+        except httpx.HTTPStatusError:                   # it wants an administrator's key (the page then says what to do)
+            self.hoards = True
+        except httpx.HTTPError:
+            pass
+        finally:
+            done, TURNS.afresh = TURNS.afresh, None
+            done.set()
+        return not self.hoards
 
 
 def _percent(j: Dict[str, Any]) -> int:

@@ -189,7 +189,7 @@ def test_receipts_read_like_a_conversation(a):
     assert by[4][0] == "What happened in the last 6 hours?" and any("cat appeared" in x for x in by[4][1])
     held = got[4]["held"][0]
     assert held["label"] == "Children and babies" and {"text": "2 people arrived", "room": "kitchen", "when": "today at 3:00 pm"} in held["items"]
-    assert by[5] == ("Where is: remote?", ["Remote: on the sofa, in the living room (in view now)"])
+    assert by[5] == ("Where is the remote?", ["Remote: on the sofa, in the living room (in view now)"])
     assert by[6] == ("Is anyone in the kitchen?", ["2 people in the kitchen"]) and got[6]["held"][0]["items"][0]["text"] == "Someone playing"
     assert by[7][0] == "What are the pets doing?" and got[7]["times"] == 3 and got[7]["since"] == "today at 3:01 pm"
     assert "baby" not in json.dumps([r["told"] for r in got])
@@ -473,3 +473,10 @@ def test_a_day_when_the_clock_jumps(a):
     a.t = datetime(2026, 11, 1, 20, tzinfo=timezone.utc)
     d = a.c.get("/api/day").json()
     assert (d["length"], d["shift"], d["hours"][1]) == (1500, [120, -60], {"a": 180, "label": "2 am"})
+
+
+@pytest.mark.parametrize("item,said", [("keys", "Where are the keys?"), ("my wallet", "Where is the wallet?"), ("glasses", "Where are the glasses?"), ("the glass", "Where is the glass?"),
+                                       ("Sam's phone", "Where is Sam's phone?"), ("", "Where is something?")])
+def test_what_an_agent_was_looking_for(item, said):
+    from vestibule.receipts import asked
+    assert asked("where_is", {"item": item}) == said

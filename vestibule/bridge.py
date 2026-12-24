@@ -27,7 +27,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable, Deque, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 import httpx
@@ -90,6 +90,10 @@ class CamStats:
 Analyzer = Callable[[str, bytes, datetime], Awaitable[FrameOutcome]]
 
 
+async def _nothing() -> None:
+    return None
+
+
 def plainly(error: str) -> str:
     """Why a picture wasn't described, for whoever lives here. /api/status has the exact error."""
     for start, words in (("no model", "no model is chosen yet"), ("model not downloaded", "your model isn’t downloaded yet"), ("unreadable", "the picture can’t be read"), ("model call failed", "your model didn’t answer")):
@@ -113,6 +117,7 @@ class Bridge:
         self.pipeline = pipeline
         self.memory = pipeline.memory
         self.analyze: Analyzer = analyze or pipeline.process_frame
+        self.between: Callable[[], Awaitable[Any]] = _nothing        # done between two pictures (models.lean)
         self.gate_threshold, self.heartbeat_s = gate_threshold, heartbeat_s
         self.gate_area = gate_area      # % of the picture that changed: catches a small figure in a wide view
         self.burst_poll_s = max(0.05, float(burst_poll_s))
@@ -313,6 +318,7 @@ class Bridge:
                     await self.process_next()
                 except PrivacyError:
                     return
+                await self.between()
 
     async def deliver_alerts(self) -> int:
         """Send alerts waiting for a webhook, wherever they came from. Returns how many went out."""

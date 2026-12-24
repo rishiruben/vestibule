@@ -103,6 +103,8 @@ class _Turns:
 
     def __init__(self):
         self.foreground = 0
+        self.asking = 0             # requests that are with the model right now
+        self.afresh: Any = None     # an asyncio.Event while the model is being loaded afresh (models.lean)
 
     def __enter__(self):
         self.foreground += 1
@@ -120,6 +122,20 @@ class _Turns:
 
 
 TURNS = _Turns()
+
+
+async def ask_model(http: httpx.AsyncClient, base: str, body: Dict[str, Any], api_key: str) -> Dict[str, Any]:
+    """One request to the home's model. Every one goes through here, so that none is under way while the model is
+    being loaded afresh."""
+    while TURNS.afresh is not None:
+        await TURNS.afresh.wait()
+    TURNS.asking += 1
+    try:
+        r = await http.post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {api_key}"})
+        r.raise_for_status()
+        return r.json()
+    finally:
+        TURNS.asking -= 1
 
 
 def prepare_image(data: bytes, max_side: int = 768) -> bytes:
@@ -170,14 +186,11 @@ async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLM
         "max_tokens": cfg.max_tokens,
         **cfg.extra_body,
     }
-    headers = {"Authorization": f"Bearer {cfg.api_key}"}
     own = client is None
     http = client or httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False)
     t0 = time.monotonic()
     try:
-        r = await http.post(f"{base}/chat/completions", json=body, headers=headers)
-        r.raise_for_status()
-        data = r.json()
+        data = await ask_model(http, base, body, cfg.api_key)
     except PrivacyError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -221,9 +234,7 @@ async def _chat_images(images: list, prompt: str, cfg: VLMConfig, provenance: Pr
     own = client is None
     http = client or httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False)
     try:
-        r = await http.post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {cfg.api_key}"})
-        r.raise_for_status()
-        return r.json()
+        return await ask_model(http, base, body, cfg.api_key)
     except PrivacyError:
         raise
     except Exception:  # noqa: BLE001

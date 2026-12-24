@@ -44,6 +44,11 @@ the picture isn't kept.
 Or press **Play the day**, and it goes by from change to change, with the agents at the door when they asked
 something. It's drawn from the record. There's no video.
 
+<picture>
+  <source srcset="docs/assets/app-day-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/assets/app-day.webp" width="760" alt="The Day page at 6:32 pm. On the floor plan, two people are cooking in the kitchen with the dog beside them, and Claude is at the door asking where the keys are. Below it, a strip for each room from midnight to now.">
+</picture>
+
 **Alerts in your own words.** Type "if the dog hasn't eaten by 9 am" or "when the doorbell rings while
 nobody is home". Vestibule says back what it understood and tries it on your last two weeks, so you see
 when it would have gone off before you add it. A word it doesn't know is named, never guessed.
@@ -191,6 +196,9 @@ computer, start with `vestibule start --lan`. More in [docs/AGENTS.md](docs/AGEN
 - The rep counter can be off by a rep or more when the phone loses sight of a joint.
 - It was developed on an Apple M2 with 16 GB, where the vision model takes about 2 GB of memory. The
   installer supports Windows and Linux, but has mostly been tested on macOS.
+- llama.cpp, which runs the model in Lemonade, keeps up to 8 GB of old requests in memory. That's no use for
+  pictures, which are always new, so Vestibule has Lemonade load the model once more without it. If your Lemonade has
+  an administrator's key, do it there: `lemonade config set llamacpp.args="--cache-ram 0"`.
 - Agents on your home network connect over plain HTTP, unless you run the agent server with `--tls-auto`.
 
 Accuracy on public test pictures and exercise clips is in [eval/RESULTS.md](eval/RESULTS.md).
