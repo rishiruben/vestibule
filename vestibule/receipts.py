@@ -11,8 +11,8 @@ import re
 from typing import Any, Dict, List, Optional
 
 from .ask import local_when
-from .memory import Memory, parse_iso
-from .policy import Policy
+from .memory import Memory, parse_iso, utc_iso
+from .policy import Policy, _loads
 from .story import in_the, say, spot
 
 
@@ -215,6 +215,16 @@ class Receipts:
             last = key
             out.append({**self.one(row, names, now), "times": 1, "since": None})
         return {"receipts": out, "more": rows[-1]["id"] if len(rows) == limit * 5 else None}
+
+
+    def on(self, start, end, agent: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Who asked what between two moments, oldest first, for the day on the floor plan. Only the questions."""
+        names = {g.id: g.name for g in self.policy.grants()}
+        rows = self.policy.db.execute(
+            "SELECT id, ts, agent_id, tool, args, decision FROM audit WHERE ts>=? AND ts<? AND tool NOT IN ('connected', 'home_assistant', 'access_request')"
+            + (" AND agent_id=?" if agent else "") + " ORDER BY id DESC LIMIT 400", (utc_iso(start), utc_iso(end), *([agent] if agent else []))).fetchall()
+        return [{"id": r["id"], "ts": r["ts"], "agent": r["agent_id"], "name": names[r["agent_id"]], "asked": asked(r["tool"], _loads(r["args"], {})), "ok": r["decision"] == "allowed"}
+                for r in reversed(rows) if r["agent_id"] in names]
 
 
 def _timeless(reply: Any) -> Any:

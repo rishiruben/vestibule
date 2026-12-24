@@ -17,7 +17,7 @@ from starlette.routing import Route
 
 from . import qr
 from .app_api import guard
-from .ask import ask, follow_ups, local_time, local_when
+from .ask import ask, exact, follow_ups, local_time, local_when
 from .asking import follows
 from .boundaries import TOPICS, Rule
 from .household import CATEGORIES
@@ -142,9 +142,14 @@ def resident_routes(house: House) -> List[Route]:
             return JSONResponse({"alert": alert})
         # "And yesterday?" leans on the question before it: the page sends the chain along, and gets it back.
         after = [str(x)[:300] for x in body.get("after") or [] if isinstance(x, str)][-6:]
+        # How something looks at this moment isn't in the record. A camera can show it.
+        if not after or follows(q) is None:
+            look = house.looks.about(q, now)
+            if look is not None and (look["first"] or exact(q, mem, now, tz, names, after) is None):
+                return JSONResponse({"look": look, "chain": [q], "next": []})
         a = await ask(q, mem, llm=llm, now=now, tz=tz, names=names, after=after)
         chain = [*after, q] if after and follows(q) is not None else [q]
-        return JSONResponse({**a.to_dict(), "chain": chain, "next": follow_ups(a, chain, mem, now, tz, names) + house.alert_for(chain[0], a, now)})
+        return JSONResponse({**a.to_dict(), "chain": chain, "next": (house.looks.offer(a.text, now) if a.source == "record" and a.intent in ("now", "where") else follow_ups(a, chain, mem, now, tz, names)) + house.alert_for(chain[0], a, now)})
 
     # ------------------------------------------------------------------ boundaries
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vestibule.changes import Change
-from vestibule.memory import Memory
+from vestibule.memory import Memory, parse_iso
 from vestibule.policy import Policy, PolicyView
 from vestibule.story import event_words, in_the, lanes, listed, moments, now_words, pet_doing, spans, spot, subtract, total_minutes
 
@@ -167,3 +167,29 @@ def test_what_happened_during_a_visit_belongs_to_it(m):
     letter, cat, visit = moments(m, DAY, NOW, now=NOW)
     assert (visit["text"], visit["with"], len(visit["events"])) == ("2 people", ["dog"], 6)
     assert cat["type"] == "pet" and cat["room"] == "living room" and letter["text"] == "The letter turned up on the table"
+
+
+def test_how_many_there_were_in_the_course_of_a_visit(m):
+    """The day on the floor plan shows a minute, so it can't make do with the most there were."""
+    from vestibule.story import head_counts
+    m.add_camera("kitchen2", "Kitchen window cam", "kitchen")
+    arrive(m, "kitchen", 7); ev(m, "kitchen", 7.2, "people_count", before="1", after="3"); ev(m, "kitchen", 7.4, "people_count", before="3", after="2")
+    arrive(m, "kitchen2", 7.3, 1); leave(m, "kitchen", 7.5); leave(m, "kitchen2", 7.6)
+    [s] = spans(m, DAY, NOW, now=NOW)
+    [steps] = head_counts(m, [s], DAY, NOW)
+    # The second camera sees one of them, which isn't one person in all; and it's the one that still sees someone at the end.
+    assert [((parse_iso(t) - DAY).total_seconds() / 3600, n) for t, n in steps] == [(7, 1), (7.2, 3), (7.4, 2), (7.5, 1)]
+
+
+def test_the_lanes_say_how_it_went(m):
+    arrive(m, "living", -1, 2)                                            # already there at midnight
+    ev(m, "living", 2, "people_count", before="2", after="1"); leave(m, "living", 3)
+    ev(m, "living", 1, "pet_appeared", "dog", detail="sleeping"); ev(m, "living", 4, "pet_activity", "dog", before="sleeping", after="sitting"); ev(m, "living", 5, "pet_left", "dog")
+    lane = next(x for x in lanes(m, DAY, NOW, now=NOW) if x["room"] == "living room")
+    hour = lambda steps: [((parse_iso(t) - DAY).total_seconds() / 3600, v) for t, v in steps]  # noqa: E731
+    assert hour(lane["people"][0]["steps"]) == [(0, 2), (2, 1)] and hour(lane["pets"][0]["steps"]) == [(1, "sleeping"), (4, "sitting")]
+
+
+def test_what_there_was_to_eat():
+    food = lambda x: event_words({"kind": "food_appeared", "subject": x, "after": "", "before": "", "detail": "", "text": ""})  # noqa: E731
+    assert [food(x) for x in ("pasta", "sandwich", "apple", "fried egg", "tomato soup")] == ["There was pasta", "There was a sandwich", "There was an apple", "There was a fried egg", "There was tomato soup"]

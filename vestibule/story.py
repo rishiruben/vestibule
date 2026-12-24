@@ -138,9 +138,24 @@ def at_home(mem, visits: List[Span], now: datetime, right_then: bool = False) ->
     return sorted(home, key=lambda v: v.start), passing
 
 
-def pet_doing(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: Optional[Iterable[str]] = None) -> List[Span]:
+def head_counts(mem, visits: List[Span], start: datetime, end: datetime) -> List[List[Tuple[str, int]]]:
+    """How many people there were in the course of each visit, as (from, how many). A visit only knows its most."""
+    evs, out = {e["id"]: e for e in mem.events(start, end, kinds=PRESENCE, limit=100_000)} if visits else {}, []
+    for v in visits:
+        seen = {cid: _state_before(mem, cid, start)[0] for cid in v.cameras} if v.began_before else {}      # by each camera in the room
+        steps = [(utc_iso(v.start), max(seen.values()))] if any(seen.values()) else []
+        for e in sorted((evs[i] for i in v.events if i in evs), key=lambda e: (e["ts"], e["id"])):
+            seen[e["camera_id"]] = 0 if e["kind"] == "left" else _num(e["after"])
+            n = max(seen.values())
+            if n and n != (steps[-1][1] if steps else 0):       # nobody for a moment, in the middle of a visit, is somebody out of view
+                steps.append((e["ts"], n))
+        out.append(steps or [(utc_iso(v.start), v.count)])
+    return out
+
+
+def pet_doing(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: Optional[Iterable[str]] = None, among: Optional[List[Span]] = None) -> List[Span]:
     """What each pet did and for how long: a span per activity ("the dog, sleeping, 1:10 to 3:40 pm")."""
-    pets = [s for s in spans(mem, start, end, now=now, camera_ids=camera_ids) if s.kind == "pet"]
+    pets = [s for s in (spans(mem, start, end, now=now, camera_ids=camera_ids) if among is None else among) if s.kind == "pet"]
     evs = {e["id"]: e for e in mem.events(start, end, camera_ids=camera_ids, kinds=PETS, limit=100_000)} if pets else {}
     out: List[Span] = []
     for s in pets:
@@ -367,12 +382,18 @@ def one(name: str) -> str:
     return f"any {name}" if many(name) or _NO_ONE.search(name) else f"{'an' if name[:1] in 'aeiou' else 'a'} {name}"
 
 
+def _some(food: str) -> str:
+    """"a sandwich", "an apple", and just "pasta"."""
+    one = re.search(r"\b(?:sandwich|(?:ham|cheese)?burger|salad|banana|apple|orange|pear|peach|mango|avocado|egg|bagel|burrito|wrap|muffin|cupcake|croissant|cookie|cake|pie|omelet(?:te)?|pancake|waffle|donut|doughnut|taco|hot ?dog|steak|smoothie|roast|casserole|quiche)$", food)
+    return f"{'an' if food[0] in 'aeio' else 'a'} {food}" if one else food
+
+
 def event_words(e: Dict[str, Any]) -> str:
     """A single change in a person's words. The record keeps its own ("package appeared at table")."""
     kind, what, be = e["kind"], say(e["subject"]), "were" if many(e["subject"]) else "was"
     at, was = spot(e["after"] or e["detail"] or ""), spot(e["before"] or "")
     text = {"object_appeared": f"The {what} turned up {at}", "object_moved": f"The {what} moved from {was.split(' ', 1)[-1] if was else 'somewhere'} to {at.split(' ', 1)[-1] if at else 'somewhere'}",
-            "object_gone": f"The {what} {be} gone" + (f" from {was.split(' ', 1)[-1]}" if was else ""), "food_appeared": f"There was {what}", "food_gone": f"The {what} {be} gone",
+            "object_gone": f"The {what} {be} gone" + (f" from {was.split(' ', 1)[-1]}" if was else ""), "food_appeared": f"There {'were' if many(e['subject']) else 'was'} {_some(what)}", "food_gone": f"The {what} {be} gone",
             "sound_detected": SOUND_WORDS.get(e["subject"], "")}.get(kind) or say(e["text"])
     return (text[:1].upper() + text[1:]).strip()
 
@@ -474,12 +495,26 @@ def moments(mem, start: datetime, end: datetime, *, now: datetime, camera_ids: O
 
 
 def lanes(mem, start: datetime, end: datetime, *, now: datetime) -> List[Dict[str, Any]]:
-    """One lane per room for the day view: people, what they did, pets, and single moments as points."""
+    """One lane per room for the day view: people, what they did, pets, and single moments as points.
+
+    `steps` says how a visit went: [from, how many people], and for a pet [from, what it was doing]."""
     rooms: Dict[str, Dict[str, Any]] = {}
     for c in mem.cameras():
         rooms.setdefault(c.room, {"room": c.room, "cameras": [], "people": [], "activities": [], "pets": [], "points": []})["cameras"].append(c.id)
-    for s in spans(mem, start, end, now=now):
-        rooms[s.room][{"people": "people", "activity": "activities", "pet": "pets"}[s.kind]].append(s.to_dict())
+    all_ = spans(mem, start, end, now=now)
+    visits, doing = [s for s in all_ if s.kind == "people"], pet_doing(mem, start, end, now=now, among=all_)
+    steps = {id(s): n for s, n in zip(visits, head_counts(mem, visits, start, end))}
+    for s in all_:
+        row = s.to_dict()
+        if s.kind == "pet":
+            row["steps"], mine = [], [d for d in doing if d.room == s.room and d.subject == s.subject and d.start >= s.start and (s.end is None or d.start <= s.end)]
+            for d, then in zip(mine, [*mine[1:], None]):
+                row["steps"].append((utc_iso(d.start), d.doing[0]))
+                if d.end and d.end != s.end and (then is None or then.start > d.end):      # it stopped, and what it did next isn't known
+                    row["steps"].append((utc_iso(d.end), ""))
+        elif s.kind == "people":
+            row["steps"] = steps[id(s)]
+        rooms[s.room][{"people": "people", "activity": "activities", "pet": "pets"}[s.kind]].append(row)
     for e in mem.events(start, end, limit=100_000):
         if e["kind"] not in PRESENCE + PETS + ACTIVITIES and e["room"] in rooms:
             rooms[e["room"]]["points"].append({"ts": e["ts"], "kind": e["kind"], "text": event_words(e), "id": e["id"]})

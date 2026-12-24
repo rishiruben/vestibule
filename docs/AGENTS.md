@@ -60,6 +60,9 @@ the facts the agent may have. Nothing else can slip into the wording.
 
 The names of your pets stay with you. An agent hears "the dog".
 
+Questions about how something looks right now, like "is the stove on?", aren't in the record. You get to look
+through the camera. An agent hears that there's nothing about that, whatever its access is.
+
 ### When it asks for more
 
 The request shows up on Home and under **Agents**, in the agent's own words. You can say yes for 3 hours, for

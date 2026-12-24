@@ -252,6 +252,9 @@ def build(db: Path, now: Optional[datetime] = None) -> Memory:
             mem.db.execute("UPDATE state SET updated=?", (clock["t"].strftime("%Y-%m-%dT%H:%M:%SZ"),))      # the cameras are on
             f(t)
         todo.append((at(today, hhmm), 2, asks))
+        # Most of it they ask every day, at about the same time.
+        if hhmm in ("07:46", "15:03", "17:54", "12:34"):
+            todo += [(at(today - timedelta(days=back), hhmm, rng.uniform(-14, 14)), 2, asks) for back in range(7, 0, -1) if hhmm != "12:34" or back in (2, 5)]
     # The alerts that go by the clock, with the cameras on.
     todo += [(at(today - timedelta(days=back), f"{hour:02d}:58"), 2, lambda t: (mem.db.execute("UPDATE state SET updated=?", (utc_iso(t),)), ws.check(t))) for back in range(7, -1, -1) for hour in range(7, 21)]
     for ts, _, do in sorted(todo, key=lambda x: (x[0], x[1])):
@@ -282,6 +285,20 @@ def build(db: Path, now: Optional[datetime] = None) -> Memory:
 
 
 # ---------------------------------------------------------------- while it runs
+
+def see_it_drawn(bridge: Bridge) -> None:
+    """For a look right now, the made-up cameras draw what they'd see. One you connect yourself works for real."""
+    real, made_up = bridge.view, {c[0] for c in CAMERAS}
+
+    async def view(cid: str) -> Tuple[bytes, datetime]:
+        if cid not in made_up or not bridge.memory.source(cid).enabled:
+            return await real(cid)
+        t = bridge.clock()
+        s = next(x for x in bridge.memory.now([cid], t))
+        scene = S(s["people"], *s["activities"], pets=tuple(s["pets"]), things=tuple(s["objects"]))
+        return picture(s["room"], scene, t.astimezone(TZ).strftime("%a %-I:%M %p")), t
+    bridge.view = view
+
 
 async def keep_going(app, now: Callable[[], datetime], still: bool) -> None:
     """Cameras keep checking in, Claude acts on your answer at the door, and small things happen."""
@@ -336,6 +353,8 @@ def main() -> int:
     vlm.model = a.model
     pipe = Pipeline(mem, vlm, boundaries=b, household=Household(mem), frames=FrameStore(mem, Path(a.db + "-frames"), key=SAMPLE_KEY), watchers=Watchers(mem, boundaries=b))
     app = build_app(Bridge(pipe, clock=now), boundaries=b, llm=LLMConfig(model=a.model), clock=now)      # a camera you connect to it is watched for real
+    if not a.empty:
+        see_it_drawn(app.state.house.bridge)
     # Agents can be let in here too: try Hermes or Claude on a made-up home before giving them yours.
     from vestibule import phone, ports
     from vestibule.mcp_server import build_server

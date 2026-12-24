@@ -120,6 +120,15 @@ def prepare_image(data: bytes, max_side: int = 768) -> bytes:
         return out.getvalue()
 
 
+def _message(prompt: str, jpegs: list, model: str) -> list:
+    """One message with pictures and a question. The pictures go first, the way vision models are trained. It matters:
+    asked the other way round, Qwen3.5-0.8B says yes to things that aren't there (eval/RESULTS.md). LFM3-VL keeps the
+    order its results were measured in."""
+    say = [{"type": "text", "text": prompt}]
+    see = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(j).decode()}} for j in jpegs]
+    return [{"role": "user", "content": say + see if "lfm3" in model.lower() else see + say}]
+
+
 async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLMConfig] = None,
                    client: Optional[httpx.AsyncClient] = None,
                    prompt: str = SCENE_PROMPT) -> SceneResult:
@@ -186,14 +195,13 @@ async def _chat_images(images: list, prompt: str, cfg: VLMConfig, provenance: Pr
     check_frame_destination(provenance, base)
     if not cfg.model:
         return None
-    parts: list = [{"type": "text", "text": prompt}]
+    jpegs = []
     for img in images:
         with Image.open(io.BytesIO(img)) as im:
             out = io.BytesIO()
             im.convert("RGB").save(out, format="JPEG", quality=90)
-        parts.append({"type": "image_url",
-                      "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()}})
-    body: Dict[str, Any] = {"model": cfg.model, "messages": [{"role": "user", "content": parts}],
+        jpegs.append(out.getvalue())
+    body: Dict[str, Any] = {"model": cfg.model, "messages": _message(prompt, jpegs, cfg.model),
                             "temperature": 0, "max_tokens": max_tokens, **cfg.extra_body}
     if logprobs:
         body.update({"logprobs": True, "top_logprobs": 8})
@@ -225,6 +233,13 @@ async def ask_images(images: list, prompt: str, *, provenance: Provenance, confi
         return None
     text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     return extract_json(text.strip(), keys=None)
+
+
+async def say_images(images: list, prompt: str, *, provenance: Provenance, config: Optional[VLMConfig] = None,
+                     client: Optional[httpx.AsyncClient] = None, max_tokens: int = 60) -> str:
+    """A short answer in words about one or more pictures, or "". The same privacy check as describe()."""
+    data = await _chat_images(images, prompt, config or VLMConfig.from_env(), provenance, max_tokens=max_tokens, client=client)
+    return ((((data or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
 
 
 async def yes_prob(images: list, question: str, *, provenance: Provenance, config: Optional[VLMConfig] = None,

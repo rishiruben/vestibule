@@ -3,6 +3,7 @@ import { h, api, post, fill, cap, waiting, plural } from "./lib.js";
 import { strip } from "./strip.js";
 import { showPicture } from "./moments.js";
 import { offer } from "./tell.js";
+import { lookNow } from "./look.js";
 
 export function askBox(tries, as) {
   const name = as ? `Ask what ${as.name} would say` : "Ask about your home";
@@ -20,7 +21,7 @@ export function askBox(tries, as) {
     try {
       const a = await post("/api/ask", { question, ...(as ? { as: as.id } : { after: chain }) });
       chain = a.chain || [];
-      fill(out, h("p.asked.small.dim", question), as ? theirs(a, as) : a.alert ? offer(a.alert) : yours(a), h("div.tries", (a.next || []).map(chip), h("button.link", { type: "button", onclick: clear }, "Clear")));
+      fill(out, h("p.asked.small.dim", question), as ? theirs(a, as) : a.alert ? offer(a.alert) : a.look ? lookNow(a.look) : yours(a), h("div.tries", (a.next || []).map(chip), h("button.link", { type: "button", onclick: clear }, "Clear")));
       input.value = "";
     } catch (err) { fill(out, h("p.bad", err.message)); } finally { clearTimeout(slow); btn.removeAttribute("aria-busy"); }
   };

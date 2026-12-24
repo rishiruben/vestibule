@@ -446,3 +446,30 @@ def test_without_a_model_nothing_is_asked():
             assert (await vlm.describe(picture(), provenance=Provenance.HOME, config=vlm.VLMConfig(), client=c)).error == "no model chosen"
             assert await vlm.ask_images([picture()], "what is it?", provenance=Provenance.HOME, config=vlm.VLMConfig(), client=c) is None
     asyncio.run(go())
+
+
+def test_the_day_says_who_asked_and_where_each_moment_is(a):
+    a.ev("kitchen", 7, "arrived", before="0", after="2")
+    a.ev("kitchen", 6.5, "people_count", before="2", after="1")
+    a.ev("kitchen", 6, "left", before="1", after="0")
+    g, _ = a.pol.add_grant("Hermes", access={"kitchen": ["presence"]}, now=NOW)
+    c, _ = a.pol.add_grant("Claude", access={"living": ["presence"]}, now=NOW)
+    a.t = NOW - timedelta(hours=2)
+    a.house.api.who_is_home(g); a.house.api.who_is_home(c, "kitchen")
+    a.t = NOW
+    d = a.c.get("/api/day").json()
+    assert [(x["name"], x["asked"], x["a"], x["time"], x["ok"]) for x in d["asked"]] == [("Hermes", "Is anyone home?", 780, "1:00 pm", True), ("Claude", "Is anyone in the kitchen?", 780, "1:00 pm", False)]
+    assert [x["name"] for x in a.c.get("/api/day?as=claude").json()["asked"]] == ["Claude"] and not a.c.get("/api/day?date=2026-12-19").json()["asked"]
+    k = next(x for x in d["lanes"] if x["room"] == "kitchen")["people"][0]
+    assert k["steps"] == [[480, 2], [510, 1]] and d["shift"] is None and set(d["plan"]["rooms"]) >= {"kitchen", "living room"}
+    m = next(x for x in d["moments"] if x["room"] == "kitchen")
+    assert (m["a"], m["b"], m["at"]) == (480, 540, "2026-12-20/08:00:00")
+
+
+def test_a_day_when_the_clock_jumps(a):
+    a.t = datetime(2027, 3, 14, 20, tzinfo=timezone.utc)
+    d = a.c.get("/api/day").json()
+    assert (d["length"], d["shift"], d["hours"][1]) == (1380, [120, 60], {"a": 180, "label": "4 am"})
+    a.t = datetime(2026, 11, 1, 20, tzinfo=timezone.utc)
+    d = a.c.get("/api/day").json()
+    assert (d["length"], d["shift"], d["hours"][1]) == (1500, [120, -60], {"a": 180, "label": "2 am"})

@@ -428,6 +428,26 @@ def app_routes(house: House) -> List[Route]:
             return JSONResponse({"error": "no picture from this camera yet"}, status_code=404)
         return Response(img, media_type="image/jpeg", headers=NO_STORE)
 
+    # ------------------------------------------------------------------ a look, right now
+
+    async def take_look(request: Request):
+        """One picture from now, for the resident. What the model makes of it follows at /api/look/{id}."""
+        b, now = await body_of(request), house.clock()
+        x = await house.looks.take(str(b.get("camera", "")), str(b.get("question", ""))[:300].strip(), now)
+        old = (now - x.taken).total_seconds()
+        return JSONResponse({"id": x.id, "camera": x.camera, "room": x.room, "name": x.name, "reading": x.reading is not None, "model": house.model["name"],
+                             "taken": "" if old < 60 else house.when(utc_iso(x.taken), now)})
+
+    async def get_look(request: Request):
+        """What the model says about it: waits for it a while. `said` stays empty until it's there."""
+        x = house.looks.get(request.path_params["id"], house.clock())
+        if x.reading is not None and x.said is None:
+            await asyncio.wait([x.reading], timeout=20)
+        return JSONResponse({"said": x.said, "done": x.said is not None or x.reading is None})
+
+    async def look_picture(request: Request):
+        return Response(house.looks.get(request.path_params["id"], house.clock()).jpeg, media_type="image/jpeg", headers=NO_STORE)
+
     # ------------------------------------------------------------------ Home Assistant
 
     def ha_state(now: datetime) -> Dict[str, Any]:
@@ -537,6 +557,7 @@ def app_routes(house: House) -> List[Route]:
         R("/api/settings", settings), R("/api/settings", put_settings, "PUT"), R("/api/settings/notify-test", notify_test, "POST"),
         R("/api/history/forget", forget_history, "POST"), R("/api/model/check", check_model, "POST"),
         R("/api/cameras/{camera_id}", edit_camera, "PATCH"), R("/api/cameras/{camera_id}", remove_camera, "DELETE"),
+        R("/api/look", take_look, "POST"), R("/api/look/{id}", get_look), R("/api/look/{id}/picture", look_picture),
         R("/api/cameras/{camera_id}/password", camera_password, "PUT"), R("/api/cameras/{camera_id}/picture", camera_picture),
         R("/api/ha", get_ha), R("/api/ha", put_ha, "PUT"), R("/api/ha/run", run_ha, "POST"), R("/api/ha/entities", ha_entities),
         R("/api/downloads", downloads), R("/api/downloads/{what}", start_download, "POST"),

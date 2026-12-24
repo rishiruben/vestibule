@@ -27,7 +27,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable, Deque, Dict, List, Optional
+from typing import Awaitable, Callable, Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 import httpx
@@ -130,10 +130,12 @@ class Bridge:
         self._poll_wake: Dict[str, asyncio.Event] = {} # per-camera wakeup event for immediate burst polling
         self._scene: Dict[str, Scene] = {}            # last scene per camera (reused when unchanged)
         self._slot: Dict[str, tuple] = {}             # latest pending frame per camera
+        self._held: Dict[str, tuple] = {}             # a phone's last picture and its time, in memory only: for a look right now
         self._wake = asyncio.Event()
         self._order: List[str] = []
         self._tasks: List[asyncio.Task] = []
         self._reolink: Dict[str, object] = {}         # one logged-in session per Reolink camera
+        self._turn: Dict[str, asyncio.Lock] = {}      # ... used by one at a time: a look can come in the middle of a check
         self._login_failed: Dict[str, tuple] = {}     # camera -> (monotonic time, credential fingerprint)
         self.login_backoff_s = 600.0                   # don't hammer a camera with a wrong password
         # Injectable for tests: async (host, user, password, camera_id) -> bytes | None (None = privacy mode)
@@ -163,6 +165,7 @@ class Bridge:
         self.pause() if on else self.resume()
 
     def pause(self, until: Optional[datetime] = None) -> None:
+        self._held.clear()
         self.memory.set_meta("paused", {"since": utc_iso(self.clock()), "until": utc_iso(until) if until else None})
 
     def resume(self) -> None:
@@ -223,6 +226,8 @@ class Bridge:
             st.last_error = f"unreadable frame: {exc.__class__.__name__}"
             st.problem = plainly(st.last_error)
             return {"queued": False, "unchanged": False, "paused": False, "error": st.last_error}
+        if src is None or src.source == "browser":
+            self._held[camera_id] = (jpeg, ts)
         cl = getattr(self.pipeline, "closeups", None)
         if cl is not None:
             cl.see(camera_id, jpeg, ts, sm)   # cheap: where someone stayed, for close-ups later
@@ -249,6 +254,8 @@ class Bridge:
     def same(self, camera_id: str, ts: Optional[datetime] = None) -> bool:
         """The view hasn't changed: feed the last scene again (no model call)."""
         scene = self._scene.get(camera_id)
+        if camera_id in self._held and not self.paused:
+            self._held[camera_id] = (self._held[camera_id][0], ts or self.clock())
         if scene is None or self.paused:
             return False
         st = self.stat(camera_id)
@@ -374,7 +381,8 @@ class Bridge:
                                  "doesn't lock the account (entering a new password retries right away)")
             fresh = src.camera_id not in self._reolink
             try:
-                img = await asyncio.wait_for(self.reolink_snapshot(host, user, pwd, src.camera_id), timeout=25)
+                async with self._turn.setdefault(src.camera_id, asyncio.Lock()):
+                    img = await asyncio.wait_for(self.reolink_snapshot(host, user, pwd, src.camera_id), timeout=25)
             except asyncio.TimeoutError:
                 if fresh:  # Reolinks reject a wrong login by silently dropping the connection
                     self._login_failed[src.camera_id] = (time.monotonic(), fp)
@@ -426,6 +434,22 @@ class Bridge:
         finally:
             if own:
                 await http.aclose()
+
+    async def view(self, camera_id: str) -> Tuple[bytes, datetime]:
+        """What a camera shows right now, and when that was: a fresh picture, or a phone's last one. Nothing is stored."""
+        src, name = self.memory.source(camera_id), self.memory.camera(camera_id).name
+        if src is None or not src.enabled:
+            raise ValueError(f"{name} is switched off.")
+        if src.source == "browser":
+            if camera_id not in self._held:
+                raise ValueError(f"{name} hasn’t sent a picture yet.")
+            return self._held[camera_id]
+        try:
+            return await self.fetch_snapshot(src), self.clock()
+        except PrivacyModeOn:
+            raise ValueError(f"{name} has its own privacy mode on, so it gives no picture.") from None
+        except ValueError as exc:
+            raise ValueError(f"{name} gave no picture: {exc}.") from None
 
     async def test_camera(self, src: CameraSource) -> Dict[str, object]:
         """Grab one frame to check the connection. Reports size and timing only; the image is
@@ -505,7 +529,7 @@ class Bridge:
             t.cancel()
             self._tasks.remove(t)
         for d in (self.stats, self._thumb, self._small, self._sent_at, self._burst_until, self._poll_wake, self._scene,
-                  self._slot, self._reolink, self._login_failed):
+                  self._slot, self._held, self._reolink, self._login_failed):
             d.pop(camera_id, None)
         if camera_id in self._order:
             self._order.remove(camera_id)

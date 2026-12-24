@@ -29,12 +29,13 @@ from .guess import Guesser
 from .household import Household
 from .llm import LLMConfig
 from .memory import parse_iso, utc_iso
+from .look import Looks
 from .missed import label, missed
 from .names import env
 from .probe import ProbeAPI
 from .policy import EVENT_KIND, HIDDEN_HOME, KINDS, NOT_SHARED, TOO_OLD, Grant, Policy, PolicyView, kinds_in
 from .receipts import Receipts
-from .story import in_the, lanes, many, moments, now_words, people_words, say, spans
+from .story import in_the, lanes, many, moments, now_words, outdoors, people_words, say, spans
 from .telling import Tell, Unclear, idea, rehearse, understand, wanted
 
 LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -103,6 +104,7 @@ class House:
         # The same answers, for the resident to try out: nothing is logged as if the agent had asked.
         self.tryout = ProbeAPI(mem, policy, llm=llm, clock=clock, tz=self.tz, boundaries=boundaries, frames=self.frames,
                                pictures=self.pictures, sources=self.sources, plants=self.plants, door=self.door)
+        self.looks = Looks(self)
         self.devices = Devices(mem)
         self.downloads = Downloads()
         self._tries: Optional[Tuple[datetime, List[str]]] = None
@@ -136,6 +138,10 @@ class House:
 
     def clock_time(self, ts: Optional[str]) -> Optional[str]:
         return local_time(ts, self.tz) if ts else None
+
+    def page_of(self, ts: str) -> str:
+        """"2026-12-20/14:40:05": where the Day page shows the home at that moment."""
+        return parse_iso(ts).astimezone(self.tz).strftime("%Y-%m-%d/%H:%M:%S")
 
     def day_name(self, ts: str, now: datetime) -> str:
         """"Today", "Yesterday" or "Sunday, December 20"."""
@@ -321,7 +327,8 @@ class House:
                 good.append(q)
             if len(good) == 4:
                 break
-        self._tries = (now, good or ["What happened today?"])
+        show = self.looks.offer(" ".join(in_the(c.room) for c in sorted(self.memory.cameras(), key=lambda c: (not outdoors(c.room), c.room != busiest))), now)
+        self._tries = (now, (good[:4 - len(show)] + show) or ["What happened today?"])
         return self._tries[1]
 
     def headline(self, rooms: List[Dict[str, Any]], view: Optional[PolicyView] = None, now: Optional[datetime] = None) -> Dict[str, str]:
@@ -377,7 +384,7 @@ class House:
                 for i in m["events"]:
                     seen[i] = m
         for m in out:
-            m["time"], m["until"] = self.clock_time(m["start"]), self.clock_time(m["end"])
+            m["time"], m["until"], m["at"] = self.clock_time(m["start"]), self.clock_time(m["end"]), self.page_of(m["start"])
             m["pictures"] = [] if self.frames is None else [
                 rows[i]["observation_id"] for i in m["events"] if i in rows and self.frames.has(rows[i]["observation_id"])]
             m["pictures"] = list(dict.fromkeys(m["pictures"]))
@@ -408,7 +415,7 @@ class House:
                     f"SELECT DISTINCT observation_id FROM events WHERE id IN ({','.join('?' * len(x.events[:300]))})", x.events[:300]) if self.frames.has(r["observation_id"])]
                 back = (now.astimezone(self.tz).date() - x.start.astimezone(self.tz).date()).days
                 day = "" if back <= 0 else "Yesterday " if back == 1 else x.start.astimezone(self.tz).strftime("%a " if back < 7 else "%b %-d ")
-                rows.append({"time": day + self.clock_time(utc_iso(x.start)) if x.timed else "", "text": x.text, "room": x.room, "alert": x.alert, "events": x.events, "pictures": shots})
+                rows.append({"time": day + self.clock_time(utc_iso(x.start)) if x.timed else "", "text": x.text, "room": x.room, "alert": x.alert, "events": x.events, "pictures": shots, "at": self.page_of(utc_iso(x.start))})
             self._missed = (key, {"since": utc_iso(start) if since else None, "label": label(start, now, self.tz) if since else None, "lines": rows})
         return self._missed[1]
 
@@ -419,7 +426,8 @@ class House:
             d = datetime.strptime(date, "%Y-%m-%d").date() if date else today
         except ValueError:
             raise ValueError("the date must look like 2026-12-20")
-        start, end = datetime.combine(d, dtime(0), self.tz), datetime.combine(d + timedelta(days=1), dtime(0), self.tz)
+        # In UTC from here on: subtracting two local times counts 24 hours, also on the days that have 23 or 25.
+        start, end = (datetime.combine(x, dtime(0), self.tz).astimezone(timezone.utc) for x in (d, d + timedelta(days=1)))
         length = (end - start).total_seconds() / 60
         minute = lambda ts: round(max(0.0, min(length, (parse_iso(ts) - start).total_seconds() / 60)), 1)  # noqa: E731
         upto = minute(utc_iso(now)) if d == today else (0 if d > today else length)
@@ -430,12 +438,20 @@ class House:
                     for s in lane[key]:
                         s["a"], s["b"], s["live"] = minute(s["start"]), minute(s["end"]) if s["end"] else upto, s["end"] is None
                         s["from"], s["to"] = self.clock_time(s["start"]), self.clock_time(s["end"])
+                        s["steps"] = [[minute(t), v] for t, v in s.get("steps", ())]
                 for p in lane["points"]:
                     p["a"], p["time"] = minute(p["ts"]), self.clock_time(p["ts"])
             return ls
 
         hours = [{"a": h * 60, "label": (start + timedelta(hours=h)).astimezone(self.tz).strftime("%-I %p").lower()}
                  for h in range(0, round(length / 60) + 1, 3)]
+        # On the two days a year that aren't 24 hours: from which minute on, and by how much, the clock differs.
+        offset = lambda m: (start + timedelta(minutes=m)).astimezone(self.tz).utcoffset()  # noqa: E731
+        ahead = lambda m: (offset(m) - offset(0)).total_seconds() / 60  # noqa: E731
+        shift = next(([m, ahead(m)] for m in range(0, 24 * 60, 30) if ahead(m)), None)
+        ms = self.moments(start, end, now, view)
+        for m in ms:
+            m["a"], m["b"] = minute(m["start"]), minute(m["end"]) if m["end"] else upto
         first = self.memory.db.execute("SELECT MIN(ts) AS t FROM events").fetchone()["t"]
         first_day = parse_iso(first).astimezone(self.tz).date() if first else today
         return {"date": d.isoformat(), "label": self.day_name(utc_iso(start), now),
@@ -444,7 +460,9 @@ class House:
                 "next": (d + timedelta(days=1)).isoformat() if d < today else None, "first": first_day.isoformat(),
                 "lanes": shape(lanes(self.memory, start, end, now=now)),
                 "agent_lanes": shape(lanes(view, start, end, now=now)) if view is not None else None,
-                "moments": self.moments(start, end, now, view)}
+                "plan": floor.current(self.memory.get_meta("plan"), list(dict.fromkeys(c.room for c in self.memory.cameras()))), "pets": self.pet_names(),
+                "asked": [{**x, "a": minute(x["ts"]), "time": self.clock_time(x["ts"])} for x in self.receipts.on(start, end, view.grant.id if view is not None else None)],
+                "moments": ms, "shift": shift}
 
     # ---------------------------------------------------------------- agents and the door
 

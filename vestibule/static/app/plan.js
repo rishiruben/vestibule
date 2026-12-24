@@ -136,10 +136,10 @@ function contents(r, d, small) {
     const f = lens && fact("pet", p.pet);
     if (!f || f.sees) folk.append(pet(p.pet, p.doing)); else folk.append(h("span.blot.s", { title: f.why, "aria-label": `Hidden: ${f.text}. ${f.why}` }));
   }
-  if (lens && !r.people && fact("people") && !fact("people").sees) folk.append(h("span.blot", { title: fact("people").why, "aria-label": "Hidden: whether anyone is here" }));
+  if (lens && !r.then && !r.people && fact("people") && !fact("people").sees) folk.append(h("span.blot", { title: fact("people").why, "aria-label": "Hidden: whether anyone is here" }));
   if (folk.children.length) bits.push(folk);
   if (small) return bits;
-  if (!r.people && !r.pets.length && (!lens || fact("people")?.sees)) bits.push(h("span.say.none", lens ? "Nobody" : r.quiet ? `Quiet since ${r.quiet.replace("today at ", "").replace(" at ", ", ")}` : "Quiet"));
+  if (!r.then && !r.people && !r.pets.length && (!lens || fact("people")?.sees)) bits.push(h("span.say.none", lens ? "Nobody" : r.quiet ? `Quiet since ${r.quiet.replace("today at ", "").replace(" at ", ", ")}` : "Quiet"));
   const words = r.doing.map((a) => [a, "activity"]);
   if (!words.length && !r.people) for (const p of r.pets) if (p.doing) words.push([p.doing, "pet", p.pet]);
   if (words.length) {
@@ -148,6 +148,7 @@ function contents(r, d, small) {
       return [i ? ", " : "", lens ? seen(f?.sees, t, f?.why) : t];
     })));
   }
+  for (const t of r.news || []) { const f = lens && fact("news", t); bits.push(h("span.say.news", lens ? seen(f?.sees, t, f?.why) : t)); }
   const wanted = r.items.filter((x) => d.wanted?.has(x.item)).slice(0, 2);
   for (const it of wanted) {
     const f = lens && fact("object", it.item);
@@ -183,9 +184,9 @@ export function drawPlan(d, width, { onroom, ondoor, onagent }) {
       h("span.name", name), contents(r, d, small)));
   }
   const at = L.doorAt;
-  if (at && ondoor) {
+  if (at) {
     const pad = 6, x = Math.min(at.hx, at.cx, at.v ? at.hx + at.out * at.size : at.hx) - pad, y = Math.min(at.hy, at.cy, at.v ? at.hy : at.hy + at.out * at.size) - pad;
-    plan.append(h("button.doorway", { "data-key": "doorway", style: { left: `${x}px`, top: `${y}px`, width: `${at.size + pad * 2}px`, height: `${at.size + pad * 2}px` },
+    if (ondoor) plan.append(h("button.doorway", { "data-key": "doorway", style: { left: `${x}px`, top: `${y}px`, width: `${at.size + pad * 2}px`, height: `${at.size + pad * 2}px` },
       "aria-label": d.door.open ? "The door is open to your agents. Close it" : "The door is closed to all agents. Open it", title: d.door.open ? "Close the door to all agents" : "Open the door", onclick: ondoor }));
     // The agents stand outside, in line from the door. Whoever is asking stands at the front.
     const queue = [...agents].sort((p, q) => asking.has(q.id) - asking.has(p.id)).slice(0, 6), r = L.phone ? 12 : 14, step = r * 2 + (L.phone ? 6 : 9);

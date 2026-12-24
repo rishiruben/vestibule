@@ -36,6 +36,14 @@ drawn below the answer. Anything else goes to your local model, together with th
   <img src="docs/assets/app-ask.webp" width="760" alt="The question &quot;How long was Biscuit alone this week?&quot;, answered in two sentences, with a strip for each day that shows when nobody was home.">
 </picture>
 
+**Look.** "Is the stove on?" "Did I leave the window open?" No record can answer that, so you see the room
+as it is right now, and then what your model makes of the picture. Only you can look, never an agent, and
+the picture isn't kept.
+
+**The day on the plan.** Point at any time on the Day page and the floor plan shows your home as it was then.
+Or press **Play the day**, and it goes by from change to change, with the agents at the door when they asked
+something. It's drawn from the record. There's no video.
+
 **Alerts in your own words.** Type "if the dog hasn't eaten by 9 am" or "when the doorbell rings while
 nobody is home". Vestibule says back what it understood and tries it on your last two weeks, so you see
 when it would have gone off before you add it. A word it doesn't know is named, never guessed.

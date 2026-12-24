@@ -375,6 +375,9 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None, no
     found = exact(question, mem, now, tz, names, after)
     if found is not None:
         return found
+    from .look import understand as to_see
+    if to_see(question) is not None:         # "is the stove on?" isn't in the record, and a small model would make something of it
+        return Answer(not_in_scope("", hasattr(mem, "grant")), "fallback", "look")
     intent, label, facts, det = gather(question, mem, now, tz)
     if not facts:
         return Answer(det, "fallback", intent, label)
@@ -385,10 +388,9 @@ async def ask(question: str, mem: Memory, *, llm: Optional[LLMConfig] = None, no
         head, lines = closest(facts, label, False) if intent not in ("now", "where") else ("", [])
         return Answer(det, "fallback", intent, label, facts, [f.id for f in facts[-8:]], head=head, lines=lines)
     agent = hasattr(mem, "grant")
-    raw = reply.text.strip()
+    raw = re.sub(r"^\W*answer\s*:\s*", "", reply.text.strip(), flags=re.I)
     if re.match(r"^\W*none\b", raw, re.I):
         return Answer(not_in_scope(label, agent), "model", intent, label, facts, [], reply.model, reply.seconds)
-    raw = re.sub(r"^\W*answer\s*:\s*", "", raw, flags=re.I)
     text, cites = _clean_citations(raw, {f.id for f in facts})
     warn = grounding_issues(text, facts)
     if intent != "now":  # "nobody is in view right now" comes from a live count; elsewhere absence is a guess

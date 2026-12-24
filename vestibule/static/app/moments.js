@@ -26,10 +26,10 @@ export function momentList(moments, { as, pets = {}, q = "", rooms = true, id = 
       b.setAttribute("aria-expanded", String(on));
       if (on && !more.children.length) {
         fill(more, waiting());
-        try { const d = await api(`/api/changes?ids=${m.events.join(",")}${q}`); fill(more, changeList(d.changes, as, onchange)); } catch (err) { fill(more, h("p.bad", err.message)); }
+        try { const d = await api(`/api/changes?ids=${m.events.join(",")}${q}`); fill(more, changeList(d.changes, as, onchange), m.at && h("p.small", h("a", { href: `#/day/${m.at}` }, "See the home at that moment"))); } catch (err) { fill(more, h("p.bad", err.message)); }
       }
     };
-    return h("li", { "data-id": key, class: as ? `s-${m.sees}` : "" },
+    return h("li", { "data-id": key, "data-a": m.a, "data-b": m.b, class: as ? `s-${m.sees}` : "" },
       h("button.line", { "data-key": key, "aria-expanded": "false", onclick: open, disabled: !m.events.length },
         h("time", span(m)), h("span.what", m.alert && h("span.bell", { title: "One of your alerts" }, icon.bell(), h("span.vh", "Alert: ")), said(name(m, pets), as), as && m.why?.length ? h("small", m.why.join(", ")) : null), rooms && h("span.where", cap(m.room)), m.pictures?.length ? h("span.pic", { title: "Has a picture" }, icon.picture()) : h("span.pic")), more);
   }));
