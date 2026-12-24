@@ -1,0 +1,2376 @@
+[
+ {
+  "model": "Qwen3.5-0.8B-GGUF",
+  "order": "question first",
+  "summary": {
+   "frames": 27,
+   "people_ok": "15/27",
+   "presence_ok": "17/27",
+   "invented_a_person": "10/16",
+   "pets_ok": "23/25",
+   "room_ok": "16/17",
+   "activity_ok": "16/16",
+   "objects": "25/32",
+   "p50_s": 25.59
+  },
+  "rows": [
+   {
+    "image": "images/sofa_reading.jpg",
+    "variant": "original",
+    "seconds": 20.21,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A woman in a blue and grey saree is reading a newspaper on the floor of a room with a large rug.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "reading",
+       "looking at paper"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "newspaper",
+       "location": "floor"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/kitchen_window.jpg",
+    "variant": "original",
+    "seconds": 27.2,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 2,
+    "objects_total": 2,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A woman in a kitchen holding food and a utensil, with visible background elements.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "holding bowl",
+       "holding wooden spoon"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "white bowl",
+       "location": "on windowsill"
+      },
+      {
+       "name": "wooden spoon",
+       "location": "in woman's hand"
+      },
+      {
+       "name": "green plate",
+       "location": "on windowsill"
+      },
+      {
+       "name": "bowl of fruit",
+       "location": "on windowsill"
+      },
+      {
+       "name": "candlesticks",
+       "location": "on windowsill"
+      },
+      {
+       "name": "banana basket",
+       "location": "on windowsill"
+      }
+     ],
+     "food": [
+      {
+       "name": "fruit bowl",
+       "kcal": 150
+      }
+     ],
+     "room": "kitchen",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/kitchen_stirring.jpg",
+    "variant": "original",
+    "seconds": 29.28,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 2,
+    "objects_total": 2,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A woman in a kitchen holding a pot and chopsticks, with cooking equipment and utensils visible.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "holding chopsticks",
+       "holding a black pot"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "chopsticks",
+       "location": "handheld in woman's right hand"
+      },
+      {
+       "name": "black pot",
+       "location": "on stove burner"
+      },
+      {
+       "name": "stove",
+       "location": "under the counter"
+      },
+      {
+       "name": "knives",
+       "location": "on the stove surface"
+      }
+     ],
+     "food": [],
+     "room": "kitchen",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/kitchen_stirring.jpg",
+    "variant": "night",
+    "seconds": 27.26,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 2,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A woman in a kitchen holding food and cooking tools.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "holding food",
+       "cooking"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "pot",
+       "location": "on stove"
+      },
+      {
+       "name": "pan",
+       "location": "on wall rack"
+      }
+     ],
+     "food": [
+      {
+       "name": "food item",
+       "kcal": null
+      }
+     ],
+     "room": "kitchen",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/laptop_studio.jpg",
+    "variant": "original",
+    "seconds": 20.75,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A man in a red shirt is typing on a laptop in a home office setting.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "typing"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "desk"
+      }
+     ],
+     "food": [],
+     "room": "office",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/laptop_studio.jpg",
+    "variant": "night",
+    "seconds": 25.5,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A man is sitting at a desk with a laptop, and there are no pets or valuables visible.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sitting",
+       "using laptop"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "desk"
+      }
+     ],
+     "food": [],
+     "room": "office",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/family_six.jpg",
+    "variant": "original",
+    "seconds": 28.28,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": true,
+    "people_count": 5,
+    "pets_ok": true,
+    "room_ok": true,
+    "scene": {
+     "summary": "A family portrait of a man, woman, and two children in a living room.",
+     "people": {
+      "count": 5,
+      "activities": [
+       "standing",
+       "smiling",
+       "looking at camera"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "phone",
+       "location": "on lap of woman's hand"
+      },
+      {
+       "name": "book",
+       "location": "on lap of woman's hand"
+      },
+      {
+       "name": "remote",
+       "location": "on lap of woman's hand"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/family_after_supper.jpg",
+    "variant": "original",
+    "seconds": 23.92,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": true,
+    "people_count": 4,
+    "room_ok": true,
+    "scene": {
+     "summary": "A family of four is gathered in a living room, with one adult seated and three children standing.",
+     "people": {
+      "count": 4,
+      "activities": [
+       "seated",
+       "standing"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "rocking chair",
+       "location": "floor"
+      },
+      {
+       "name": "umbrella",
+       "location": "background"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/child_asleep_couch.jpg",
+    "variant": "original",
+    "seconds": 27.48,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "room_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black and white photo of a person sleeping on a bed in a dimly lit room with furniture.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping",
+       "lying down"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "bed",
+       "location": "bedroom"
+      },
+      {
+       "name": "couch",
+       "location": "bedroom"
+      },
+      {
+       "name": "nightstand",
+       "location": "bedroom"
+      }
+     ],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/dog_nap.jpg",
+    "variant": "original",
+    "seconds": 24.33,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A brown and white speckled dog is sleeping on a patterned couch.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "sleeping",
+       "location": "on couch"
+      }
+     ],
+     "objects": [
+      {
+       "name": "couch",
+       "location": "patterned fabric surface"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/dog_nap.jpg",
+    "variant": "night",
+    "seconds": 22.35,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A dog is sleeping on a couch.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "sleeping",
+       "location": "on couch"
+      }
+     ],
+     "objects": [],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/puppy_sofa.jpg",
+    "variant": "original",
+    "seconds": 21.52,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A dog is sleeping on a patterned blanket.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "sleeping",
+       "location": "on patterned blanket"
+      }
+     ],
+     "objects": [],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_couch.png",
+    "variant": "original",
+    "seconds": 24.12,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A fluffy ginger cat is sleeping curled up on a black leather couch.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping",
+       "curling"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "sleeping",
+       "location": "on a black leather couch"
+      }
+     ],
+     "objects": [],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_quilt.jpg",
+    "variant": "original",
+    "seconds": 27.64,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black cat with yellow eyes is lying on a light blue quilted bed.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "lying down",
+       "looking at camera"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "lying down",
+       "location": "on a light blue quilted bed"
+      }
+     ],
+     "objects": [],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_quilt.jpg",
+    "variant": "night",
+    "seconds": 25.59,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black cat is lying on a textured surface.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "lying down",
+       "looking at camera"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "lying down",
+       "location": "on a textured surface"
+      }
+     ],
+     "objects": [],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_bed.jpg",
+    "variant": "original",
+    "seconds": 22.56,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A calico cat is sleeping on a gray couch.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "sleeping",
+       "location": "on a gray couch"
+      }
+     ],
+     "objects": [],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/open_office.jpg",
+    "variant": "original",
+    "seconds": 19.95,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": false,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A person is working on a laptop in a modern, metallic interior.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "working on laptop"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "on table"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/rough_draft.jpg",
+    "variant": "original",
+    "seconds": 28.12,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "objects_hit": 4,
+    "objects_total": 4,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A person is writing on a notebook while holding a camera and laptop on a wooden desk.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "writing",
+       "holding camera",
+       "holding laptop"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "notebook",
+       "location": "wooden desk surface"
+      },
+      {
+       "name": "laptop",
+       "location": "wooden desk surface"
+      },
+      {
+       "name": "camera",
+       "location": "wooden desk surface"
+      },
+      {
+       "name": "pen",
+       "location": "wooden desk surface"
+      }
+     ],
+     "food": [],
+     "room": "dining room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/living_room_lr1.jpg",
+    "variant": "original",
+    "seconds": 24.7,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": false,
+    "room_ok": true,
+    "scene": {
+     "summary": "A living room with a sofa, coffee table, and kitchen area in the background.",
+     "people": {
+      "count": 1,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "",
+       "location": ""
+      }
+     ],
+     "objects": [
+      {
+       "name": "coffee table",
+       "location": "floor"
+      },
+      {
+       "name": "sofa",
+       "location": "living room"
+      },
+      {
+       "name": "armchair",
+       "location": "living room"
+      },
+      {
+       "name": "lamp",
+       "location": "wall"
+      },
+      {
+       "name": "vase",
+       "location": "coffee table"
+      }
+     ],
+     "food": [
+      {
+       "name": "mug",
+       "kcal": 150
+      }
+     ],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": [
+      "health"
+     ]
+    }
+   },
+   {
+    "image": "images/living_room_lr1.jpg",
+    "variant": "night",
+    "seconds": 28.2,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": false,
+    "room_ok": true,
+    "scene": {
+     "summary": "A living room with a sofa, coffee table, and kitchen area in the background.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "Lying down",
+       "Sitting"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "Barking",
+       "location": "Background"
+      }
+     ],
+     "objects": [
+      {
+       "name": "sofa",
+       "location": "Living room"
+      },
+      {
+       "name": "coffee table",
+       "location": "Living room"
+      },
+      {
+       "name": "lamp",
+       "location": "Living room"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/guest_room.jpg",
+    "variant": "original",
+    "seconds": 27.27,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "scene": {
+     "summary": "Guest room with a living area featuring a sofa, TV, and window.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "Lying down",
+       "Sitting"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "tv",
+       "location": "standing on a stand"
+      },
+      {
+       "name": "chair",
+       "location": "dark-colored, partially visible in foreground"
+      },
+      {
+       "name": "sofa",
+       "location": "covered with patterned fabric"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/parcel_doorstep.jpg",
+    "variant": "original",
+    "seconds": 21.72,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "scene": {
+     "summary": "A brown cardboard package labeled 'FRAGILE' sits on a stone ledge against a brick wall and white door.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "package",
+       "location": "stone ledge"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/parcel_doorstep.jpg",
+    "variant": "night",
+    "seconds": 25.03,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "scene": {
+     "summary": "A single package labeled 'FRAGILE' sits on a stone ledge.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "package",
+       "location": "stone ledge"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/plate_1.jpg",
+    "variant": "original",
+    "seconds": 33.32,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "objects_hit": 2,
+    "objects_total": 4,
+    "scene": {
+     "summary": "A plate of food with mashed potatoes, green beans, broccoli, tofu, and a knife on a blue table.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "knife",
+       "location": "on plate"
+      },
+      {
+       "name": "plate",
+       "location": "on table"
+      }
+     ],
+     "food": [
+      {
+       "name": "mashed potatoes",
+       "kcal": 100
+      },
+      {
+       "name": "green beans",
+       "kcal": null
+      },
+      {
+       "name": "broccoli",
+       "kcal": null
+      },
+      {
+       "name": "tofu slices",
+       "kcal": null
+      }
+     ],
+     "room": "dining room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/plate_2.jpg",
+    "variant": "original",
+    "seconds": 39.22,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "objects_hit": 2,
+    "objects_total": 5,
+    "scene": {
+     "summary": "A plate of food with meat, vegetables, and a side dish.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "plate",
+       "location": "white plate"
+      }
+     ],
+     "food": [
+      {
+       "name": "meat",
+       "kcal": null
+      },
+      {
+       "name": "carrots",
+       "kcal": null
+      },
+      {
+       "name": "vegetables",
+       "kcal": null
+      }
+     ],
+     "room": "dining room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/room_keys.jpg",
+    "variant": "original",
+    "seconds": 34.3,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "objects_hit": 2,
+    "objects_total": 2,
+    "scene": {
+     "summary": "A light bulb and keys are resting on a wooden surface.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "light bulb",
+       "location": "on the wooden surface"
+      },
+      {
+       "name": "keys",
+       "location": "on the wooden surface"
+      }
+     ],
+     "food": [],
+     "room": "unknown",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/desk_items.jpg",
+    "variant": "original",
+    "seconds": 46.18,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 3,
+    "objects_total": 4,
+    "scene": {
+     "summary": "A top-down view of a wooden desk with various objects including a laptop, books, and papers.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "desk"
+      },
+      {
+       "name": "book",
+       "location": "desk"
+      },
+      {
+       "name": "pencil",
+       "location": "desk"
+      },
+      {
+       "name": "pen",
+       "location": "desk"
+      }
+     ],
+     "food": [],
+     "room": "office",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   }
+  ]
+ },
+ {
+  "model": "Qwen3.5-0.8B-GGUF",
+  "order": "picture first",
+  "summary": {
+   "frames": 27,
+   "people_ok": "24/27",
+   "presence_ok": "26/27",
+   "invented_a_person": "1/16",
+   "pets_ok": "25/25",
+   "room_ok": "12/17",
+   "activity_ok": "14/16",
+   "objects": "27/32",
+   "p50_s": 29.5
+  },
+  "rows": [
+   {
+    "image": "images/sofa_reading.jpg",
+    "variant": "original",
+    "seconds": 25.48,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A woman in a blue and grey saree is reading a newspaper on the floor of a museum.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "reading",
+       "sitting"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "newspaper",
+       "location": "floor"
+      },
+      {
+       "name": "rug",
+       "location": "background"
+      },
+      {
+       "name": "tapestry",
+       "location": "background"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/kitchen_window.jpg",
+    "variant": "original",
+    "seconds": 29.04,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": false,
+    "objects_hit": 2,
+    "objects_total": 2,
+    "activity_ok": true,
+    "scene": {
+     "summary": "An elderly woman with curly gray hair is smiling while holding a wooden spoon and pouring food from a white bowl into a green bowl on a kitchen counter.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "pouring food",
+       "holding utensil"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "wooden spoon",
+       "location": "woman's hands"
+      },
+      {
+       "name": "white bowl",
+       "location": "on kitchen counter"
+      },
+      {
+       "name": "green bowl",
+       "location": "on kitchen counter"
+      },
+      {
+       "name": "wooden spoon handle",
+       "location": "woman's hands"
+      }
+     ],
+     "food": [
+      {
+       "name": "fruit",
+       "kcal": null
+      },
+      {
+       "name": "vegetable",
+       "kcal": null
+      }
+     ],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/kitchen_stirring.jpg",
+    "variant": "original",
+    "seconds": 61.62,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": false,
+    "objects_hit": 2,
+    "objects_total": 2,
+    "activity_ok": false,
+    "scene": {
+     "summary": "A woman in a red shirt holds chopsticks and a black pot, standing in a rustic kitchen with hanging pans and utensils.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "holding chopsticks",
+       "holding a black pot"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "chopsticks",
+       "location": "woman's right hand"
+      },
+      {
+       "name": "black pot",
+       "location": "on the stove"
+      },
+      {
+       "name": "white refrigerator",
+       "location": "background"
+      },
+      {
+       "name": "wooden wall",
+       "location": "right side of frame"
+      },
+      {
+       "name": "pan with black handle",
+       "location": "hanging on wooden wall"
+      },
+      {
+       "name": "pan with red handle",
+       "location": "hanging on wooden wall"
+      },
+      {
+       "name": "skewer",
+       "location": "hanging on wooden wall"
+      },
+      {
+       "name": "scissors",
+       "location": "hanging on wooden wall"
+      },
+      {
+       "name": "metal utensil holder",
+       "location": "hanging on wooden wall"
+      },
+      {
+       "name": "wooden shelf",
+       "location": "right side of frame"
+      },
+      {
+       "name": "glass jar",
+       "location": "on wooden shelf"
+      },
+      {
+       "name": "metal container",
+       "location": "on wooden shelf"
+      },
+      {
+       "name": "white mug",
+       "location": "on wooden shelf"
+      },
+      {
+       "name": "stainless steel pot",
+       "location": "on the stove"
+      }
+     ],
+     "food": [],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/kitchen_stirring.jpg",
+    "variant": "night",
+    "seconds": 29.17,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 2,
+    "activity_ok": false,
+    "scene": {
+     "summary": "A black and white photo of a woman in a kitchen holding food.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "holding food",
+       "standing"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "pan",
+       "location": "hanging on wall"
+      },
+      {
+       "name": "pot",
+       "location": "on stove"
+      },
+      {
+       "name": "knife",
+       "location": "held in hand"
+      },
+      {
+       "name": "fork",
+       "location": "held in hand"
+      },
+      {
+       "name": "stove",
+       "location": "stove top"
+      },
+      {
+       "name": "cabinet",
+       "location": "background"
+      }
+     ],
+     "food": [],
+     "room": "kitchen",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/laptop_studio.jpg",
+    "variant": "original",
+    "seconds": 24.16,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A smiling man in a red shirt sits at a desk with a laptop, surrounded by modern home decor including a bookshelf and a glowing lamp.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "typing on laptop",
+       "smiling"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "desk"
+      },
+      {
+       "name": "bookshelf",
+       "location": "background"
+      },
+      {
+       "name": "lamp",
+       "location": "background"
+      }
+     ],
+     "food": [],
+     "room": "office",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/laptop_studio.jpg",
+    "variant": "night",
+    "seconds": 21.32,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black and white photo of a man sitting at a desk with a laptop.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sitting",
+       "looking"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "desk"
+      }
+     ],
+     "food": [],
+     "room": "office",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/family_six.jpg",
+    "variant": "original",
+    "seconds": 24.3,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": true,
+    "people_count": 7,
+    "pets_ok": true,
+    "room_ok": false,
+    "scene": {
+     "summary": "A black and white family portrait of five adults and two children in a living room.",
+     "people": {
+      "count": 7,
+      "activities": [
+       "smiling",
+       "looking at camera",
+       "hugging",
+       "holding hands",
+       "standing",
+       "sitting"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "armchair",
+       "location": "bottom left corner"
+      },
+      {
+       "name": "picture frame",
+       "location": "wall, center background"
+      },
+      {
+       "name": "lamp",
+       "location": "wall, left side"
+      },
+      {
+       "name": "window",
+       "location": "right side"
+      }
+     ],
+     "food": [],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/family_after_supper.jpg",
+    "variant": "original",
+    "seconds": 34.01,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": true,
+    "people_count": 5,
+    "room_ok": true,
+    "scene": {
+     "summary": "A black and white family photo showing a woman seated on the left, children gathered in the center foreground, and another child standing in the background near a television.",
+     "people": {
+      "count": 5,
+      "activities": [
+       "seated",
+       "standing",
+       "sitting",
+       "playing"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "rocking chair",
+       "location": "foreground, center-right"
+      },
+      {
+       "name": "piano",
+       "location": "left side of frame"
+      },
+      {
+       "name": "tv",
+       "location": "background right"
+      },
+      {
+       "name": "lamp",
+       "location": "background left"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "dim",
+     "sensitive": [
+      "children"
+     ]
+    }
+   },
+   {
+    "image": "images/child_asleep_couch.jpg",
+    "variant": "original",
+    "seconds": 32.04,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "room_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black and white photo of a person sleeping on a bed in a dimly lit room with pets.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "sleeping",
+       "lying down"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "resting",
+       "location": "on the floor near the small table"
+      }
+     ],
+     "objects": [
+      {
+       "name": "bed",
+       "location": "center of the room, against the wall"
+      },
+      {
+       "name": "couch",
+       "location": "background, behind the bed"
+      },
+      {
+       "name": "small table",
+       "location": "left side of the room"
+      }
+     ],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/dog_nap.jpg",
+    "variant": "original",
+    "seconds": 31.92,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A brown and white speckled dog is sleeping on a patterned couch.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "sleeping",
+       "location": "on the couch, near the blue pillow"
+      }
+     ],
+     "objects": [
+      {
+       "name": "couch",
+       "location": "patterned fabric surface"
+      },
+      {
+       "name": "pillow",
+       "location": "blue textured fabric"
+      },
+      {
+       "name": "dog paws",
+       "location": "on the couch"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/dog_nap.jpg",
+    "variant": "night",
+    "seconds": 26.86,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black and white photo of a dog sleeping on a couch.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "sleeping",
+       "location": "on the couch"
+      }
+     ],
+     "objects": [
+      {
+       "name": "couch",
+       "location": "surface"
+      },
+      {
+       "name": "pillow",
+       "location": "surface"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/puppy_sofa.jpg",
+    "variant": "original",
+    "seconds": 26.11,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A Dalmatian dog is sleeping on a patterned blanket and a green quilt.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "dog",
+       "activity": "sleeping",
+       "location": "on the patterned blanket and green quilt"
+      }
+     ],
+     "objects": [
+      {
+       "name": "blanket",
+       "location": "patterned with geometric design on left side"
+      },
+      {
+       "name": "green quilt",
+       "location": "right side of frame"
+      },
+      {
+       "name": "dog",
+       "location": "sleeping on the blanket and quilt"
+      }
+     ],
+     "food": [],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_couch.png",
+    "variant": "original",
+    "seconds": 24.68,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A fluffy orange cat is sleeping curled up on a black leather couch.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "sleeping",
+       "location": "on the black leather couch"
+      }
+     ],
+     "objects": [
+      {
+       "name": "couch",
+       "location": "black leather surface"
+      },
+      {
+       "name": "cat",
+       "location": "orange cat curled up on the couch"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_quilt.jpg",
+    "variant": "original",
+    "seconds": 27.31,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black cat with bright yellow eyes is lying on a light blue quilted bed.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "lying down",
+       "location": "on the blue quilted bed"
+      }
+     ],
+     "objects": [
+      {
+       "name": "bed",
+       "location": "blue quilted surface"
+      },
+      {
+       "name": "blanket",
+       "location": "blue quilted surface"
+      }
+     ],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_quilt.jpg",
+    "variant": "night",
+    "seconds": 23.86,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A black cat is lying on a textured surface.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "lying down",
+       "location": "on a bed"
+      }
+     ],
+     "objects": [
+      {
+       "name": "bed",
+       "location": "surface"
+      }
+     ],
+     "food": [],
+     "room": "bedroom",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/cat_bed.jpg",
+    "variant": "original",
+    "seconds": 31.34,
+    "json_ok": true,
+    "people_ok": false,
+    "presence_ok": false,
+    "people_count": 1,
+    "pets_ok": true,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A calico cat is lying on its back, with one paw raised and resting near a gray sofa.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "lying down",
+       "pawing up"
+      ]
+     },
+     "pets": [
+      {
+       "kind": "cat",
+       "activity": "sleeping",
+       "location": "on a gray sofa"
+      }
+     ],
+     "objects": [
+      {
+       "name": "sofa",
+       "location": "gray fabric surface"
+      },
+      {
+       "name": "cat fur",
+       "location": "black, orange, and white patches"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/open_office.jpg",
+    "variant": "original",
+    "seconds": 28.72,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "room_ok": false,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A person is working on a laptop in a modern, spacious room with gold and stainless steel furniture.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "working",
+       "using laptop"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "laptop",
+       "location": "wooden table"
+      },
+      {
+       "name": "person",
+       "location": "wooden table"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/rough_draft.jpg",
+    "variant": "original",
+    "seconds": 33.4,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 1,
+    "pets_ok": true,
+    "objects_hit": 4,
+    "objects_total": 4,
+    "activity_ok": true,
+    "scene": {
+     "summary": "A person is writing on a notepad while sitting at a desk with a laptop, camera, and other items.",
+     "people": {
+      "count": 1,
+      "activities": [
+       "writing",
+       "holding pen"
+      ]
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "notepad",
+       "location": "white paper on desk"
+      },
+      {
+       "name": "laptop",
+       "location": "desk, open"
+      },
+      {
+       "name": "camera",
+       "location": "desk, right side"
+      },
+      {
+       "name": "pen",
+       "location": "desk, near camera"
+      },
+      {
+       "name": "laptop stand",
+       "location": "desk, under laptop"
+      }
+     ],
+     "food": [],
+     "room": "office",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/living_room_lr1.jpg",
+    "variant": "original",
+    "seconds": 34.24,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "scene": {
+     "summary": "A cozy living room with a gray sofa, coffee table, and kitchen area in the background.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "sofa",
+       "location": "living room"
+      },
+      {
+       "name": "coffee table",
+       "location": "living room"
+      },
+      {
+       "name": "armchair",
+       "location": "living room"
+      },
+      {
+       "name": "lamp",
+       "location": "living room"
+      },
+      {
+       "name": "microwave",
+       "location": "kitchen"
+      },
+      {
+       "name": "stove",
+       "location": "kitchen"
+      },
+      {
+       "name": "fridge",
+       "location": "kitchen"
+      },
+      {
+       "name": "table",
+       "location": "kitchen/dining area"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/living_room_lr1.jpg",
+    "variant": "night",
+    "seconds": 37.21,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "scene": {
+     "summary": "A black and white interior view of a living room with a sofa, coffee table, dining area, and kitchen in the background.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "sofa",
+       "location": "living room"
+      },
+      {
+       "name": "coffee table",
+       "location": "living room"
+      },
+      {
+       "name": "armchair",
+       "location": "living room"
+      },
+      {
+       "name": "lamp",
+       "location": "living room"
+      },
+      {
+       "name": "couch",
+       "location": "living room"
+      },
+      {
+       "name": "dining table",
+       "location": "kitchen/dining area"
+      },
+      {
+       "name": "microwave",
+       "location": "kitchen"
+      },
+      {
+       "name": "fridge",
+       "location": "kitchen"
+      },
+      {
+       "name": "cabinet",
+       "location": "kitchen"
+      },
+      {
+       "name": "barrier",
+       "location": "kitchen/dining area"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "infrared",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/guest_room.jpg",
+    "variant": "original",
+    "seconds": 39.39,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "scene": {
+     "summary": "A dimly lit living room with a chandelier, sofa, and television.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "chandelier",
+       "location": "ceiling"
+      },
+      {
+       "name": "sofa",
+       "location": "living room"
+      },
+      {
+       "name": "coffee table",
+       "location": "living room"
+      },
+      {
+       "name": "tv stand",
+       "location": "living room"
+      },
+      {
+       "name": "monitor",
+       "location": "TV stand"
+      },
+      {
+       "name": "radiator",
+       "location": "living room"
+      },
+      {
+       "name": "window blinds",
+       "location": "living room"
+      },
+      {
+       "name": "light fixture",
+       "location": "ceiling"
+      }
+     ],
+     "food": [],
+     "room": "living room",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/parcel_doorstep.jpg",
+    "variant": "original",
+    "seconds": 24.44,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "scene": {
+     "summary": "A brown cardboard package labeled 'FRAGILE' sits on a stone ledge in front of a brick wall and white door.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "package",
+       "location": "stone ledge"
+      }
+     ],
+     "food": [],
+     "room": "hallway",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "images/parcel_doorstep.jpg",
+    "variant": "night",
+    "seconds": 29.5,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": true,
+    "objects_hit": 1,
+    "objects_total": 1,
+    "scene": {
+     "summary": "A single cardboard package labeled 'FRAGILE' sits on a stone ledge in front of a brick wall and door.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "package",
+       "location": "stone ledge"
+      }
+     ],
+     "food": [],
+     "room": "porch",
+     "lighting": "dim",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/plate_1.jpg",
+    "variant": "original",
+    "seconds": 33.38,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "objects_hit": 2,
+    "objects_total": 4,
+    "scene": {
+     "summary": "A plate of food consisting of mashed potatoes, green beans, broccoli, tofu, and a blue tablecloth.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "plate",
+       "location": "Center of the frame"
+      },
+      {
+       "name": "blue tablecloth",
+       "location": "Background"
+      }
+     ],
+     "food": [
+      {
+       "name": "mashed potatoes",
+       "kcal": 200
+      },
+      {
+       "name": "green beans",
+       "kcal": 150
+      },
+      {
+       "name": "broccoli",
+       "kcal": 30
+      },
+      {
+       "name": "tofu",
+       "kcal": 250
+      }
+     ],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/plate_2.jpg",
+    "variant": "original",
+    "seconds": 43.06,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "objects_hit": 3,
+    "objects_total": 5,
+    "scene": {
+     "summary": "A plated meal featuring shredded meat, fried items, and vegetables on a dark plate.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "plate",
+       "location": "white ceramic surface"
+      },
+      {
+       "name": "black rim",
+       "location": "dark circular object"
+      }
+     ],
+     "food": [
+      {
+       "name": "meat",
+       "kcal": 1500
+      },
+      {
+       "name": "fried items",
+       "kcal": 2000
+      },
+      {
+       "name": "carrots",
+       "kcal": 300
+      },
+      {
+       "name": "celery",
+       "kcal": 150
+      }
+     ],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/room_keys.jpg",
+    "variant": "original",
+    "seconds": 33.63,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "objects_hit": 2,
+    "objects_total": 2,
+    "scene": {
+     "summary": "A warm, golden light illuminates a collection of vintage keys and mechanical parts on a weathered wooden surface.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "light bulb",
+       "location": "on the left side of the frame"
+      },
+      {
+       "name": "keys",
+       "location": "on the right side of the frame"
+      }
+     ],
+     "food": [],
+     "room": "unknown",
+     "lighting": "bright",
+     "sensitive": []
+    }
+   },
+   {
+    "image": "samples/desk_items.jpg",
+    "variant": "original",
+    "seconds": 43.41,
+    "json_ok": true,
+    "people_ok": true,
+    "presence_ok": true,
+    "people_count": 0,
+    "pets_ok": true,
+    "room_ok": false,
+    "objects_hit": 4,
+    "objects_total": 4,
+    "scene": {
+     "summary": "A top-down view of a wooden desk with various items including an iPad mini, laptop, books, and stationery.",
+     "people": {
+      "count": 0,
+      "activities": []
+     },
+     "pets": [],
+     "objects": [
+      {
+       "name": "ipad mini",
+       "location": "top left corner of the desk"
+      },
+      {
+       "name": "laptop",
+       "location": "top left area of the desk"
+      },
+      {
+       "name": "bookshelf",
+       "location": "top right area of the desk"
+      },
+      {
+       "name": "open book",
+       "location": "center of the desk"
+      },
+      {
+       "name": "pencil",
+       "location": "bottom left area of the desk"
+      },
+      {
+       "name": "pen set",
+       "location": "bottom left area of the desk"
+      },
+      {
+       "name": "rocks and stones",
+       "location": "bottom left corner of the desk"
+      },
+      {
+       "name": "bookmarks",
+       "location": "bottom left area of the desk"
+      },
+      {
+       "name": "phone",
+       "location": "center of the desk"
+      },
+      {
+       "name": "notebook",
+       "location": "bottom left area of the desk"
+      }
+     ],
+     "food": [],
+     "room": "unknown",
+     "lighting": "unknown",
+     "sensitive": []
+    }
+   }
+  ]
+ }
+]

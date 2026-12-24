@@ -90,3 +90,12 @@ def test_normalize_and_extract_sensitive_topics():
     assert normalize({"sensitive": "medical; weapon, none"}).sensitive == ["health", "valuables"]
     assert normalize({"flags": {"children": True, "valuables": False, "health": True}}).sensitive == ["children", "health"]
     assert normalize({"sensitive": ["none", "", "unknown", 123]}).sensitive == []
+
+
+def test_a_nameless_animal_beside_a_dog_is_a_placeholder():
+    """Seen with Qwen3.5-0.8B: one dog asleep on a couch, and "other", doing nothing, "on the couch"."""
+    s = normalize({"pets": [{"kind": "dog", "activity": "sleeping", "location": "on the couch"}, {"kind": "other", "activity": "", "location": "on the couch"}]})
+    assert [p.kind for p in s.pets] == ["dog"]
+    s = normalize({"pets": [{"kind": "dog", "activity": "sleeping"}, {"kind": "rabbit", "activity": "eating", "location": "on the rug"}]})
+    assert [p.kind for p in s.pets] == ["dog", "other"]
+    assert [p.kind for p in normalize({"pets": [{"kind": "rabbit", "location": "on the rug"}]}).pets] == ["other"]

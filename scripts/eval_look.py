@@ -3,7 +3,7 @@
 pictures in eval/images, the way a look does (vestibule/look.py), and next to that the plain way: the question once,
 and whatever is likelier.
 
-  .venv/bin/python scripts/eval_look.py LFM3-VL-2B-GGUF [--tag 2026-12-24]
+  .venv/bin/python scripts/eval_look.py LFM3-VL-2B-GGUF [--unseen] [--tag 2026-12-24]
 """
 from __future__ import annotations
 
@@ -23,10 +23,10 @@ from vestibule.privacy import Provenance  # noqa: E402
 from vestibule.vlm import VLMConfig, prepare_image, yes_prob  # noqa: E402
 
 
-async def run(model: str) -> dict:
+async def run(model: str, which: str) -> dict:
     cfg, rows = VLMConfig.from_env(), []
     cfg.model = model
-    for name, question, right in json.loads((ROOT / "eval/look.json").read_text())["questions"]:
+    for name, question, right in json.loads((ROOT / "eval/look.json").read_text())[which]:
         jpeg, w = (ROOT / "eval/images" / name).read_bytes(), understand(question)
         t = time.monotonic()
         r = await read(w, jpeg, cfg)
@@ -48,7 +48,8 @@ async def run(model: str) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("models", nargs="+")
+    ap.add_argument("--unseen", action="store_true", help="the questions that the limits weren't set with")
     ap.add_argument("--tag", default=date.today().isoformat())
     a = ap.parse_args()
-    out = [asyncio.run(run(m)) for m in a.models]
+    out = [asyncio.run(run(m, "unseen" if a.unseen else "questions")) for m in a.models]
     (ROOT / f"eval/results/look_{a.tag}.json").write_text(json.dumps(out, indent=1) + "\n")

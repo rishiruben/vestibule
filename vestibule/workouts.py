@@ -31,7 +31,7 @@ from .frames import FrameStore
 from .llm import LLMConfig, chat
 from .memory import Memory, parse_iso, utc_iso
 from .privacy import Provenance, check_frame_destination
-from .vlm import VLMConfig, ask_model, unready
+from .vlm import VLMConfig, ask_model, message, unready
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS workout_sets (
@@ -307,9 +307,7 @@ class WorkoutStore:
         if unready(base, cfg.model):
             return None, None
         body = {"model": cfg.model, "temperature": 0, "max_tokens": 20, **cfg.extra_body,
-                "messages": [{"role": "user", "content": [
-                    {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]}]}
+                "messages": message(prompt, [jpeg], cfg.model)}
         try:
             async with httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False) as http:
                 data = await ask_model(http, base, body, cfg.api_key)

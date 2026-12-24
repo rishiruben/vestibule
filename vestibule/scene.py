@@ -313,6 +313,8 @@ def normalize(raw: Optional[dict]) -> Scene:
             pets.append(pet)
         elif _text(it):
             pets.append(Pet(kind=_pet_kind(it)))
+    if any(p.kind != "other" for p in pets):        # beside a dog, "other, on the couch" is a placeholder too
+        pets = [p for p in pets if p.kind != "other" or p.activity]
 
     objects = []
     for it in _list(raw.get("objects")):

@@ -180,8 +180,8 @@ def test_other_questions_get_a_sentence():
 
 def test_the_picture_goes_before_the_question():
     """The other way round, Qwen3.5-0.8B was 48% sure of a dog that isn't there, instead of 0.01%. LFM3-VL keeps the order it was measured in."""
-    from vestibule.vlm import _message
-    order = lambda m: [p["type"] for p in _message("What is this?", [b"a", b"b"], m)[0]["content"]]  # noqa: E731
+    from vestibule.vlm import message
+    order = lambda m: [p["type"] for p in message("What is this?", [b"a", b"b"], m)[0]["content"]]  # noqa: E731
     assert order("Qwen3.5-0.8B-GGUF") == ["image_url", "image_url", "text"] and order("LFM3-VL-2B-GGUF") == ["text", "image_url", "image_url"]
 
 

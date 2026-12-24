@@ -505,3 +505,73 @@ OpenCV model zoo, CPU only (Intel i7-6500U, 2 cores).
 Nothing with a person in it went out unblurred: when the detectors found fewer people than the scene
 model counted, the picture was held back. A visual check of the shared pictures found no readable face.
 Full rows: [results/redact_2026-12-13.json](results/redact_2026-12-13.json).
+
+## The picture before the question — 2026-12-24
+
+A request to a vision model has a picture and a text. Vestibule always sent the text first. The other way round,
+the smallest model turns out to see far better.
+
+**Setup:** Qwen3.5-0.8B (Q4), the smallest model the app offers, in Lemonade 2026.47.1 on a server without a
+graphics card (Intel i7-6500U, 2 cores). The 21 labelled public photos and 6 of their night versions, each
+described both ways, one after the other. Everything else is the same: prompt, settings and clean-up. Rows are in
+[results/order_2026-12-24.json](results/order_2026-12-24.json).
+
+| | Text first | Picture first |
+|---|---|---|
+| **Saw a person where there is none** | 10 of 16 | **1 of 16** |
+| Number of people right | 15 of 27 | **24 of 27** |
+| Pets | 23 of 25 | **25 of 25** |
+| Objects named | 25 of 32 | 27 of 32 |
+| Activity | 16 of 16 | 14 of 16 |
+| Room | 16 of 17 | 12 of 17 |
+| Median time | **25.6 s** | 29.5 s |
+
+- **An empty living room had "1 person, sitting".** So did sleeping dogs and cats. A memory that says who's home
+  can't have that, so every request with a picture now has it first.
+- **The room gets worse, and it doesn't matter.** Vestibule takes the room from the camera, not from the model.
+- **It takes 4 seconds longer,** partly because it names more things.
+- **LFM3-VL-2B still gets the text first.** That's how it counted people right in 31 of 31 frames (above). I
+  haven't measured it the other way round, because it isn't on this server.
+- One clean-up rule is new, and applied to both columns: a nameless animal that does nothing, beside a dog or a cat,
+  is a placeholder.
+
+## A look right now — 2026-12-24
+
+"Is the stove on?" takes a picture now and shows it. The model's reading comes second.
+`python scripts/eval_look.py Qwen3.5-0.8B-GGUF` asks the questions in [look.json](look.json) about public photos.
+
+A small model likes to say yes. So Vestibule asks both ways round ("Is it on?", "Is it off?"), or also about
+something absurd ("Is there an elephant?"), and wants a clear difference. Without one, it says that it can't tell.
+
+| | Right | Can't tell | Wrong | Median time |
+|---|---|---|---|---|
+| First version, text first (26 questions) | 7 | 17 | 2 | 11.6 s |
+| Picture first, new limits (39 questions, which the limits were set with) | 37 | 2 | 0 | 15.4 s |
+| **The same, on 18 new questions** about 5 photos that weren't used for that | **14** | **2** | **2** | 14.1 s |
+| Those 18 simply asked once | 14 | 0 | 4 | |
+
+- **The third row is the one to believe.** The questions were written, with their answers, before the model saw them.
+- **Both wrong answers are about one dark TV,** which the model says is on. That's why the picture comes first.
+- Asked plainly with the text first, it was 48% sure of a dog that isn't in the picture. With the picture first: 0.01%.
+
+Rows: [first version](results/look_2026-12-24_question_first.json), [tuned](results/look_2026-12-24.json),
+[new questions](results/look_2026-12-24_unseen.json).
+
+## What a model holds in memory — 2026-12-24
+
+On that server, where models may use 2 GB, describing pictures went from 18 tokens a second to less than 1 after a
+while. llama.cpp keeps up to 8 GB of old requests in memory (`--cache-ram`), in case the same one comes again. With
+pictures it never does.
+
+| | Memory |
+|---|---|
+| llama.cpp on its own, 6 pictures, as Lemonade starts it | 551 to 786 MB, 47 MB more with every picture |
+| The same with `--cache-ram 0` | 551 to 562 MB, then no more |
+| Vestibule describing pictures, before | 636 to 1331 MB in 7 pictures |
+| Vestibule now, 18 pictures | 705 MB from the 6th to the 18th |
+
+Vestibule has Lemonade load the model once more, with the options it already has and `--cache-ram 0`. `cache_prompt:
+false` in the requests doesn't help.
+
+**Limits of all three:** a small set, labelled by me, one run each, one model on one computer. The night photos are
+made from the daytime ones.

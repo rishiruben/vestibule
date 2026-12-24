@@ -146,6 +146,8 @@ def test_what_there_is_to_choose_from(home):
     assert (d["up"], d["can_download"], d["chosen"], d["best"]) == (True, True, BEST, BEST)
     assert [(x["id"], x["here"], x["gb"]) for x in d["models"]] == [(SMALL, True, .8), (BEST, False, 1.4), (BIG, False, 3.3), ("Gemma-4-E2B-it-GGUF", False, 3.1)]
     assert home.row(BEST, d)["words"] == WORDS[BEST]                                    # and the one that can't see isn't offered
+    home.cfg.model = "Llama-text-only-GGUF"
+    assert home.row("Llama-text-only-GGUF")["here"] is False                             # unless it's the one that was set
     home.server.up = False
     assert (home.c.get("/api/models").json()["up"], home.c.get("/api/models").json()["models"]) == (False, [])
 
@@ -202,6 +204,10 @@ def test_when_getting_one_goes_wrong(home):
     assert home.row(BEST, home.do("get", BEST).json())["state"] == "coming"
     d = home.do("stop", BEST).json()
     assert (home.row(BEST, d)["state"], d["next"], home.server.jobs) == ("", None, {})
+    home.do("get", BIG)
+    home.do("get", BEST)
+    assert home.do("stop", BIG).json()["next"] == BEST                                    # the other one is still to be used
+    home.do("stop", BEST)
     assert home.do("get", "Not-a-model").json()["error"] == "Lemonade doesn’t have that model." and home.do("fetch", BEST).status_code == 404
     home.server.up = False
     assert home.do("get", BEST).json()["error"] == "Lemonade isn’t answering."
@@ -287,3 +293,37 @@ def test_nothing_is_asked_while_its_being_loaded(home):
 
 def test_it_happens_between_two_pictures(home):
     assert home.c.app.state.house.bridge.between == home.c.app.state.house.models.lean
+
+
+def test_start_uses_the_last_model_you_chose(tmp_path, monkeypatch, capsys):
+    """In the app, or with --model: the last choice counts. Without one it's ours, which isn't remembered as your choice."""
+    import subprocess
+
+    from vestibule import __main__ as cli
+    ran = []
+
+    class Process:
+        returncode = 0
+
+        def __init__(self, cmd, env):
+            ran.append((cmd[3:], env["VLM_MODEL"]))
+
+        poll = lambda self: 0  # noqa: E731
+        wait = lambda self, timeout=None: 0  # noqa: E731
+    monkeypatch.setattr(subprocess, "Popen", Process)
+    monkeypatch.setattr(cli, "_lemonade", lambda base, model: {"up": True, "downloaded": model == SMALL})
+    monkeypatch.setenv("VESTIBULE_DB", str(tmp_path / "home.db"))
+    monkeypatch.delenv("VLM_MODEL", raising=False)
+
+    def start(*args):
+        ran.clear()
+        cli.main(["start", *args])
+        (run, model), (serve, theirs) = ran
+        assert run[0] == "run" and serve[0] == "serve" and model == theirs and "--vlm-model" not in run
+        return model, Memory(tmp_path / "home.db").get_meta("model")
+    assert start() == (BEST, None) and f"The model {BEST} isn't downloaded yet. The app offers to get it" in capsys.readouterr().err
+    assert start("--model", SMALL) == (SMALL, SMALL) and "isn't downloaded" not in capsys.readouterr().err
+    assert start() == (SMALL, SMALL)
+    Memory(tmp_path / "home.db").set_meta("model", BIG)                                    # chosen in the app
+    monkeypatch.setenv("VLM_MODEL", SMALL)
+    assert start() == (BIG, BIG)

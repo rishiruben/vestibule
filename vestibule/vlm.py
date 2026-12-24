@@ -149,10 +149,10 @@ def prepare_image(data: bytes, max_side: int = 768) -> bytes:
         return out.getvalue()
 
 
-def _message(prompt: str, jpegs: list, model: str) -> list:
+def message(prompt: str, jpegs: list, model: str) -> list:
     """One message with pictures and a question. The pictures go first, the way vision models are trained. It matters:
-    asked the other way round, Qwen3.5-0.8B says yes to things that aren't there (eval/RESULTS.md). LFM3-VL keeps the
-    order its results were measured in."""
+    asked the other way round, Qwen3.5-0.8B sees people in empty rooms and says yes to things that aren't there
+    (eval/RESULTS.md). LFM3-VL keeps the order its results were measured in."""
     say = [{"type": "text", "text": prompt}]
     see = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(j).decode()}} for j in jpegs]
     return [{"role": "user", "content": say + see if "lfm3" in model.lower() else see + say}]
@@ -177,11 +177,7 @@ async def describe(image: bytes, *, provenance: Provenance, config: Optional[VLM
         return SceneResult(ok=False, error=f"unreadable image: {exc}")
     body: Dict[str, Any] = {
         "model": cfg.model,
-        "messages": [{"role": "user", "content": [
-            {"type": "text", "text": prompt},
-            {"type": "image_url",
-             "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}},
-        ]}],
+        "messages": message(prompt, [jpeg], cfg.model),
         "temperature": cfg.temperature,
         "max_tokens": cfg.max_tokens,
         **cfg.extra_body,
@@ -227,7 +223,7 @@ async def _chat_images(images: list, prompt: str, cfg: VLMConfig, provenance: Pr
             out = io.BytesIO()
             im.convert("RGB").save(out, format="JPEG", quality=90)
         jpegs.append(out.getvalue())
-    body: Dict[str, Any] = {"model": cfg.model, "messages": _message(prompt, jpegs, cfg.model),
+    body: Dict[str, Any] = {"model": cfg.model, "messages": message(prompt, jpegs, cfg.model),
                             "temperature": 0, "max_tokens": max_tokens, **cfg.extra_body}
     if logprobs:
         body.update({"logprobs": True, "top_logprobs": 8})

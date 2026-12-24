@@ -188,6 +188,8 @@ computer, start with `vestibule start --lan`. More in [docs/AGENTS.md](docs/AGEN
 
 - A small model makes mistakes. In the dark, the 2B model sometimes calls a dog a cat. Telling Vestibule
   which pets you have, and correcting it once, fixes most of that.
+- The model's reading of a look can be wrong, which is why you see the picture first. On 18 new questions about
+  public photos, the smallest model was right 14 times, said twice that it couldn't tell, and was wrong twice.
 - Small things far from the camera are noticed, but not always named right.
 - The cameras don't know who's who. "When my wife comes home" goes off for anyone, and the app says so.
 - "Nobody home" means that no camera saw anyone for 45 minutes, or for 5 daytime hours after a night,

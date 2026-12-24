@@ -88,7 +88,8 @@ def test_describe_parses_and_normalizes():
     assert res.scene.pets[0].kind == "dog" and res.scene.room == "living room"
     body = seen["body"]
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
-    assert body["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    seen, asked = body["messages"][0]["content"]                       # the picture first: small models invent less that way
+    assert seen["image_url"]["url"].startswith("data:image/jpeg;base64,") and asked["type"] == "text"
 
 
 def test_describe_reports_reasoning_only_and_non_json():

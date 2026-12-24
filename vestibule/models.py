@@ -27,7 +27,7 @@ WORDS = {                                # only for the ones we measured (eval/R
     "LFM3-VL-2B-GGUF": "The one Vestibule is tested with. About 4 seconds a picture on an M2 laptop.",
     "Qwen3-VL-4B-Instruct-GGUF": "Names a few more things, and takes almost four times as long.",
     "Qwen3-VL-8B-Instruct-GGUF": "Sees the most, and takes nine times as long.",
-    "Qwen3.5-0.8B-GGUF": "The smallest, for a computer with little memory.",
+    "Qwen3.5-0.8B-GGUF": "The smallest, for a computer with little memory. Gets the number of people wrong more often.",
 }
 
 
@@ -99,7 +99,7 @@ class Models:
         rows: List[Dict[str, Any]] = []
         for m in data:
             name = str(m.get("id") or "")
-            if not name or (lemonade and "vision" not in (m.get("labels") or [])):
+            if not name or (lemonade and "vision" not in (m.get("labels") or []) and name != out["chosen"]):
                 continue
             j = jobs.get(name) or {}
             here = bool(m.get("downloaded", True))
@@ -155,7 +155,8 @@ class Models:
 
     async def stop(self, name: str) -> Dict[str, Any]:
         """Stops a download. What has come in stays with Lemonade, so starting again goes on from there."""
-        self.house.memory.set_meta("model_next", None)
+        if self.house.memory.get_meta("model_next") == name:
+            self.house.memory.set_meta("model_next", None)
         for action in ("cancel", "remove"):
             try:
                 await self._call("POST", "/v1/downloads/control", {"id": f"model:{name}", "action": action})
@@ -167,7 +168,6 @@ class Models:
         """Whether the model that was being fetched has just come, and looks from now on. For the app's regular jobs,
         so that it happens without a page open."""
         return bool(self.house.memory.get_meta("model_next")) and self.cfg is not None and (await self.list()).get("next") is None
-
 
     # ---------------------------------------------------------------- without a store of old requests
 

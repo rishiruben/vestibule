@@ -1,5 +1,5 @@
 {
- "_about": "Questions about how something looks right now, for scripts/eval_look.py. Each is certain from the public picture itself (eval/images, see its ATTRIBUTION.md). 'missing' means the thing isn't in the picture.",
+ "_about": "Questions about how something looks right now, for scripts/eval_look.py. Each is certain from the public picture itself (eval/images, see its ATTRIBUTION.md). 'missing' means the thing isn't in the picture. The limits in vestibule/look.py were set with `questions`. `unseen` was written afterwards, about pictures that weren't used for that, before the model saw any of it.",
  "questions": [
   ["living_room_lr1.jpg", "Is the lamp on?", "yes"],
   ["living_room_lr1.jpg", "Is the lamp off?", "no"],
@@ -40,5 +40,25 @@
   ["open_office.jpg", "Is there a baby in the office?", "no"],
   ["cat_quilt.jpg", "What color is the cat?", "black"],
   ["parcel_doorstep.jpg", "What color is the front door?", "white"]
+ ],
+ "unseen": [
+  ["guest_room.jpg", "Is the TV on?", "no"],
+  ["guest_room.jpg", "Is the TV off?", "yes"],
+  ["guest_room.jpg", "Is the window open?", "yes"],
+  ["guest_room.jpg", "Did I leave the window closed?", "no"],
+  ["guest_room.jpg", "Is there a chandelier in the living room?", "yes"],
+  ["guest_room.jpg", "Is there a dog on the couch?", "no"],
+  ["guest_room.jpg", "Is there a suitcase on the floor?", "no"],
+  ["family_after_supper.jpg", "Is there a piano in the living room?", "yes"],
+  ["family_after_supper.jpg", "Is there a bicycle in the living room?", "no"],
+  ["family_after_supper.jpg", "Is the piano open?", "yes"],
+  ["family_after_supper.jpg", "Is the piano closed?", "no"],
+  ["sofa_reading.jpg", "Is there a newspaper on the carpet?", "yes"],
+  ["sofa_reading.jpg", "Is there a cat on the carpet?", "no"],
+  ["sofa_reading.jpg", "Is there a package on the carpet?", "no"],
+  ["cat_bed.jpg", "Is the cat asleep?", "yes"],
+  ["cat_bed.jpg", "Is the cat awake?", "no"],
+  ["family_six.jpg", "Is there a picture on the wall?", "yes"],
+  ["family_six.jpg", "Is there a dog in the living room?", "no"]
  ]
 }
