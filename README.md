@@ -11,7 +11,7 @@ A vestibule is the small room between the front door and the rest of the house, 
 
 <picture>
   <source srcset="docs/assets/app-home-dark.webp" media="(prefers-color-scheme: dark)">
-  <img src="docs/assets/app-home.webp" width="1600" alt="Home in the Vestibule app. Who is where, a box to ask questions, what happened since you last looked, a floor plan of the home, and an agent at the door asking to know who is in the living room.">
+  <img src="docs/assets/app-home.webp" width="1600" alt="Home in the Vestibule app. A floor plan shows who is where, with three agents outside the front door. One of them is asking to know who is in the living room. Next to it are the few things that mattered today.">
 </picture>
 
 ## Why
@@ -23,9 +23,10 @@ ask at the door.
 
 ## For you
 
-**What you missed.** Home starts with the few things that mattered since you last looked, instead of a
-log. The doorbell, the courier and the parcel are one line, with whether the parcel is still there. A
-parcel that goes while nobody is home comes first. So does someone at the door at night.
+**What you missed.** Next to the plan, Home has the few things that mattered since you last looked,
+instead of a log. The doorbell, the courier and the parcel are one line, with whether the parcel is still
+there. A parcel that went while nobody was home counts for more than most, and so does someone at the door
+at night.
 
 **Ask.** "How long was the dog alone this week?" "When did the package arrive?" "Is anything unusual?"
 How long, how often, when and where are worked out from the record, without a model, and the times are

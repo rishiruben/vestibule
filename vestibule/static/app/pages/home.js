@@ -11,8 +11,8 @@ export default function home(ctx) {
   const el = h("div.home", h("div.wait.first", h("i"), h("i"), h("i.tall"))), at = {};
   let data, width = 0, midnight = false;
   const frame = () => {
-    for (const k of ["top", "asks", "missed", "plan", "door", "today"]) at[k] = part((at[`${k}El`] = h(`div.h-${k}`)));
-    fill(el, at.topEl, at.asksEl, h("div.h-left", at.missedEl, at.planEl, at.todayEl), h("div.h-right", at.doorEl));
+    for (const k of ["top", "asks", "plan", "today", "door", "missed", "guests"]) at[k] = part((at[`${k}El`] = h(`div.h-${k}`)));
+    fill(el, at.topEl, at.asksEl, h("div.h-left", at.planEl, at.todayEl), h("div.h-right", at.doorEl, at.missedEl, at.guestsEl));
     new ResizeObserver(() => requestAnimationFrame(() => { if (at.planEl.clientWidth !== width && data) drawPlanPart(); })).observe(at.planEl);
   };
   const drawPlanPart = () => {
@@ -20,7 +20,7 @@ export default function home(ctx) {
     if (!width || !data.rooms.length) return;
     const d = data;
     at.plan([width, d.rooms.map((r) => ({ ...r, updated: 0, cameras: r.cameras.map((c) => [c.name, c.online, r.online || c.last_seen]) })), d.plan, d.agents.map((a) => [a.id, a.name, a.paused]), d.requests.map((q) => q.agent), d.door.open, d.as, d.wanted],
-      () => [drawPlan({ ...d, wanted: new Set(d.wanted) }, width, { onroom: (r) => roomSheet(r, d, load), ondoor: () => setDoor(!d.door.open).then(load, (e) => e.message && toast(e.message, { bad: true })) }), key(d)]);
+      () => [drawPlan({ ...d, wanted: new Set(d.wanted) }, width, { phone: width < 470 || (width < 560 && innerWidth <= 980), onroom: (r) => roomSheet(r, d, load), ondoor: () => setDoor(!d.door.open).then(load, (e) => e.message && toast(e.message, { bad: true })) }), key(d)]);
   };
   async function load() {
     try {
@@ -33,7 +33,8 @@ export default function home(ctx) {
       at.top([d.headline, d.as, d.attention, state.agents], () => top(d, load));
       at.asks([d.as, d.asks, d.as ? d.tries : 0], () => [askBox(d.tries, d.as), d.as ? null : d.asks.map((q) => questionCard(q, load))]);
       drawPlanPart();
-      at.door([d.requests, d.agents.map((a) => [a.id, a.name, a.paused, a.today, a.extras]), d.door], () => door(d, load));
+      at.door([d.requests, d.door], () => door(d, load));
+      at.guests([d.requests.map((q) => q.agent), d.agents.map((a) => [a.id, a.name, a.paused, a.today, a.extras])], () => guests(d));
       at.missed([d.missed, midnight], () => missed(d, load, () => { midnight = !midnight; load(); }, midnight));
       if (at.today([d.moments, d.as, d.pets], () => today(d, load)) && before) for (const m of d.moments) if (!before.has(m.events[0])) $(`[data-id="m-${m.events[0]}"]`, at.todayEl)?.classList.add("fresh");
     } catch (e) { if (!data) fill(el, problem(e, load)); }
@@ -49,7 +50,7 @@ function top(d, load) {
       : a.detail === "aggregate" ? `${d.headline.rest} ${a.name} only learns whether someone is home. No rooms, no times, no pictures.`
         : `${d.headline.rest} ${closed.length ? `The ${list(closed)} ${closed.length === 1 ? "is" : "are"} closed to ${a.name}.` : ""}`;
   return [h("div.head", h("div", h("h1", a ? h("span.glass", d.headline.head) : d.headline.head), about.trim() ? h("p", about.trim()) : null), lensPicker(a?.id || "", load)),
-    !a && d.attention.length ? h("ul.lines", d.attention.slice(0, 4).map((x) => h("li", h("span", x.text), h("a", { href: `#/${x.go}` }, { model: "Look at it", ha: "Look at it", privacy: "See why" }[x.id] || (x.go === "plants" ? "Plants" : "Check it"))))) : null];
+    !a && d.attention.length ? h("ul.lines", d.attention.slice(0, 4).map((x) => h("li", h("span", x.text), h("a", { href: `#/${x.go}` }, { model: "Local model", ha: "Home Assistant", privacy: "See why" }[x.id] || (x.go === "plants" ? "Plants" : "Cameras"))))) : null];
 }
 
 const key = (d) => {
@@ -57,14 +58,20 @@ const key = (d) => {
   return h("p.key", d.as ? [h("i.k-pane"), `${d.as.name} can look in`, h("i.k-shut"), "Closed to it"] : [seen ? [h("i.k-pane"), "An agent can look in"] : "No agent can look into any room", h("a.link", { href: "#/settings/plan" }, "Rearrange the rooms")]);
 };
 
+// Beside the plan's own front door: who's asking for something, or that it's closed.
 function door(d, load) {
-  const asking = new Set(d.requests.map((q) => q.agent));
-  return [h("h2", { class: d.requests.length || !d.door.open || !d.agents.length ? "" : "calm" }, !d.door.open ? "The door is closed" : d.requests.length ? "At the door" : "Your agents"),
+  if (d.door.open && !d.requests.length) return null;
+  return [h("h2", d.door.open ? "At the door" : "The door is closed"),
     !d.door.open && h("p.dim", `No agent gets anything${d.door.until_label ? ` until ${d.door.until_label.replace("today at ", "")}` : ""}.`),
-    d.requests.map((q) => requestCard(q, load)),
-    d.agents.length ? h("ul.guests.calm", d.agents.map((a) => h("li", h("a", { href: `#/agents/${a.id}` }, a.name), h("span.dim", a.paused ? "Paused" : asking.has(a.id) && !a.today.asked ? "Waiting" : a.today.asked ? `Asked ${times(a.today.asked)} today` : "Quiet today"),
+    d.requests.map((q) => requestCard(q, load))];
+}
+
+function guests(d) {
+  const asking = new Set(d.requests.map((q) => q.agent));
+  return [h("h2", "Your agents"),
+    d.agents.length ? h("ul.guests", d.agents.map((a) => h("li", h("a", { href: `#/agents/${a.id}` }, a.name), h("span.dim", a.paused ? "Paused" : asking.has(a.id) && !a.today.asked ? "Waiting" : a.today.asked ? `Asked ${times(a.today.asked)} today` : "Quiet today"),
       a.extras.map((x) => h("small.dim", `Also ${x.what} ${inThe(x.where)}, until ${x.until_label.replace("today at ", "")}`))))) : h("p.dim", "Nobody has been let in. An agent sees nothing until you add it here."),
-    h("a.btn.small", { href: "#/agents/new", class: d.agents.length ? "calm" : "" }, "Add an agent")];
+    h("a.btn.small", { href: "#/agents/new" }, "Add an agent")];
 }
 
 // The few things that mattered since you last looked. The log is further down, and on the Day page.
@@ -74,7 +81,7 @@ function missed(d, load, turn, midnight) {
   const other = looked.since && h("button.link.small", { onclick: turn, "data-key": "since" }, midnight ? "Since you last looked" : "Since midnight");
   if (!m.lines.length) return h("div.row.split.nothing", h("p.dim", `Nothing to catch up on since you looked ${m.label}.`), other);
   return [h("div.row.split", h("h2", m.since ? `Since you looked ${m.label}` : "Today so far"), other),
-    momentList(m.lines.map((x) => ({ ...x, type: "event" })), { id: "w", rooms: false, onchange: load })];
+    momentList(m.lines.map((x) => ({ ...x, type: "event", time: x.time.replace(/ (?=[ap]m$)/, "\u00a0") })), { id: "w", rooms: false, onchange: load })];
 }
 
 function today(d, load) {

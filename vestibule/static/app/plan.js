@@ -57,9 +57,9 @@ function frontDoor(plan, segs) {
   return { s, room: s.rooms[0], side: Object.keys(SIDE).find((k) => SIDE[k](s, b)) };
 }
 
-export function layout(plan, width, { margin = 0, flat = false } = {}) {
+export function layout(plan, width, { margin = 0, flat = false, phone = width < 560 } = {}) {
   const { rows, segs } = segments(plan.rooms), door = frontDoor(plan, segs);
-  const phone = width < 560, out = door ? (phone ? 62 : 104) + margin : 8;
+  const out = door ? (phone ? 62 : 104) + margin : 8;
   const m = { left: 8, right: 8, top: 8, bottom: 8 };
   if (door) m[door.side] = door.side === "right" || door.side === "left" ? out : phone ? 74 : 88;
   const ux = (width - m.left - m.right) / COLS, uy = flat ? Math.max(30, ux * 1.08) : phone ? Math.max(50, Math.min(62, ux * 2)) : Math.max(46, Math.min(74, ux * .98));
@@ -117,6 +117,7 @@ export function structure(L, { glazed = new Set(), open = true, doorway = true }
 
 export const roomBox = (L, b) => ({ left: `${L.X(b.x)}px`, top: `${L.Y(b.y)}px`, width: `${b.w * L.ux}px`, height: `${b.h * L.uy}px` });
 
+const whole = (time) => time.replace(/ (?=[ap]m\b)/, "\u00a0");          // "7:52 pm" stays on one line
 const seen = (yes, text, why) => (yes ? h("span", text) : h("span.held", { title: why }, text));
 
 function contents(r, d, small) {
@@ -125,7 +126,7 @@ function contents(r, d, small) {
   if (lens && !r.sees) return [h("span.say", r.why.replace("House rule: ", "House rule: "))];
   if (r.not_recorded) return [h("span.say.none", "Nothing is recorded here")];
   if (r.looking) return [h("span.say.none", "Looking at the first picture")];
-  if (!r.online) return [h("span.say.none", !r.updated ? "No picture yet" : `Camera off since ${(r.cameras.map((c) => c.last_seen).filter(Boolean).at(-1) || "").replace("today at ", "")}`)];
+  if (!r.online) return [h("span.say.none", !r.updated ? "No picture yet" : `Camera off since ${whole((r.cameras.map((c) => c.last_seen).filter(Boolean).at(-1) || "").replace("today at ", ""))}`)];
   const fact = (part, text) => r.facts?.find((f) => f.part === part && (text === undefined || f.text.startsWith(text)));
   const folk = h("span.folk");
   if (r.people) {
@@ -139,7 +140,7 @@ function contents(r, d, small) {
   if (lens && !r.then && !r.people && fact("people") && !fact("people").sees) folk.append(h("span.blot", { title: fact("people").why, "aria-label": "Hidden: whether anyone is here" }));
   if (folk.children.length) bits.push(folk);
   if (small) return bits;
-  if (!r.then && !r.people && !r.pets.length && (!lens || fact("people")?.sees)) bits.push(h("span.say.none", lens ? "Nobody" : r.quiet ? `Quiet since ${r.quiet.replace("today at ", "").replace(" at ", ", ")}` : "Quiet"));
+  if (!r.then && !r.people && !r.pets.length && (!lens || fact("people")?.sees)) bits.push(h("span.say.none", lens ? "Nobody" : r.quiet ? `Quiet since ${whole(r.quiet.replace("today at ", "").replace(" at ", ", "))}` : "Quiet"));
   const words = r.doing.map((a) => [a, "activity"]);
   if (!words.length && !r.people) for (const p of r.pets) if (p.doing) words.push([p.doing, "pet", p.pet]);
   if (words.length) {
@@ -164,9 +165,9 @@ export function initials(name, all) {
   return all.filter((a) => a.name.trim()[0].toUpperCase() === one).length > 1 ? one + (n[1] || "").toLowerCase() : one;
 }
 
-export function drawPlan(d, width, { onroom, ondoor, onagent }) {
+export function drawPlan(d, width, { onroom, ondoor, onagent, phone }) {
   const rooms = new Map(d.rooms.map((r) => [r.room, r])), agents = d.agents || [], asking = new Set((d.requests || []).map((q) => q.agent));
-  const L = layout(d.plan, width), lens = d.as;
+  const L = layout(d.plan, width, { phone }), lens = d.as;
   const glazed = new Set(d.rooms.filter((r) => (lens ? r.sees : r.seen_by.some((a) => !a.paused))).map((r) => r.room));
   const drawing = svg("svg", { width: L.width, height: L.height, viewBox: `0 0 ${L.width} ${L.height}`, "aria-hidden": "true" });
   for (const [name, b] of Object.entries(d.plan.rooms)) {

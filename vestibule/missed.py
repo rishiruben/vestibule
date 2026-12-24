@@ -168,7 +168,8 @@ class _Told:
                     continue
                 same = next((x for x in self.lines if o and set(o.events) & set(x.events)), None)
                 if same is None:
-                    self.lines.append(Line(o.start if o else u.at, u.text + ".", 90, o.room if o else "", o.end if o else None, list(o.events) if o else []))
+                    text = u.text.replace(f" at {self.time(o.start)}", "", 1) if o else u.text                       # the time is said beside it
+                    self.lines.append(Line(o.start if o else u.at, text + ".", 90, o.room if o else "", o.end if o else None, list(o.events) if o else []))
                 else:
                     same.weight = max(90, same.weight)
                     if o.end is not None and o.end > o.start and same.about == {"people"}:       # at night: this says it all

@@ -129,3 +129,9 @@ def test_it_stays_with_the_resident(tmp_path):
     a.pol.add_grant("Claude", access={"living": ["pets"]}, now=a.t)
     assert a.c.get("/api/home?as=claude").json()["missed"] is None
     assert "missed" not in json.dumps(sorted(a.c.get("/api/state").json()))
+
+
+def test_the_time_is_said_once(home):
+    """It's beside the line already: "1:08 pm  A baby was crying in the bedroom, for the first time in 7 days"."""
+    home.ev("bedroom", t(0, 13, 8), "sound_detected", "baby_crying")
+    assert told(home, t(0, 6))[0] == ("Sun 13:08", "A baby was crying in the bedroom, for the first time in 7 days.", False)
